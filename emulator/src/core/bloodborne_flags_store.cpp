@@ -306,6 +306,22 @@ std::optional<AltarRecord> ReadAltarFlags(s32 base) {
     return record;
 }
 
+std::optional<std::array<u8, 8>> ReadAltarHeader(s32 base) {
+    std::array<u8, 8> header{};
+    for (size_t byte = 0; byte < header.size(); ++byte) {
+        const auto bits = EventFlagBits(base + static_cast<s32>(byte * 8), 8);
+        if (!bits) {
+            return std::nullopt;
+        }
+        header[byte] = static_cast<u8>(*bits);
+    }
+    return header;
+}
+
+bool EmptyAltarHeader(std::span<const u8, 8> header) {
+    return std::ranges::all_of(header.first<4>(), [](u8 byte) { return byte == 0xff; });
+}
+
 void WriteAltarFlags(s32 base, const AltarRecord& record) {
     using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
     altar_written_ms.store(SteadyMilliseconds());
@@ -392,7 +408,7 @@ AltarRemovals altar_removals;
 // Its shared doors' clears go to the party too (a load-sized change is not shared): the team's
 // log would set them again in the next dungeon on that altar.
 constexpr s32 ChaliceDungeonFlags = 10'000;
-size_t ClearAltarDungeon(s32 altar) {
+size_t ClearAltarDungeon(s32 altar, bool share_clears = true) {
     using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
     size_t cleared = 0;
     std::vector<s32> shared;
@@ -409,7 +425,7 @@ size_t ClearAltarDungeon(s32 altar) {
                     reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag,
                                                                                          false);
                     ++cleared;
-                    if (SharesClearsWithParty(flag)) {
+                    if (share_clears && SharesClearsWithParty(flag)) {
                         shared.push_back(flag);
                     }
                 }
@@ -435,15 +451,8 @@ void ShareAltarRemovals(s64 now_ms) {
                                 .since_own_write_ms = now_ms - altar_written_ms.load()};
     AltarRemovals::Kinds kinds{};
     for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
-        std::array<u8, 8> head{};
-        bool readable = true;
-        for (size_t byte = 0; byte < head.size() && readable; ++byte) {
-            const auto bits = EventFlagBits(AltarFlagBase(altar) + static_cast<s32>(byte * 8), 8);
-            readable = bits.has_value();
-            head[byte] = static_cast<u8>(bits.value_or(0));
-        }
-        if (readable) {
-            kinds[altar] = ClassifyAltarRecord(head);
+        if (const auto header = ReadAltarHeader(AltarFlagBase(altar))) {
+            kinds[altar] = ClassifyAltarRecord(*header);
         }
     }
     std::vector<s32> emptied;
@@ -461,6 +470,23 @@ void ShareAltarRemovals(s64 now_ms) {
                  "Bloodborne team altar: the chalice was taken off altar {}: the altar goes to the "
                  "team empty, its dungeon's {} flags here cleared",
                  altar, ClearAltarDungeon(altar));
+    }
+    // A save can already have an empty altar with a previous dungeon's flags. There is no
+    // removal to observe on arrival. Clear that copy before a ritual can reuse the slot.
+    static std::optional<u64> checked_dream_visit;
+    if (frame.playing && frame.map == HuntersDreamMap && checked_dream_visit != place.visit &&
+        (InPartySession() || SavePlaysInTeam()) &&
+        std::ranges::all_of(kinds, [](const auto& kind) { return kind.has_value(); })) {
+        checked_dream_visit = place.visit;
+        for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
+            if (kinds[altar] == AltarRecordKind::Empty &&
+                std::ranges::find(emptied, altar) == emptied.end()) {
+                if (const size_t cleared = ClearAltarDungeon(altar, false); cleared != 0) {
+                    LOG_INFO(Debug, "Bloodborne team altar: cleared {} stale flags at empty altar {}",
+                             cleared, altar);
+                }
+            }
+        }
     }
 }
 
@@ -576,15 +602,8 @@ void KeepRitualAltarsWhole() {
     ObserveChaliceAltarPick(now_ms);
     ShareAltarRemovals(now_ms);
     const auto broken = [](s32 base) {
-        std::array<u8, 8> head{};
-        for (size_t byte = 0; byte < head.size(); ++byte) {
-            const auto bits = EventFlagBits(base + static_cast<s32>(byte * 8), 8);
-            if (!bits) {
-                return false;
-            }
-            head[byte] = static_cast<u8>(*bits);
-        }
-        return ClassifyAltarRecord(head) == AltarRecordKind::Broken;
+        const auto header = ReadAltarHeader(base);
+        return header && ClassifyAltarRecord(*header) == AltarRecordKind::Broken;
     };
     bool any = broken(CurrentAltarView);
     for (s32 altar = 0; altar < RitualAltarCount && !any; ++altar) {
@@ -1144,11 +1163,26 @@ size_t SetGuestWorldChanges(bool keep) {
     const bool team_mode = TeamModeOn();
     const bool plays_in_team = SavePlaysInTeam();
     size_t left_to_team = 0;
+    std::array<std::optional<bool>, RitualAltarCount> empty_altars{};
     for (auto it = world.begin(); it != world.end();) {
         if (KeptChangeStaysWithTeam(it->first, team_mode, plays_in_team)) {
             ++left_to_team;
             ++it;
             continue;
+        }
+        // An older guest save can still have kept changes for a dungeon removed from its team.
+        // Discard them while the slot is known empty, before a later ritual can inherit them.
+        if (const auto altar = AltarOfDungeonCopy(it->first); plays_in_team && altar) {
+            auto& empty = empty_altars[*altar];
+            if (!empty) {
+                const auto header = ReadAltarHeader(AltarFlagBase(*altar));
+                empty = header && EmptyAltarHeader(*header);
+            }
+            if (*empty) {
+                guest_world_kept_ms.erase(it->first);
+                it = world.erase(it);
+                continue;
+            }
         }
         const auto kept = guest_world_kept_ms.find(it->first);
         if (!team_blocks.empty() && KeptChangeYieldsToTeam(it->first,
@@ -1806,29 +1840,28 @@ std::mutex flags_compared_mutex;
 std::shared_ptr<const FlagStore> flags_compared;
 std::atomic<bool> flags_shared_now{false};
 
-// What the changes do in the game and the party: on the game thread.
-// Discord audit A6: whether this game's altar `altar` holds the team's dungeon (the team world's
-// record, the host's; a host, or a party with no team world, always): a chalice dungeon's shared
-// doors (ChaliceDoorFlags, altar k's copy) go out and come in only then, never into a member's own
-// other dungeon on that altar (its older one, or one its game left out).
+// A guest shares dungeon flags only for its team's altar record, when there is a team world.
+// Both roles ignore flags for an empty altar so delayed changes cannot restore old progress.
 class TeamDungeonCheck {
 public:
     bool Holds(s32 altar) {
-        if (!IsPartyGuestRole() || altar < 0 || altar >= RitualAltarCount) {
-            return true;
-        }
         if (!known[altar]) {
-            if (!team_read) {
+            const auto mine = ReadAltarHeader(AltarFlagBase(altar));
+            if (mine && EmptyAltarHeader(*mine)) {
+                known[altar] = false;
+                return false;
+            }
+            const bool guest = IsPartyGuestRole();
+            if (guest && !team_read) {
                 team_read = true;
                 team_world = !TeamWorldBlocksForGuest().empty();
                 team_on = team_world ? TeamWorldFlagsOnForGuest() : std::vector<s32>{};
             }
-            const auto mine = team_world ? ReadAltarFlags(AltarFlagBase(altar)) : std::nullopt;
-            known[altar] = !team_world || (mine && SameAltarDungeon(*mine, team_on, altar));
+            known[altar] = !guest || !team_world || (mine && SameAltarDungeon(*mine, team_on, altar));
         }
         return *known[altar];
     }
-    // Whether a shared door of another dungeon than the team's (leave it out).
+    // Whether a shared dungeon flag should be left out this time.
     bool OtherDungeons(s32 flag) {
         const auto altar = AltarOfDungeonCopy(flag);
         return altar && SharedWithParty(flag) && !Holds(*altar);
@@ -1875,8 +1908,8 @@ void ActOnFlagChanges(std::vector<s32> set, std::vector<s32> cleared, const Flag
         TeamDungeonCheck team_dungeon;
         const auto other = [&](s32 flag) { return team_dungeon.OtherDungeons(flag); };
         if (std::erase_if(set, other) + std::erase_if(cleared, other) != 0) {
-            LOG_INFO(Debug, "Bloodborne chalice map: doors of a dungeon that is not the team's "
-                            "stay in this game");
+            LOG_INFO(Debug, "Bloodborne chalice map: progress of an empty or different altar "
+                            "does not go to the team");
         }
         const FlagChanges changes = LeaveOutRelitLamps({std::move(set), std::move(cleared)});
         if (IsPartyGuestRole()) {
@@ -2119,8 +2152,8 @@ void SetPartyWorldChanges(bool sharing) {
     for (const auto& [flag, on] : pending) {
         if (team_dungeon.OtherDungeons(flag)) {
             LOG_INFO(Debug,
-                     "Bloodborne chalice map: a teammate's door {} left out: this game's altar {} "
-                     "holds another dungeon than the team's",
+                     "Bloodborne chalice map: a teammate's flag {} left out: this game's altar {} "
+                     "is empty or holds another dungeon",
                      flag, *AltarOfDungeonCopy(flag));
             continue;
         }

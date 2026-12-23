@@ -48,6 +48,9 @@ std::optional<s32> AltarOfFlag(s32 flag);
 // Altar k's own copy of a chalice dungeon's flags (14k00000-14k09999: the view 1290xxxx + (11 + k)
 // * 100000): the altar it belongs to, if any.
 std::optional<s32> AltarOfDungeonCopy(s32 flag);
+// The world must not carry progress for a slot whose record explicitly says it is empty.
+// The flags are sorted. An altar record missing from the snapshot is left alone.
+void DiscardEmptyAltarProgress(std::vector<s32>& on);
 // Whether `mine` (this game's altar `altar` record) names the dungeon the team world's names: the
 // same first 8 bytes (dungeon word and ChannelId; the rest is each member's progress), the team's
 // read from the world's flags on (`team_on`, sorted). Discord audit A6: a teammate's doors go only

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -321,6 +322,22 @@ std::optional<s32> AltarOfDungeonCopy(s32 flag) {
         return std::nullopt;
     }
     return (flag - First) / 100000;
+}
+
+void DiscardEmptyAltarProgress(std::vector<s32>& on) {
+    std::array<bool, RitualAltarCount> empty{};
+    for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
+        const s32 base = AltarFlagBase(altar);
+        const auto first = std::lower_bound(on.begin(), on.end(), base);
+        const auto last = std::lower_bound(first, on.end(), base + 32);
+        empty[altar] = last - first == 32 &&
+                       std::ranges::equal(std::ranges::subrange(first, last),
+                                          std::views::iota(base, base + 32));
+    }
+    std::erase_if(on, [&](s32 flag) {
+        const auto altar = AltarOfDungeonCopy(flag);
+        return altar && empty[*altar];
+    });
 }
 
 bool SameAltarDungeon(std::span<const u8> mine, std::span<const s32> team_on, s32 altar) {

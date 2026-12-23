@@ -3289,6 +3289,7 @@ void TickTeamWorld(s64 now_ms) {
         return;
     }
     WorldFlags world = CaptureWorldFlags(store->store.flags_per_block, store->blocks);
+    DiscardEmptyAltarProgress(world.on);
     {
         std::scoped_lock lock{team_mutex};
         if (world == team_world_reported) {
