@@ -3795,6 +3795,12 @@
             <Line Type="bytes32" Address="0x04b36dd0" Value="0x11800000"/>
         </PatchList>
     </Metadata>
+    <Metadata Title="Bloodborne" Name="Larger Texture and Model Heaps" Author="BBSC fork" Note="Travelling holds the area left and the area entered at once. The texture heap (2287 MiB) and the model heap (886 MiB) ran out on such trips (Central Yharnam to Upper Cathedral Ward: 2660 and 930 MiB needed): buildings and floors never loaded and the sky showed through. This gives them 3311 and 1398 MiB. MUST BE USED WITH BB_DMEM_MB=6912 or more (run.py sees to it)." PatchVer="1.0" AppVer="01.09" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes32" Address="0x04b36dd8" Value="0xcef00000"/>
+            <Line Type="bytes32" Address="0x04b36de0" Value="0x57600000"/>
+        </PatchList>
+    </Metadata>
     <Metadata Title="Bloodborne" Name="More Render Commands" Author="Jin-Gu (Supermedo 1.9.8.5)" Note="The renderer's per-frame command list holds 216 commands. When it is full the game writes the next one through a null pointer (write access to 0x0 at guest offset 0x21b4bb4). This raises it to 864, in line with the 1 MiB GX heaps." PatchVer="1.0" AppVer="01.09" AppElf="eboot.bin" isEnabled="false">
         <PatchList>
             <Line Type="bytes32" Address="0x02196b26" Value="0x00000360"/>

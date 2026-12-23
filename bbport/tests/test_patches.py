@@ -643,6 +643,24 @@ class GxResourceHeapTests(unittest.TestCase):
             self.assertTrue(start + len(data) <= 0x04b36dd0 or start >= 0x04b36dd8, hex(start))
 
 
+class TravelHeapsTests(unittest.TestCase):
+    """The texture and model heaps with room for the two areas of a trip, only with the direct memory
+    they need (run.py: BB_TRAVEL_HEAPS=1 and BB_DMEM_MB)."""
+
+    def test_only_with_the_memory_for_them(self):
+        self.assertTrue(patches.travel_heaps({'BB_TRAVEL_HEAPS': '1', 'BB_DMEM_MB': '6912'}))
+        for env in ({}, {'BB_TRAVEL_HEAPS': '1'}, {'BB_TRAVEL_HEAPS': '1', 'BB_DMEM_MB': '5056'},
+                    {'BB_TRAVEL_HEAPS': '1', 'BB_DMEM_MB': 'x'}, {'BB_TRAVEL_HEAPS': '0', 'BB_DMEM_MB': '9152'}):
+            self.assertFalse(patches.travel_heaps(env), env)
+
+    def test_sizes_fit_the_memory(self):
+        writes = compile_patches(XML, [patches.TRAVEL_HEAPS], '01.09', SEGMENTS)
+        self.assertEqual([(offset + EBOOT_BASE, data) for offset, data in writes],
+                         [(0x04b36dd8, 0xcef00000.to_bytes(4, 'little')), (0x04b36de0, 0x57600000.to_bytes(4, 'little'))])
+        grown = (0xcef00000 - 0x8ef00000 + 0x57600000 - 0x37600000 >> 20) + (280 - 152) + (278 - 276)
+        self.assertLessEqual(grown, patches.TRAVEL_HEAPS_DMEM_MB - 5056)
+
+
 class GameCrashFixTests(unittest.TestCase):
     """Supermedo 1.9.8.5's eboot crash fixes (render command list, NPC talk lookup): in the fixes
     group, on by default, BB_GAME_CRASH_FIXES=0 off, and only patches.py's switch turns them on."""
