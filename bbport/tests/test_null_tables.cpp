@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "bbport_glitch_report.h"
 #include "bbport_null_tables.h"
 
 namespace {
@@ -20,6 +21,18 @@ void Check(bool ok, const char* what) {
 } // namespace
 
 int main() {
+    {
+        // The glitch report the game asks for itself: once for draws without tables, once for a full heap.
+        BbGlitch::Alarm alarm;
+        constexpr uint64_t MB = 1 << 20;
+        Check(!alarm.Take(0, 130 * MB, true), "an alarm with nothing wrong");
+        Check(!alarm.Take(40, 130 * MB, true), "an alarm for a few draws");
+        Check(!alarm.Take(40, 0, false), "an alarm for a heap that is not there yet");
+        Check(alarm.Take(900, 130 * MB, true), "no alarm for 860 draws skipped in a second");
+        Check(!alarm.Take(90000, 130 * MB, true), "the same alarm twice");
+        Check(alarm.Take(90000, 100 << 10, true), "no alarm for a full heap");
+        Check(!alarm.Take(90000, 16, true), "the heap's alarm twice");
+    }
     using BbNullTables::Counts;
     BbNullTables::Window window;
     Counts since;

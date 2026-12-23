@@ -106,5 +106,7 @@ inline int Format(char* out, size_t size, const Counts& since, const GameSide& g
 /// root (not from a speculative walk), a draw skipped for its null vertex buffer table.
 void NoteNullRootWalk();
 void NoteVertexSkip();
+/// Both counts and the game's own, since the start.
+Counts Total();
 
 } // namespace BbNullTables

@@ -431,6 +431,7 @@ private:
     void ResolveVertexBuffers(const GraphicsPipeline* pipeline, const PreparedDraw* prepared);
     void EmitVertexBuffers();
     void ResolveIndexBuffer(u32 index_offset, bool is_indirect = false);
+    void CaptureGpuRange(VAddr address, const VideoCore::Buffer* buffer, u64 offset, u64 size);
     void EmitIndexBuffer();
 
     void ResetBindings(bool is_compute);

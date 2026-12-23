@@ -44,6 +44,7 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include <miniz.h>
+#include "bbport_glitch_report.h"
 #include <vk_mem_alloc.h>
 #ifdef MemoryBarrier
 #undef MemoryBarrier // bbport: winnt.h macro (through fmt), clashes with vk::MemoryBarrier
@@ -424,6 +425,9 @@ static void EndRawDump(const Instance& instance, Scheduler& scheduler, RawDump d
 // BB_SHOT_TRIGGER names a request file holding a picture's path, and the next presented frame,
 // overlays and all, goes there as a PNG. Nothing without the setting (players).
 static std::optional<std::string> TakeShotRequest() {
+    if (std::string wanted = BbGlitch::TakePicture(); !wanted.empty()) {
+        return wanted; // a glitch report's (shim/bbport_glitch_report.h)
+    }
     static const char* request = std::getenv("BB_SHOT_TRIGGER");
     if (request == nullptr) {
         return std::nullopt;

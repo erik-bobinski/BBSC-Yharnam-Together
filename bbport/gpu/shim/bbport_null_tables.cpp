@@ -58,6 +58,12 @@ void MaybeReport() {
 }
 } // namespace
 
+Counts Total() {
+    const auto game = BbGuestHooks::NullTables();
+    return {null_root_walks.load(std::memory_order_relaxed), vertex_skips.load(std::memory_order_relaxed),
+            game.pointers, game.heap_refusals};
+}
+
 void NoteNullRootWalk() {
     null_root_walks.fetch_add(1, std::memory_order_relaxed);
     MaybeReport();
