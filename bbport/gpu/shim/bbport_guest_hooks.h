@@ -40,4 +40,9 @@ struct NullTableStats {
     std::uint64_t heap_refusals = 0, last_refused = 0;
 };
 NullTableStats NullTables();
+
+/// The game's two GX heaps on one console line (with the Perf line, every 30 s): what is left of
+/// the GPU-visible one (resource tables, shader objects, occlusion queries) and of the CPU one.
+/// Nothing before the game's GX device is there, or on another eboot.
+void ReportGxHeaps();
 } // namespace BbGuestHooks

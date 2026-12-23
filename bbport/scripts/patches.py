@@ -122,6 +122,14 @@ SKIP_NETWORK_CHOICE='Skip Online/Offline Choice'
 GX_COMMAND_HEAP='Larger GX Per-Frame Command Heap'
 
 
+# The GPU-visible GX heap (device + 0xdc18: resource tables, shader objects, occlusion queries) at
+# 280 MiB instead of 152. The game leaves about 5 MiB of it free in the first area and area loads
+# use that up; once an allocation fails the game hands the GPU null tables, whose draws are skipped,
+# until a restart. The 5056 MiB of direct memory have room for it. On by default;
+# BB_GX_RESOURCE_HEAP=0 leaves it.
+GX_RESOURCE_HEAP='Larger GX Resource Heap'
+
+
 # Two game crashes fixed in the eboot (Jin-Gu, Supermedo 1.9.8.5): the per-frame render command
 # list (216 entries) written through NULL when full, and an event/NPC talk routine calling a method
 # on a talk target its lookup did not find. On by default; BB_GAME_CRASH_FIXES=0 leaves them.
@@ -147,6 +155,10 @@ def language_region(env=os.environ):
 
 def gx_command_heap(env=os.environ):
     return env.get('BB_GX_COMMAND_HEAP','1')!='0'
+
+
+def gx_resource_heap(env=os.environ):
+    return env.get('BB_GX_RESOURCE_HEAP','1')!='0'
 
 
 def game_crash_fixes(env=os.environ):
@@ -487,7 +499,7 @@ PATCH_GROUPS={
     'fps':sorted({n for names in FPS_PRESETS.values() for n in names}|SHARES_FPS_CODE),
     'resolution':sorted({RESOLUTION_TEMPLATE,HEAP_PATCH}),
     'effects':sorted(({n for pair in EFFECTS.values() for n in pair if n}|set(MODEL_LOD.values()))-SHARES_FPS_CODE),
-    'fixes':sorted({INTEL_TONEMAP,SKIP_NETWORK_CHOICE,GX_COMMAND_HEAP,*GAME_CRASH_FIXES}),
+    'fixes':sorted({INTEL_TONEMAP,SKIP_NETWORK_CHOICE,GX_COMMAND_HEAP,GX_RESOURCE_HEAP,*GAME_CRASH_FIXES}),
 }
 GROUP_OF={name:group for group,names in PATCH_GROUPS.items() for name in names}
 GROUP_TEXT={'fps':'frame rate','resolution':'resolution','effects':'effect options','fixes':'game fixes'}
@@ -495,7 +507,7 @@ PATCH_FINGERPRINTS={'01.09':{
     'fps':'d38e60663e70814b91d955578eb96c778378fb4a2f67ce5d41bf4e94a1bb99e2',
     'resolution':'e9a46a62677b9892744ffcbeae8639aa166c597ca22b8999d63e42a32145285f',
     'effects':'d18f58dbf11ba2b02662c51f9e4090c69c89dd302aae8701b0ce10aa34ea3d3b',
-    'fixes':'85f55fd7e8541a9ffe77dcac8b465e07b256feb917d4c035702a59afebb09b72',
+    'fixes':'282c790164c4af532d23e217512620aaaac8e529ae4051728b901f7f67087a56',
 }}
 
 
@@ -867,6 +879,8 @@ def main():
             names.append(SKIP_NETWORK_CHOICE)
         if gx_command_heap() and GX_COMMAND_HEAP not in names:
             names.append(GX_COMMAND_HEAP)
+        if gx_resource_heap() and GX_RESOURCE_HEAP not in names:
+            names.append(GX_RESOURCE_HEAP)
         if game_crash_fixes():
             names+=[name for name in GAME_CRASH_FIXES if name not in names]
     names=validate_patch_requirements(names,a.game_dir)

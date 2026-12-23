@@ -619,6 +619,30 @@ class GxCommandHeapTests(unittest.TestCase):
                           (0x04b36dc8, (278 << 20).to_bytes(4, 'little'))])
 
 
+class GxResourceHeapTests(unittest.TestCase):
+    """The GPU-visible GX heap at 280 MiB instead of 152: with it full the game hands the GPU null
+    resource tables (flickering or missing world until a restart). BB_GX_RESOURCE_HEAP=0 off."""
+
+    def test_on_unless_the_environment_turns_it_off(self):
+        self.assertTrue(patches.gx_resource_heap({}))
+        self.assertFalse(patches.gx_resource_heap({'BB_GX_RESOURCE_HEAP': '0'}))
+
+    def test_patch_writes_the_heap_size_beside_the_others(self):
+        self.assertIn(patches.GX_RESOURCE_HEAP, patches.PATCH_GROUPS['fixes'])
+        meta = [m for m in ET.parse(XML).getroot().iter('Metadata')
+                if m.get('Name') == patches.GX_RESOURCE_HEAP and m.get('AppVer') == '01.09']
+        self.assertEqual(len(meta), 1)
+        self.assertEqual(meta[0].get('isEnabled'), 'false')  # only patches.py's switch turns it on
+        writes = compile_patches(XML, [patches.GX_RESOURCE_HEAP], '01.09', SEGMENTS)
+        self.assertEqual([(offset + EBOOT_BASE, data) for offset, data in writes],
+                         [(0x04b36dd0, (280 << 20).to_bytes(4, 'little'))])
+        # The heap size table is one u64 per heap: no write may reach the entry before or after it.
+        others = compile_patches(XML, [patches.GX_COMMAND_HEAP, patches.HEAP_PATCH], '01.09', SEGMENTS)
+        for offset, data in others:
+            start = offset + EBOOT_BASE
+            self.assertTrue(start + len(data) <= 0x04b36dd0 or start >= 0x04b36dd8, hex(start))
+
+
 class GameCrashFixTests(unittest.TestCase):
     """Supermedo 1.9.8.5's eboot crash fixes (render command list, NPC talk lookup): in the fixes
     group, on by default, BB_GAME_CRASH_FIXES=0 off, and only patches.py's switch turns them on."""

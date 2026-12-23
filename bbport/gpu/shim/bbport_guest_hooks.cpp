@@ -1563,6 +1563,49 @@ bool InstallGxChunkRefusalProbe() {
 
 } // namespace
 
+/// The GX device ([[0x55406c8]]) has its CPU allocator at +0xdc10 and its GPU-visible one at
+/// +0xdc18. Both are the game's heap 0x53aefa0 over [+0x18, +0x20): +0x28 the bytes free, +0x30 the
+/// live blocks (its allocation 0x2085730: `sub [heap + 0x18], r8; inc [heap + 0x20]`, heap being
+/// the allocator + 0x10; too little left there and it returns null). With the GPU-visible one full
+/// the game hands the GPU null tables: draws are skipped and the world flickers or is gone.
+constexpr u64 GxDevicePointer = 0x55406c8;
+constexpr u64 GxHeapTakeSite = 0x20857be;
+constexpr unsigned char GxHeapTakeCode[8] = {0x4c, 0x29, 0x47, 0x18,  // sub [rdi + 0x18], r8
+                                             0x48, 0xff, 0x47, 0x20}; // inc qword [rdi + 0x20]
+
+void ReportGxHeaps() {
+    // Read as Patch does, without a fault: the image (the heap objects are in its data) is not in
+    // the runtime's memory map.
+    const auto copy = [](u64 address, void* to, std::size_t size) {
+        iovec local{to, size}, remote{reinterpret_cast<void*>(address), size};
+        return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(size);
+    };
+    static const bool known = [&] {
+        unsigned char code[sizeof(GxHeapTakeCode)]{};
+        return copy(ImageBase + GxHeapTakeSite, code, sizeof(code)) &&
+               std::memcmp(code, GxHeapTakeCode, sizeof(code)) == 0;
+    }();
+    const auto read = [&](u64 address) {
+        u64 value = 0;
+        return address >= 0x10000 && copy(address, &value, sizeof(value)) ? value : u64(0);
+    };
+    const u64 device = known ? read(read(ImageBase + GxDevicePointer)) : 0;
+    const u64 gpu = device ? read(device + 0xdc18) : 0;
+    const u64 cpu = device ? read(device + 0xdc10) : 0;
+    if (!gpu || !cpu || read(gpu + 0x20) <= read(gpu + 0x18)) {
+        return;
+    }
+    constexpr double MiB = 1024.0 * 1024.0;
+    const u64 left = read(gpu + 0x28);
+    std::printf("GX heaps: GPU-visible %.2f of %.0f MiB free, %llu blocks%s; CPU %.1f of %.0f MiB "
+                "free\n",
+                double(left) / MiB, double(read(gpu + 0x20) - read(gpu + 0x18)) / MiB,
+                static_cast<unsigned long long>(read(gpu + 0x30)),
+                left < (1u << 20) ? " (NEARLY FULL: textures and objects will go missing)" : "",
+                double(read(cpu + 0x28)) / MiB,
+                double(read(cpu + 0x20) - read(cpu + 0x18)) / MiB);
+}
+
 NullTableStats NullTables() {
     NullTableStats s;
     s.pointer_probe = null_tables.pointer_probe.load(std::memory_order_acquire);

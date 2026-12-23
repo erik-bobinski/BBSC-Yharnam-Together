@@ -14,6 +14,7 @@
 #endif
 #include <cstring>
 #include "common/assert.h"
+#include "bbport_guest_hooks.h"
 #include "bbport_toggles.h"
 #include "bbport_frame_slots.h"
 #include "bbport_heap_sites.h"
@@ -409,6 +410,7 @@ void VideoOutDriver::Flip(const Request& req) {
                         "shader/pipeline compiles\n",
                         n / window, window, 1000.0 / std::max(slow_ms, 0.001),
                         static_cast<double>(intervals.back()), Vulkan::g_bb_compiles.exchange(0));
+            BbGuestHooks::ReportGxHeaps();
             runtime_thread_cpu_report();
             intervals.clear();
             window_start = now;
