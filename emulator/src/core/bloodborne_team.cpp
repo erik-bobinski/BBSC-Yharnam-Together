@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "coop/team_code.h"
+#include "core/bloodborne_altar.h"
 #include "core/bloodborne_flags.h"
 #include "core/bloodborne_party.h"
 
@@ -839,6 +840,7 @@ WorldFlags WorldFlagsOf(const bbcoop::TeamWorld& message) {
     world.blocks.assign(message.blocks().begin(), message.blocks().end());
     std::sort(world.on.begin(), world.on.end());
     std::sort(world.blocks.begin(), world.blocks.end());
+    DiscardEmptyAltarProgress(world.on);
     return world;
 }
 

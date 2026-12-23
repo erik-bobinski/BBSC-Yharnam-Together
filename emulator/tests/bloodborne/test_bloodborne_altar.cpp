@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <numeric>
 #include <string_view>
 #include <vector>
 
@@ -18,6 +19,29 @@ AltarRecord RecordStarting(std::initializer_list<u8> bytes) {
     AltarRecord record{};
     std::ranges::copy(bytes, record.begin());
     return record;
+}
+
+TEST(BloodborneAltar, SavedEmptyAltarCannotCarryAnOldDungeonsProgress) {
+    // In the affected world, altar 1 already had three boss defeats and its lamps before
+    // Ailing Loran was placed. An occupied altar and a missing record must keep their flags.
+    std::vector<s32> expected{12417810, 14201800, 14207810, 14301800, 14307810};
+    const size_t before_records = expected.size();
+    expected.resize(before_records + 32);
+    std::iota(expected.begin() + before_records, expected.end(), AltarFlagBase(1));
+    const auto pthumeru = StandardAltarRecord(10);
+    ASSERT_TRUE(pthumeru);
+    for (const auto& [flag, on] : AltarRecordChanges(2, *pthumeru)) {
+        if (on) {
+            expected.push_back(flag);
+        }
+    }
+    auto flags = expected;
+    flags.insert(flags.end(), {14101800, 14101801, 14101802, 14107810, 14107870});
+    std::ranges::sort(flags);
+    DiscardEmptyAltarProgress(flags);
+    EXPECT_EQ(flags, expected);
+    DiscardEmptyAltarProgress(flags);
+    EXPECT_EQ(flags, expected);
 }
 
 // Lisara's story Pthumeru Chalice record (1D 0A 5A 00, ChannelId 2000000010) and the one the
