@@ -1588,6 +1588,49 @@ private:
     std::optional<s64> stands; // since when a character stood in the world in this Loading
     bool said = false;
 };
+// What a stage load still waits for before the player gets the world (the game's check 0x019E8190,
+// asked every frame by the stage step's last loading steps): the map parts around the arrival,
+// their collision, the objects, and the characters' models. True: loaded.
+struct LoadAnswers {
+    bool parts = false;
+    bool collision = false;
+    bool objects = false;
+    bool characters = false;
+    bool All() const {
+        return parts && collision && objects && characters;
+    }
+    bool operator==(const LoadAnswers&) const = default;
+};
+// The game gives that check no time limit, and its file loader none for the memory of a file: one
+// file that finds no free piece large enough holds every file behind it, and the loading screen,
+// for good (rig 2026-12-24, lamp 3402952). This says once a load when that is so: after StuckMs
+// when one file has waited for memory for FileMs, else after LongMs, so that a slow disk is not
+// called stuck. It only watches: a load let go on without what is missing finds the same loader
+// stuck on its next trip.
+class LoadWatch {
+public:
+    static constexpr s64 FileMs = 30'000;
+    static constexpr s64 StuckMs = 60'000;
+    static constexpr s64 LongMs = 180'000;
+    static constexpr s64 GapMs = 2'000; // not asked for this long: another load
+
+    // Whether it is time to say it. `load` tells loads apart (the stage step's object);
+    // `waiting_file` is the file that waits for memory at the front of the loader's queue, 0 for
+    // none.
+    bool Tick(u64 load, const LoadAnswers& answers, u64 waiting_file, s64 now_ms);
+    s64 WaitedMs(s64 now_ms) const {
+        return began_ms ? now_ms - *began_ms : 0;
+    }
+
+private:
+    u64 load = 0;
+    std::optional<s64> began_ms;
+    s64 asked_ms = 0;
+    u64 file = 0;
+    s64 file_ms = 0; // since when `file` waits
+    bool said = false;
+};
+std::string FormatLoadAnswers(const LoadAnswers& answers); // "collision, characters"
 std::string_view PlaceStateName(PlaceState state);
 std::string_view PlaceCauseName(PlaceCause cause);
 // "Co-op place: <from> -> <to> map <hex> visit N (<cause>)"

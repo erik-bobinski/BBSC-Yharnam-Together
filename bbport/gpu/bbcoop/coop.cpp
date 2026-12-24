@@ -163,6 +163,10 @@ extern "C" int64_t bbcoop_game_stalled_ms(void) {
     return Core::Bloodborne::GameStalledMs();
 }
 
+extern "C" uint32_t bbcoop_endless_loads(void) {
+    return Core::Bloodborne::Coop::EndlessLoads();
+}
+
 extern "C" int bbcoop_report_freeze(char* text, size_t size) {
     const std::string freeze = Core::Bloodborne::ReportFreezeNow();
     std::snprintf(text, size, "%s", freeze.c_str());

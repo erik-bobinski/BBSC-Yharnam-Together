@@ -130,6 +130,17 @@ GX_COMMAND_HEAP='Larger GX Per-Frame Command Heap'
 GX_RESOURCE_HEAP='Larger GX Resource Heap'
 
 
+# The game's main heap at 652 MiB instead of 524, at 780 with the direct memory of the larger texture
+# and model heaps. A file too big for the 48 MiB loading pool is loaded into it, in one piece, and the
+# game's loader waits for that piece for good, with every other file behind it: a loading screen that
+# never ends, no saves, no more trips. The game has files of 51.4 (The Old Hunters) and 70 MiB
+# (Hemwick); texture mods have larger ones. On by default; BB_MAIN_HEAP=0 leaves the game's size, any
+# other number is the size in MiB.
+MAIN_HEAP='Larger Main Heap'
+MAIN_HEAP_MB=652
+MAIN_HEAP_WITH_MEMORY_MB=780
+
+
 # Two game crashes fixed in the eboot (Jin-Gu, Supermedo 1.9.8.5): the per-frame render command
 # list (216 entries) written through NULL when full, and an event/NPC talk routine calling a method
 # on a talk target its lookup did not find. On by default; BB_GAME_CRASH_FIXES=0 leaves them.
@@ -159,6 +170,14 @@ def gx_command_heap(env=os.environ):
 
 def gx_resource_heap(env=os.environ):
     return env.get('BB_GX_RESOURCE_HEAP','1')!='0'
+
+
+def main_heap_mb(env=os.environ):
+    """The main heap's size in MiB, 0 to leave the game's."""
+    value=env.get('BB_MAIN_HEAP','').strip()
+    if value.isdigit(): return int(value)
+    memory=env.get('BB_DMEM_MB','').strip()
+    return MAIN_HEAP_WITH_MEMORY_MB if memory.isdigit() and int(memory)>=TRAVEL_HEAPS_DMEM_MB else MAIN_HEAP_MB
 
 
 def game_crash_fixes(env=os.environ):
@@ -513,7 +532,7 @@ PATCH_GROUPS={
     'fps':sorted({n for names in FPS_PRESETS.values() for n in names}|SHARES_FPS_CODE),
     'resolution':sorted({RESOLUTION_TEMPLATE,HEAP_PATCH,TRAVEL_HEAPS}),
     'effects':sorted(({n for pair in EFFECTS.values() for n in pair if n}|set(MODEL_LOD.values()))-SHARES_FPS_CODE),
-    'fixes':sorted({INTEL_TONEMAP,SKIP_NETWORK_CHOICE,GX_COMMAND_HEAP,GX_RESOURCE_HEAP,*GAME_CRASH_FIXES}),
+    'fixes':sorted({INTEL_TONEMAP,SKIP_NETWORK_CHOICE,GX_COMMAND_HEAP,GX_RESOURCE_HEAP,MAIN_HEAP,*GAME_CRASH_FIXES}),
 }
 GROUP_OF={name:group for group,names in PATCH_GROUPS.items() for name in names}
 GROUP_TEXT={'fps':'frame rate','resolution':'resolution','effects':'effect options','fixes':'game fixes'}
@@ -521,7 +540,7 @@ PATCH_FINGERPRINTS={'01.09':{
     'fps':'d38e60663e70814b91d955578eb96c778378fb4a2f67ce5d41bf4e94a1bb99e2',
     'resolution':'f4572311bec50d3b333039ccb2c2bcaaac4709c64f2f3b1d0d812401ab8e3fcc',
     'effects':'d18f58dbf11ba2b02662c51f9e4090c69c89dd302aae8701b0ce10aa34ea3d3b',
-    'fixes':'282c790164c4af532d23e217512620aaaac8e529ae4051728b901f7f67087a56',
+    'fixes':'6b02c4f9e0a6830a925389db61d337189b3ea0220dfc2e7839e0b8e36771eadb',
 }}
 
 
@@ -895,11 +914,14 @@ def main():
             names.append(GX_COMMAND_HEAP)
         if gx_resource_heap() and GX_RESOURCE_HEAP not in names:
             names.append(GX_RESOURCE_HEAP)
+        if main_heap_mb() and MAIN_HEAP not in names:
+            names.append(MAIN_HEAP)
         if game_crash_fixes():
             names+=[name for name in GAME_CRASH_FIXES if name not in names]
     names=validate_patch_requirements(names,a.game_dir)
     segments=eboot_segments((a.out/'eboot.elf').read_bytes())
-    named=compile_named(a.xml,names,a.app_version,segments)
+    named=[(name,offset,(main_heap_mb()<<20).to_bytes(4,'little') if name==MAIN_HEAP else data)
+           for name,offset,data in compile_named(a.xml,names,a.app_version,segments)]
     size=render_size(read_settings(a.settings),a.render_res) if a.render_res and 'resolution' in groups else None
     # The UI keeps the game's 1920x1080 coordinates even for a larger output: the port draws
     # it into the output-size image with a viewport scaled by output / 1920

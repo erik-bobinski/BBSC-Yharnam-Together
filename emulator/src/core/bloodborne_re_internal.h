@@ -605,6 +605,11 @@ std::pair<u32, std::optional<LampPosition>> ReportPlace();
 // pad's right stick turns it (CoopCameraTurn). The free camera's toggle (`forced`: the rig's, the
 // setting aside) says whether it is on now.
 constexpr u64 CoopCameraHookOffset = 0x0193BE5A;
+// The end of the stage load's check (0x019E8190), see LoadWatch.
+constexpr u64 StageLoadCheckEndOffset = 0x019E93C2;
+void PS4_SYSV_ABI WatchStageLoad(u64, const GuestRegisterSnapshot* registers);
+// Loads WatchStageLoad called endless so far (the bug report saves itself on each).
+u32 EndlessLoads();
 void PS4_SYSV_ABI CoopCameraStep(u64 tag, const GuestRegisterSnapshot* registers);
 void SetSpectateCamera(u32 handle, std::string_view name);
 void CoopCameraTurn(float x, float y);

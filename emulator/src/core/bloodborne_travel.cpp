@@ -2404,6 +2404,121 @@ void TickPartyTrip() {
 
 namespace {
 
+std::atomic<u32> endless_loads{0};
+
+// A string of the game (its characters inline while its capacity, +0x18, is below 8), plain ASCII.
+std::string GameText(u64 text, size_t longest) {
+    const u64 letters = ReadValue<u64>(text, 0x18) < 8 ? text : ReadValue<u64>(text, 0);
+    const size_t length = std::min<u64>(ReadValue<u64>(text, 0x10), longest);
+    std::string out;
+    for (size_t at = 0; letters >= 0x10000 && at < length; ++at) {
+        const u16 letter = ReadValue<u16>(letters, at * 2);
+        out += letter > 0x20 && letter < 0x7F ? static_cast<char>(letter) : '?';
+    }
+    return out;
+}
+
+// The shared models the world's characters still wait for: WorldChrMan's sets (+0x278, 0x18 each
+// from +0x280: characters of 0x38), a character's model request (+0x30: state +0x18, 6 is there,
+// the model +0x28) and the asked level ([+0x18] +0x14, 0 is not asked for). The model's name is a
+// game string at +0x18, its characters inline below 8.
+std::string MissingModels() {
+    const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
+    const s32 sets = world >= 0x10000 ? std::min(ReadValue<s32>(world, 0x278), 256) : 0;
+    std::map<std::string, int> missing;
+    for (s32 index = 0; index < sets; ++index) {
+        const u64 set = ReadValue<u64>(world, 0x280 + static_cast<size_t>(index) * 0x18);
+        const s32 count = set >= 0x10000 ? std::min(ReadValue<s32>(set, 0), 1024) : 0;
+        const u64 entries = set >= 0x10000 ? ReadValue<u64>(set, 8) : 0;
+        for (s32 entry = 0; entries >= 0x10000 && entry < count; ++entry) {
+            const u64 character = ReadValue<u64>(entries, static_cast<size_t>(entry) * 0x38);
+            const u64 asked = character >= 0x10000 ? ReadValue<u64>(character, 0x18) : 0;
+            const u64 request = character >= 0x10000 ? ReadValue<u64>(character, 0x30) : 0;
+            if (asked < 0x10000 || request < 0x10000 || ReadValue<s32>(asked, 0x14) == 0 ||
+                ReadValue<s32>(request, 0x18) == 6) {
+                continue;
+            }
+            const u64 model = ReadValue<u64>(request, 0x28);
+            const std::string name = model >= 0x10000 ? GameText(model + 0x18, 16) : "";
+            ++missing[name.empty() ? "a model not made yet" : name];
+        }
+    }
+    std::string text;
+    for (const auto& [name, count] : missing) {
+        text += fmt::format("{}{} x{}", text.empty() ? "" : ", ", name, count);
+    }
+    return text.empty() ? "none" : text;
+}
+
+// The file at the front of the game's file loader when it waits for memory (Core.Res.TaskManager at
+// 0x056A4C10: its groups at +0x88, a group's files in flight at +0x98; a file's state +0x60, 15
+// waits for a block of its unpacked size +0x120; its name at +0xD0). The rest wait behind it.
+u64 FileWaitingForMemory() {
+    const u64 groups = ReadValue<u64>(image_base + 0x056A4C10, 0x88);
+    const u64 group = groups >= 0x10000 && groups != ReadValue<u64>(image_base + 0x056A4C10, 0x90)
+                          ? ReadValue<u64>(groups, 8)
+                          : 0;
+    const u64 files = group >= 0x10000 ? ReadValue<u64>(group, 0x98) : 0;
+    const u64 end = group >= 0x10000 ? ReadValue<u64>(group, 0xA0) : 0;
+    const u64 file = files >= 0x10000 && files < end ? ReadValue<u64>(files, 0) : 0;
+    return file >= 0x10000 && ReadValue<s32>(file, 0x60) == 15 ? file : 0;
+}
+
+std::string DescribeWaitingFile(u64 file) {
+    return file == 0
+               ? "no file waits for memory"
+               : fmt::format("{} waits for {:.1f} MiB in one piece", GameText(file + 0xD0, 64),
+                             static_cast<double>(ReadValue<u64>(file, 0x120)) / (1 << 20));
+}
+
+} // namespace
+
+namespace Coop {
+
+u32 EndlessLoads() {
+    return endless_loads.load(std::memory_order_relaxed);
+}
+
+// At the end of the stage load's check (0x019E8190), before its answers are put together: the map
+// parts at [rbp-0xFA1], the collision in cl, the objects in r12b, the characters in al. Only the
+// loading steps that wait for it count (their return addresses); the stage's own update asks too.
+void PS4_SYSV_ABI WatchStageLoad(u64, const GuestRegisterSnapshot* registers) {
+    // The step's object is in r14 for steps 9 and 11, in r12 for step 12: the check saved both.
+    u64 load = 0;
+    switch (ReadValue<u64>(registers->rbp, 8) - image_base) {
+    case 0x01939C4A:
+    case 0x0193A2F5:
+        load = ReadValue<u64>(registers->rbp - 0x10, 0);
+        break;
+    case 0x0193A41B:
+        load = ReadValue<u64>(registers->rbp - 0x20, 0);
+        break;
+    default:
+        return;
+    }
+    static LoadWatch watch;
+    const LoadAnswers answers{
+        .parts = (ReadValue<u8>(registers->rbp - 0xFA1, 0) & 1) != 0,
+        .collision = (registers->rcx & 0xFF) != 0,
+        .objects = (registers->r12 & 1) != 0,
+        .characters = (registers->rax & 1) != 0,
+    };
+    const s64 now_ms = SteadyMilliseconds();
+    const u64 file = answers.All() ? 0 : FileWaitingForMemory();
+    if (!watch.Tick(load, answers, file, now_ms)) {
+        return;
+    }
+    // Kept in production logs: what a loading screen hangs on.
+    LOG_WARNING(Debug, "Co-op load: {} s on map {:#x}, not there yet: {} (models: {}; {})",
+                watch.WaitedMs(now_ms) / 1000, GetCurrentPackedMap(), FormatLoadAnswers(answers),
+                MissingModels(), DescribeWaitingFile(file));
+    endless_loads.fetch_add(1, std::memory_order_relaxed);
+}
+
+} // namespace Coop
+
+namespace {
+
 // CSMultiPlayMan's member-leave handler (mgr, member id): marks the member's join task as
 // exiting (reason 1 for anyone but the local player). Logged with its caller while in a party
 // session, to find who drops a member after a trip.
