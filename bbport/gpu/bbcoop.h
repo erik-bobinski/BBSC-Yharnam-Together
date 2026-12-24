@@ -288,6 +288,8 @@ void bbcoop_report_on_ask(void (*heard)(uint32_t id));
 /* The same: how long the game's thread has not run (0 while it does, and before it ever has), and
  * where it is stuck: user/log/freeze-*.txt and .dmp, `text` the .txt's. 0 when it is not. */
 int64_t bbcoop_game_stalled_ms(void);
+/* Loading screens that did not end, so far (the log says what each waits for). */
+uint32_t bbcoop_endless_loads(void);
 int bbcoop_report_freeze(char *text, size_t size);
 
 /* Phase 5, the team lobby (always on with co-op), for the game's own menu

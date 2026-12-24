@@ -128,22 +128,50 @@ the Insert menu (the launcher's Window card edits the same keys):
 
 ## The game's fixed heaps
 
-The 1.09 eboot sizes its heaps from a table at 0x04b36dc8 and never grows them. `ReportGxHeaps`
-prints the GX heaps' free space with the Perf line; the bug report below records all four.
+The 1.09 eboot sizes its heaps from a table at 0x04b36dc0 and never grows them. `ReportGxHeaps`
+prints the free space of the main heap and the GX heaps with the Perf line; the bug report below
+records all but the main heap.
 
 | Heap | Size in the table | Object (from the image base) | Free bytes |
 |---|---|---|---|
+| Main (also files over 48 MiB) | `0x04b36dc0`: 524 MiB | [+0x5540408], its state at [+0x08] + 0x28 | +0x08 |
 | GX, CPU side (per-frame commands) | `0x04b36dc8`: 276 MiB | [[+0x55406c8]] + 0xdc10 | +0x28 |
 | GX, GPU-visible (resource tables, shader objects, occlusion queries) | `0x04b36dd0`: 152 MiB | [[+0x55406c8]] + 0xdc18 | +0x28 |
 | Textures | `0x04b36dd8`: 2287 MiB | +0x569cdd0 | +0xe0 |
 | Models | `0x04b36de0`: 886 MiB | +0x569cf28 | +0x10 |
 
+- The main heap gets 652 MiB, or 780 with 6912 MiB of direct memory or more (`BB_MAIN_HEAP=0` leaves
+  it, a number is its size in MiB): see "Loading screens that never end".
 - The GPU-visible GX heap gets 280 MiB (`BB_GX_RESOURCE_HEAP=0` leaves it): about 5 MiB of the 152
   is free in the first area. When it is full, the game hands the GPU null tables, or panics
   ("Transaction failed", a write of 0xdeadba to address 0).
 - Textures and models get 3311 and 1398 MiB on PCs with 12 GB of memory or more
   (`BB_TRAVEL_HEAPS=0` or `1` decides instead), with 6912 MiB of direct memory: a trip holds the
   area left and the area entered, and what does not fit is never loaded (missing buildings).
+
+## Loading screens that never end
+
+The game's file loader (thread `Core.Res.TaskManager`, 0x020C7080) finishes files strictly in order.
+Before a file is read it needs one block for its whole unpacked size (0x020D8210, the task's state 15)
+and asks again every millisecond, for good. The loading pool has 48 MiB in all; larger files go to the
+main heap, whose free pieces get smaller while travelling. Rig, 2026-12-24, `o353006.objbnd` (The Old
+Hunters, 51.4 MiB):
+
+| Main heap | Largest free piece | The file |
+|---|---|---|
+| 524 MiB, a lap of the 45 lamps | 51.0 MiB | waits for good, 87 more files behind it |
+| 414 MiB, on purpose | 41 and 28 MiB | the same |
+| 414 MiB, first visit | 64 MiB | loads |
+| 780 MiB, the same lap | 259 MiB at the lowest | loads |
+
+`o222000.objbnd` (Hemwick) needs 70 MiB, and texture mods have files of 168. While a load hangs the
+game saves nothing and refuses every trip, so it looks like "lamp travel is broken until a restart".
+
+The co-op core watches for it (`LoadWatch`): the stage step waits in its steps 9, 11 and 12 for the
+game's check 0x019E8190 (map parts, collision, objects, characters). After 60 s with the loader held
+by one file, or 180 s in any other case (a slow disk is not called stuck), the log gets a line
+`Co-op load:` with what is missing and that file, and a bug report saves itself. It changes nothing in
+the game: a load let go on without what was missing left the queue blocked, and the next trip hung.
 
 ## Exploding models
 

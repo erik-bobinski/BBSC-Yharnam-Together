@@ -1569,6 +1569,10 @@ bool InstallGxChunkRefusalProbe() {
 /// the allocator + 0x10; too little left there and it returns null). With the GPU-visible one full
 /// the game hands the GPU null tables: draws are skipped and the world flickers or is gone.
 constexpr u64 GxDevicePointer = 0x55406c8;
+/// The game's main heap: its state at [heap + 0x08] + 0x28 has +0x08 the bytes free and +0x20 the
+/// root of its free pieces by size (left +0x00, right +0x08, the piece's size +0x18). A file over
+/// 48 MiB needs one piece of it, and the loading screen waits for that for good.
+constexpr u64 MainHeapPointer = 0x5540408;
 constexpr u64 GxHeapTakeSite = 0x20857be;
 constexpr unsigned char GxHeapTakeCode[8] = {0x4c, 0x29, 0x47, 0x18,  // sub [rdi + 0x18], r8
                                              0x48, 0xff, 0x47, 0x20}; // inc qword [rdi + 0x20]
@@ -1604,6 +1608,20 @@ void ReportGxHeaps() {
                 left < (1u << 20) ? " (NEARLY FULL: textures and objects will go missing)" : "",
                 double(read(cpu + 0x28)) / MiB,
                 double(read(cpu + 0x20) - read(cpu + 0x18)) / MiB);
+    const u64 main = read(ImageBase + MainHeapPointer);
+    const u64 state = main ? read(main + 0x08) + 0x28 : 0;
+    if (!state) {
+        return;
+    }
+    u64 largest = 0;
+    // The game changes the tree meanwhile: a walk that goes astray ends at an unreadable address.
+    for (u64 piece = read(state + 0x20), steps = 0; piece && steps < 200; ++steps) {
+        largest = std::max(largest, read(piece + 0x18));
+        piece = read(piece + 0x08);
+    }
+    std::printf("Main heap: %.1f of %.0f MiB free, the largest piece %.1f MiB\n",
+                double(read(state + 0x08)) / MiB, double(read(main + 0x10)) / MiB,
+                double(std::min(largest, read(state + 0x08))) / MiB);
 }
 
 NullTableStats NullTables() {

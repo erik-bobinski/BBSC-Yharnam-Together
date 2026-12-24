@@ -451,6 +451,52 @@ TEST(BloodborneLifecycle, AMissedReadOrOurOwnLeaveIsNoDeparture) {
     EXPECT_EQ(own.Tick(true, true, 1, 9'000), 0u) << "a new session";
 }
 
+// Rig 2026-12-24: o353006.objbnd waited for 51.4 MiB in one piece for good, 82 files behind it.
+TEST(BloodborneLoadWatch, SaysOnceThatTheFileLoaderIsStuck) {
+    LoadWatch watch;
+    const LoadAnswers no_boss{.parts = true, .collision = true, .objects = true};
+    for (s64 now = 0; now < LoadWatch::StuckMs; now += 1'000) {
+        ASSERT_FALSE(watch.Tick(1, no_boss, 0x353006, now)) << now;
+    }
+    EXPECT_TRUE(watch.Tick(1, no_boss, 0x353006, LoadWatch::StuckMs));
+    EXPECT_EQ(watch.WaitedMs(LoadWatch::StuckMs), LoadWatch::StuckMs);
+    for (s64 now = LoadWatch::StuckMs + 1'000; now < 2 * LoadWatch::LongMs; now += 1'000) {
+        ASSERT_FALSE(watch.Tick(1, no_boss, 0x353006, now)) << "once a load";
+    }
+}
+
+TEST(BloodborneLoadWatch, ASlowDiskIsNotCalledStuck) {
+    LoadWatch watch;
+    const LoadAnswers no_boss{.parts = true, .collision = true, .objects = true};
+    // Files come and go at the front of the queue, some wait for memory for a while.
+    for (s64 now = 0; now < LoadWatch::LongMs; now += 1'000) {
+        const u64 file = now / 20'000 % 2 == 0 ? 0 : 0x1000 + static_cast<u64>(now / 20'000);
+        ASSERT_FALSE(watch.Tick(1, no_boss, file, now)) << now;
+    }
+    EXPECT_TRUE(watch.Tick(1, no_boss, 0, LoadWatch::LongMs)) << "no load takes this long";
+}
+
+TEST(BloodborneLoadWatch, EachLoadStartsItsOwnWait) {
+    LoadWatch watch;
+    const LoadAnswers nothing;
+    const LoadAnswers all{.parts = true, .collision = true, .objects = true, .characters = true};
+    for (s64 now = 0; now < 10'000; now += 500) {
+        watch.Tick(1, nothing, 0, now);
+    }
+    EXPECT_FALSE(watch.Tick(1, all, 0, 10'000));
+    watch.Tick(2, nothing, 0, 10'100);
+    EXPECT_EQ(watch.WaitedMs(10'100), 0) << "another stage step";
+    watch.Tick(2, nothing, 0, 10'100 + LoadWatch::GapMs + 1);
+    EXPECT_EQ(watch.WaitedMs(10'100 + LoadWatch::GapMs + 1), 0) << "the same address, a load later";
+}
+
+TEST(BloodborneLoadWatch, SaysWhatIsMissing) {
+    EXPECT_EQ(FormatLoadAnswers({.parts = true, .objects = true}), "collision, characters");
+    EXPECT_EQ(
+        FormatLoadAnswers({.parts = true, .collision = true, .objects = true, .characters = true}),
+        "nothing");
+}
+
 // Discord 2026-11-12 (Raziel): a guest in Loading for minutes while it played on.
 TEST(BloodborneStuckLoadWatch, SaysOnceWhatHoldsALongLoadingWithACharacterStanding) {
     StuckLoadWatch watch;

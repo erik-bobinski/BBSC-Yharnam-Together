@@ -643,6 +643,31 @@ class GxResourceHeapTests(unittest.TestCase):
             self.assertTrue(start + len(data) <= 0x04b36dd0 or start >= 0x04b36dd8, hex(start))
 
 
+class MainHeapTests(unittest.TestCase):
+    """The game's main heap at 652 or 780 MiB instead of 524: a file that finds no piece of it large
+    enough keeps the loading screen up for good. BB_MAIN_HEAP=0 off, a number is its size in MiB."""
+
+    def test_its_size_follows_the_direct_memory(self):
+        for env, size in (({}, 652), ({'BB_DMEM_MB': '5056'}, 652), ({'BB_DMEM_MB': 'x'}, 652),
+                          ({'BB_DMEM_MB': '6912'}, 780), ({'BB_DMEM_MB': '9152'}, 780),
+                          ({'BB_MAIN_HEAP': '0', 'BB_DMEM_MB': '6912'}, 0), ({'BB_MAIN_HEAP': '414'}, 414)):
+            self.assertEqual(patches.main_heap_mb(env), size, env)
+
+    def test_patch_writes_the_heap_size_beside_the_others(self):
+        self.assertIn(patches.MAIN_HEAP, patches.PATCH_GROUPS['fixes'])
+        meta = [m for m in ET.parse(XML).getroot().iter('Metadata')
+                if m.get('Name') == patches.MAIN_HEAP and m.get('AppVer') == '01.09']
+        self.assertEqual(len(meta), 1)
+        self.assertEqual(meta[0].get('isEnabled'), 'false')  # only patches.py's switch turns it on
+        writes = compile_patches(XML, [patches.MAIN_HEAP], '01.09', SEGMENTS)
+        self.assertEqual([(offset + EBOOT_BASE, data) for offset, data in writes],
+                         [(0x04b36dc0, (patches.MAIN_HEAP_MB << 20).to_bytes(4, 'little'))])
+
+    def test_the_game_s_own_direct_memory_has_room_for_it(self):
+        # The game maps 4719 MiB with the GX heaps' patches alone (rig 2026-12-24).
+        self.assertLessEqual(4719 + patches.MAIN_HEAP_MB - 524, 5056 - 128)
+
+
 class TravelHeapsTests(unittest.TestCase):
     """The texture and model heaps with room for the two areas of a trip, only with the direct memory
     they need (run.py: BB_TRAVEL_HEAPS=1 and BB_DMEM_MB)."""
@@ -657,8 +682,9 @@ class TravelHeapsTests(unittest.TestCase):
         writes = compile_patches(XML, [patches.TRAVEL_HEAPS], '01.09', SEGMENTS)
         self.assertEqual([(offset + EBOOT_BASE, data) for offset, data in writes],
                          [(0x04b36dd8, 0xcef00000.to_bytes(4, 'little')), (0x04b36de0, 0x57600000.to_bytes(4, 'little'))])
-        grown = (0xcef00000 - 0x8ef00000 + 0x57600000 - 0x37600000 >> 20) + (280 - 152) + (278 - 276)
-        self.assertLessEqual(grown, patches.TRAVEL_HEAPS_DMEM_MB - 5056)
+        grown = (0xcef00000 - 0x8ef00000 + 0x57600000 - 0x37600000 >> 20) + (patches.MAIN_HEAP_WITH_MEMORY_MB - 524)
+        # The game maps 4719 MiB with the GX heaps' patches alone (rig 2026-12-24).
+        self.assertLessEqual(4719 + grown, patches.TRAVEL_HEAPS_DMEM_MB - 128)
 
 
 class GameCrashFixTests(unittest.TestCase):
