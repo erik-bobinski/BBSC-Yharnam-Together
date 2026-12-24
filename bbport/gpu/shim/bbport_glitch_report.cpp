@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <vector>
 #include <miniz.h>
@@ -27,6 +28,7 @@
 #include "bbport_report_flags.h"
 #include "bbport_report_history.h"
 #include "bbport_report_scrub.h"
+#include "bbport_settings.h"
 #include "video_core/renderer_vulkan/vk_report_pictures.h"
 
 extern "C" int runtime_memory_vma_info(uintptr_t address, int* prot, int* type, uintptr_t* end);
@@ -40,6 +42,7 @@ std::atomic<uint32_t> frames{0}, worst_us{0};
 std::atomic<int64_t> message_from{0}, message_until{0};
 std::atomic<Notice> message{Notice::None};
 std::atomic<bool> busy{false};
+std::atomic<int64_t> flipped_ms{0}; ///< the last presented frame
 std::mutex wanted_mutex;
 std::string wanted_capture, wanted_picture;
 std::mutex flight_mutex;
@@ -52,7 +55,7 @@ constexpr char FlightHeader[] = "time,map,fps,worst_ms,gx_gpu_free_kib,gx_gpu_bl
 
 void Say(Notice what, int seconds) {
     message.store(what);
-    message_from.store(NowMs() + (what == Notice::Saving ? 200 : 0)); // not over what picture.png is of
+    message_from.store(NowMs() + (what == Notice::Saving || what == Notice::SavingForTeam ? 200 : 0)); // not over what picture.png is of
     message_until.store(NowMs() + seconds * 1000);
 }
 
@@ -314,7 +317,8 @@ void Pack(const fs::path& folder) {
             mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), mz_uint(level));
         }
     };
-    for (const char* name : {"state.txt", "flight.csv", "detail.txt", "console.txt", "shad_log.txt", "settings.ini"}) {
+    for (const char* name : {"state.txt", "flight.csv", "detail.txt", "console.txt", "shad_log.txt", "settings.ini",
+                             "freeze.txt"}) {
         std::string text = Load(folder / name);
         std::scoped_lock lock{scrub_mutex};
         add(name, scrub(std::move(text)), 6);
@@ -449,7 +453,46 @@ std::string World(const fs::path& folder) {
     return out;
 }
 
-void Write(std::string why, int64_t pressed) {
+/// The saves as they are on the disk, for whoever is to play from there: savedata\1\... as the
+/// launcher's "Bring saves from another folder" takes them.
+void CopySaves(const fs::path& to) {
+    const char* set = std::getenv("BB_USER_DIR");
+    const fs::path user = set && set[0] ? set : "user";
+    std::error_code ec;
+    std::vector<fs::path> roots{user / "savedata"};
+    for (const auto& home : fs::directory_iterator(user / "home", ec)) {
+        roots.push_back(home.path() / "savedata");
+    }
+    mz_zip_archive zip{};
+    if (!mz_zip_writer_init_heap(&zip, 0, 1 << 20)) {
+        return;
+    }
+    size_t taken = 0;
+    for (const auto& root : roots) {
+        for (auto at = fs::recursive_directory_iterator(root, ec); !ec && at != fs::recursive_directory_iterator{};
+             at.increment(ec)) {
+            if (!at->is_regular_file(ec)) {
+                continue;
+            }
+            const std::string data = Load(at->path());
+            taken += data.size();
+            if (taken > (256u << 20)) { // no hunter's saves are that big
+                break;
+            }
+            const std::string name = fs::relative(at->path(), user, ec).generic_string();
+            mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), 6);
+        }
+    }
+    void* data = nullptr;
+    size_t size = 0;
+    if (taken != 0 && mz_zip_writer_finalize_heap_archive(&zip, &data, &size)) {
+        Save(to, {static_cast<const char*>(data), size});
+        mz_free(data);
+    }
+    mz_zip_writer_end(&zip);
+}
+
+void Write(std::string why, uint32_t id, int64_t pressed) {
     const fs::path logs = LogFolder(), folder = logs / ("glitch-" + Stamp("%Y%m%d-%H%M%S"));
     std::error_code ec;
     fs::create_directories(folder, ec);
@@ -476,10 +519,21 @@ void Write(std::string why, int64_t pressed) {
     const char* config = std::getenv("BB_CONFIG");
     fs::copy_file(config && config[0] ? config : "bbport.ini", folder / "settings.ini",
                   fs::copy_options::overwrite_existing, ec);
+    if (const auto stalled = bbcoop_game_stalled_ms(); stalled != 0) {
+        Save(folder / "freeze.txt", Within([] {
+                 std::string text(16 << 10, '\0');
+                 bbcoop_report_freeze(text.data(), text.size());
+                 return text.substr(0, text.find('\0'));
+             }, "no answer\n"));
+    }
+    if (BbSettings::Get().report_save) {
+        CopySaves(folder / "save.zip");
+    }
     const Heaps h = ReadHeaps();
     const auto null = BbNullTables::Total();
     std::string state =
-        Format("Bug report %s, build %s\nasked for by %s\n", Stamp("%Y-%m-%d %H:%M:%S").c_str(), BB_SCM_REV, why.c_str()) +
+        Format("Bug report %s, build %s\nmoment %08x, asked for by %s\n", Stamp("%Y-%m-%d %H:%M:%S").c_str(),
+               BB_SCM_REV, id, why.c_str()) +
         Within([] { return Format("map %#010x\nparty: %s\n", bbcoop_current_map(), Party().c_str()); },
                "party: no answer\n") +
         Format("GX heap GPU-visible %llu bytes free, %llu blocks; CPU %llu bytes free\ntexture heap %llu "
@@ -518,10 +572,50 @@ void Write(std::string why, int64_t pressed) {
 }
 } // namespace
 
+namespace {
+void Start(std::string why, uint32_t id, Notice notice) {
+    Vulkan::ReportPictures::Start();
+    Say(notice, 30);
+    std::thread(Write, std::move(why), id, NowMs()).detach();
+}
+
+/// Room peers' thread: a teammate saved a report and asks for one of the same moment.
+void OnTeamAsks(uint32_t id) {
+    if (BbSettings::Get().report_with_team && !busy.exchange(true)) {
+        Start("a teammate", id, Notice::SavingForTeam);
+    }
+}
+
+/// A game that neither ticks nor shows a frame for a while: the player will close it, and with it
+/// what tells why. Once per freeze. On a thread of its own: the recorder's may wait for the game.
+void Watchdog() {
+    constexpr int64_t Frozen = 15'000;
+    for (bool told = false;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        const bool frozen = bbcoop_game_stalled_ms() >= Frozen && NowMs() - flipped_ms.load() >= Frozen;
+        if (frozen && !told) {
+            Press("the game: it froze");
+        }
+        told = frozen;
+    }
+}
+} // namespace
+
+void SaveBeforeCrash() {
+    if (!Enabled()) {
+        return;
+    }
+    const auto now = NowMs();
+    Save(LogFolder() / Format("crash-%lld-before.txt", (long long)std::time(nullptr)),
+         "Seconds before the crash. The log:\n" + LogBefore(now) + "\nWho stood where:\n" + moves.Text(now) +
+             "\nThe pad, milliseconds from 120 s before (BB_PAD_REPLAY's lines):\n" + PadBefore(now));
+}
+
 void OnFlip() {
     if (!Enabled()) {
         return;
     }
+    flipped_ms.store(NowMs(), std::memory_order_relaxed);
     static Clock::time_point last = Clock::now();
     const auto now = Clock::now();
     const auto us = uint32_t(std::chrono::duration_cast<std::chrono::microseconds>(now - last).count());
@@ -532,6 +626,8 @@ void OnFlip() {
     }
     static const bool started = [] {
         std::thread(Recorder).detach();
+        std::thread(Watchdog).detach();
+        bbcoop_report_on_ask(OnTeamAsks);
         return true;
     }();
     (void)started;
@@ -541,9 +637,14 @@ void Press(const char* why) {
     if (!Enabled() || busy.exchange(true)) {
         return;
     }
-    Vulkan::ReportPictures::Start();
-    Say(Notice::Saving, 30);
-    std::thread(Write, std::string(why), NowMs()).detach();
+    const auto id = uint32_t(std::random_device{}());
+    Start(why, id, Notice::Saving);
+    std::thread([id] { // a link loses packets; the teammates' games take the first
+        for (int i = 0; i < 3; ++i) {
+            bbcoop_report_ask_team(id);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }).detach();
 }
 
 std::string TakeCapture() {

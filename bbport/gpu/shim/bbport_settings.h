@@ -175,6 +175,10 @@ struct Values {
     /// places one where the camera aims (ping_key, an index into PingKeyNames, kept by name).
     std::atomic<bool> team_pings{true};
     std::atomic<int> ping_key{0};
+    /// A bug report (F9) is saved here too when a teammate saves one (bbport.ini report_with_team),
+    /// and takes a copy of the saves along (report_save): off until the player says so.
+    std::atomic<bool> report_with_team{false};
+    std::atomic<bool> report_save{false};
     /// Kaniel 2026-10-25: the free camera (bbport.ini free_camera, off by default): its hotkey
     /// (F7, or {Square} with {L3} held) flies the view apart from the player.
     std::atomic<bool> free_camera{false};

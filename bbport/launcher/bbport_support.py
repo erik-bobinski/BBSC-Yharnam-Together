@@ -2,7 +2,8 @@
 """The support bundle (Kaniel 2026-10-25): one zip with what a bug report needs, made by the launcher's
 Support bundle button, while the game runs too. It holds the logs (the game's, the co-op server's, the
 launcher's, the co-op traces), the crash and freeze reports, what F9 saved in the game (its bug reports'
-small.zip), the settings and a network check. It never holds a save, a game file or the player's secret: coop.json's password is left out, and in the
+small.zip), the settings and a network check. It holds a save only when the player turned on "Add your
+saves to bug reports" in the game (a report's save.zip), and never a game file or the player's secret: coop.json's password is left out, and in the
 launcher's own texts the user folder's path shows as %USERPROFILE%.
 
 The game keeps writing its logs while the bundle copies them (their files are shared for reading), so a
@@ -105,9 +106,12 @@ def log_files(log):
 
 def bug_reports(log):
     """The newest bug reports F9 saved (gpu/shim/bbport_glitch_report.h) as (path, name in the zip): of
-    each its small.zip, which names nobody and has none of the game's memory."""
-    reports = sorted(Path(log).glob('glitch-*/small.zip'), key=lambda path: path.parent.name)
-    return [(path, f'bug-reports/{path.parent.name}.zip') for path in reports[-KEPT_BUG_REPORTS:]]
+    each its small.zip, which names nobody and has none of the game's memory, and the save.zip that is
+    there only when the player asked for it."""
+    reports = sorted(path.parent for path in Path(log).glob('glitch-*/small.zip'))[-KEPT_BUG_REPORTS:]
+    files = [(report / 'small.zip', f'bug-reports/{report.name}.zip') for report in reports]
+    return files + [(report / 'save.zip', f'bug-reports/{report.name}-save.zip') for report in reports
+                    if (report / 'save.zip').is_file()]
 
 
 def without_secrets(settings):

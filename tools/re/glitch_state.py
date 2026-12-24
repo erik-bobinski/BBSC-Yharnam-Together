@@ -27,7 +27,7 @@ class Report:
         self.zip = None
         if self.path.is_file():
             self.zip = zipfile.ZipFile(self.path)
-            inner = sorted(name for name in self.zip.namelist() if re.search(r'glitch-[\d-]+\.zip$', name))
+            inner = sorted(name for name in self.zip.namelist() if re.search(r'glitch-\d+-\d+\.zip$', name))
             if inner:
                 self.zip = zipfile.ZipFile(io.BytesIO(self.zip.read(inner[-1])))
 
@@ -187,6 +187,8 @@ def main():
     args = a.parse_args()
     report = Report(args.report)
     print(report.text('state.txt'))
+    if freeze := report.text('freeze.txt'):
+        print('the game was stuck\n  ' + freeze.replace('\n', '\n  '))
     missing = behind_server(report)
     if missing:
         print(f"on in the server's world, off here: {len(missing)}", *grouped(missing), sep='\n')
@@ -197,7 +199,11 @@ def main():
     print(f'log, the last {args.seconds:g} s', *troubles(report, args.seconds, args.log), sep='\n')
     if args.other:
         other = Report(args.other)
-        print('\n' + other.text('state.txt'), *compare(report, other), sep='\n')
+        print('\n' + other.text('state.txt'))
+        moments = [re.search(r'^moment (\w+)', r.text('state.txt'), re.M) for r in (report, other)]
+        if all(moments) and moments[0].group(1) != moments[1].group(1):
+            print('NOT the same moment: each of the two players pressed for itself')
+        print(*compare(report, other), sep='\n')
     if args.sheet:
         print(sheet(report, args.sheet))
 

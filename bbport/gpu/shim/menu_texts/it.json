@@ -568,5 +568,10 @@
  "Saving a bug report...": "Salvataggio della segnalazione...",
  "Bug report saved. Send it with the launcher's Support bundle.": "Segnalazione salvata. Inviala con il \"Pacchetto di supporto\" del launcher.",
  "Could not save the bug report. Is the disk full?": "Impossibile salvare la segnalazione. Il disco è pieno?",
+ "Report bugs with your team": "Segnala i bug con la squadra",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "Quando un compagno salva una segnalazione, anche la tua viene salvata su questo PC: la maggior parte dei bug in co-op si vede solo confrontando due partite. Non viene inviato nulla; decidi tu cosa farne.",
+ "Add your saves to bug reports": "Aggiungi i salvataggi alle segnalazioni",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "La segnalazione porta con sé una copia dei tuoi salvataggi, così chi la esamina può partire da dove eri. Contengono i tuoi personaggi e i loro nomi.",
+ "A teammate reported a bug: saving a report here too...": "Un compagno ha segnalato un bug: salvataggio di una segnalazione anche qui...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Per qualcosa che è appena andato storto: salva immagini dell'ultimo mezzo minuto, i tuoi comandi, il registro e lo stato del gioco. Invialo con il \"Pacchetto di supporto\" del launcher. F9 lo fa subito, come {Down} tenendo premuti {L3} + {R3}."
 }

@@ -150,6 +150,8 @@ std::optional<PeerHello> own_hello;
 
 namespace {
 
+std::atomic<TeamReportObserver> team_report_observer{};
+
 PeerBuildCheck peer_build_check;
 
 void NotePeerHello(PeerHello theirs, u32 addr, u16 port) {
@@ -251,6 +253,15 @@ bool TakeCoopFrame(u8 type, std::span<const u8> payload, std::span<const u8> byt
         TakePortraitPart(payload);
         return false;
     }
+    if (type == TeamReportType) {
+        static TeamReportAsks asks; // the one thread that takes the frames
+        const auto id = DecodeTeamReport(payload);
+        if (const auto observer = team_report_observer.load();
+            id && observer != nullptr && asks.Take(*id, now)) {
+            observer(*id);
+        }
+        return false;
+    }
     if (type == PeerHelloType) {
         if (auto hello = DecodePeerHello(payload)) {
             NotePeerHello(std::move(*hello), addr, port);
@@ -302,6 +313,14 @@ bool TakeDirectDamage() {
 } // namespace Coop
 
 namespace Coop {
+
+void SetTeamReportObserver(TeamReportObserver observer) {
+    team_report_observer.store(observer);
+}
+
+void AskTeamForReport(u32 id) {
+    SendToRoomPeers(EncodeCoopFrame(TeamReportType, EncodeTeamReport(id)));
+}
 
 void SendToRoomPeers(const std::vector<u8>& frame) {
     for (const auto& peer : Libraries::Np::NpMatching2::GetActiveRoomPeers()) {

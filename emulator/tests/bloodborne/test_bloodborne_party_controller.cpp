@@ -3180,6 +3180,25 @@ TEST(BloodborneDirectBoards, AMembersKillsTravelWhole) {
         << "both went quiet";
 }
 
+// A bug report (F9) of the same moment on every game of the party (TeamReportType).
+TEST(BloodborneTeamReport, AnAskReadsBackAndMakesOneReport) {
+    const auto frame = DecodeCoopFrame(EncodeCoopFrame(TeamReportType, EncodeTeamReport(0x89ABCDEF)));
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->first, TeamReportType);
+    EXPECT_EQ(DecodeTeamReport(frame->second), 0x89ABCDEFu);
+    EXPECT_FALSE(DecodeTeamReport(std::vector<u8>{1, 2, 3}));
+    EXPECT_FALSE(DecodeTeamReport(std::vector<u8>{1, 2, 3, 4, 5}));
+    // A game without it reads such a frame as what it does with the ones it does not know: nothing.
+    EXPECT_FALSE(DecodeDirectDamage(EncodeCoopFrame(TeamReportType, EncodeTeamReport(7))));
+
+    TeamReportAsks asks;
+    EXPECT_TRUE(asks.Take(7, 1'000)) << "the first";
+    EXPECT_FALSE(asks.Take(7, 1'100)) << "sent three times, a link loses packets";
+    EXPECT_FALSE(asks.Take(8, 5'000)) << "another one while the first is being written";
+    EXPECT_TRUE(asks.Take(8, 1'000 + TeamReportAsks::QuietMs));
+    EXPECT_FALSE(asks.Take(8, 90'000)) << "the same moment again";
+}
+
 // Robustness review 2026-10-12: two games on different builds share a party without a word. Each
 // game's hello (PeerHelloType on the same link) names its co-op protocol, build and event files.
 TEST(BloodbornePeerHello, AHelloReadsBack) {
