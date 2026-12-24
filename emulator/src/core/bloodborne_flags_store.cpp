@@ -2085,6 +2085,47 @@ void KeepGuestProgress(bool in_session) {
 std::map<s32, std::chrono::steady_clock::time_point> altar_reloads;
 constexpr auto AltarRecordSettle = std::chrono::seconds{3};
 
+// Altar `altar`'s object lets the dungeon it loaded go, its flags as they are: the object's own
+// removal (EmptyRitualAltar) is the player's "Remove Chalice" and clears the altar's record and
+// all its dungeon's flags at once. A world just taken lost that altar so, and the host's next
+// report took it from the whole team (rig 2026-12-24, arrive).
+void DropAltarObjectsDungeon(s32 altar) {
+    const auto status = RitualAltarStatus(altar);
+    if (!status || *status < 2 || *status > 5) {
+        return; // nothing loaded there
+    }
+    std::vector<s32> kept;
+    const auto keep = [&kept](s32 base, s32 count) {
+        for (s32 byte = 0; byte < count / 8; ++byte) {
+            const u32 bits = EventFlagBits(base + byte * 8, 8).value_or(0) & 0xFF;
+            for (u32 bit = 0; bits != 0 && bit < 8; ++bit) {
+                if ((bits & (0x80u >> bit)) != 0) {
+                    kept.push_back(base + byte * 8 + static_cast<s32>(bit));
+                }
+            }
+        }
+    };
+    keep(AltarFlagBase(altar), AltarRecordFlags);
+    for (const s32 view : {12900000, 52900000, 72900000}) {
+        keep(view + (11 + altar) * 100000, ChaliceDungeonFlags);
+    }
+    std::ranges::sort(kept);
+    EmptyRitualAltar(altar);
+    // The removal also writes an empty altar's record: exactly the kept flags are on again.
+    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    const auto set = reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset);
+    for (s32 flag = AltarFlagBase(altar); flag < AltarFlagBase(altar) + AltarRecordFlags; ++flag) {
+        if (EventFlagOn(flag) && !std::ranges::binary_search(kept, flag)) {
+            set(0, flag, false);
+        }
+    }
+    for (const s32 flag : kept) {
+        if (!EventFlagOn(flag)) {
+            set(0, flag, true);
+        }
+    }
+}
+
 // A load takes the team's world as its map makes its items (SetGuestPickupsBeforeMapItems). A save
 // loaded in the Hunter's Dream made none: its game played on in the world of its own save, its
 // host's never went to the server (TickTeamWorld waits until it took the server's), and the next
@@ -2095,29 +2136,39 @@ void TakeTeamWorldOnArrival() {
     if (CurrentPlace().state != PlaceState::Playing || !TeamWorldStillDue()) {
         return;
     }
-    using Headers = std::array<std::optional<std::array<u8, 8>>, RitualAltarCount>;
-    const auto headers = [] {
-        Headers read;
+    // An altar's object reads its record and its dungeon's lit lamps (14k07810 + lamp * 20) as it
+    // loads: its menu listed only the first of a friend's lanterns until the next load.
+    struct Shown {
+        std::optional<std::array<u8, 8>> record;
+        u32 lamps = 0;
+        bool operator==(const Shown&) const = default;
+    };
+    const auto shown = [] {
+        std::array<Shown, RitualAltarCount> read;
         for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
-            read[altar] = ReadAltarHeader(AltarFlagBase(altar));
+            read[altar].record = ReadAltarHeader(AltarFlagBase(altar));
+            for (s32 lamp = 0; lamp < 20; ++lamp) {
+                read[altar].lamps |= u32{EventFlagOn(14007810 + altar * 100000 + lamp * 20)}
+                                     << lamp;
+            }
         }
         return read;
     };
-    const Headers before = headers();
+    const auto before = shown();
     SetGuestPickupsBeforeMapItems();
     if (TeamWorldStillDue()) {
         return; // the flags or the save's slot do not read yet: the next tick
     }
     altar_written_ms.store(SteadyMilliseconds()); // the view changed, but no ritual did it
-    const Headers after = headers();
+    const auto after = shown();
     s32 altars = 0;
     for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
-        if (!after[altar] || after[altar] == before[altar]) {
+        if (!after[altar].record || after[altar] == before[altar]) {
             continue;
         }
         ++altars;
-        EmptyRitualAltar(altar);
-        if (ClassifyAltarRecord(*after[altar]) == AltarRecordKind::Dungeon) {
+        DropAltarObjectsDungeon(altar);
+        if (ClassifyAltarRecord(*after[altar].record) == AltarRecordKind::Dungeon) {
             altar_reloads[altar] = std::chrono::steady_clock::now() + AltarRecordSettle;
         }
     }
