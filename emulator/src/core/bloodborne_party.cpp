@@ -6216,6 +6216,18 @@ bool IsCoopFrameType(u8 type) {
     return (type & 0xF0) == 0x30;
 }
 
+std::vector<u8> EncodeTeamReport(u32 id) {
+    return {static_cast<u8>(id), static_cast<u8>(id >> 8), static_cast<u8>(id >> 16),
+            static_cast<u8>(id >> 24)};
+}
+
+std::optional<u32> DecodeTeamReport(std::span<const u8> payload) {
+    if (payload.size() != 4) {
+        return std::nullopt;
+    }
+    return u32{payload[0]} | u32{payload[1]} << 8 | u32{payload[2]} << 16 | u32{payload[3]} << 24;
+}
+
 std::vector<u8> EncodeCoopFrame(u8 type, std::span<const u8> payload) {
     std::vector<u8> frame{'S', 'H', 'A', 'D', type};
     frame.insert(frame.end(), payload.begin(), payload.end());

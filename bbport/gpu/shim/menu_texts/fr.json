@@ -568,5 +568,10 @@
  "Saving a bug report...": "Enregistrement d'un rapport de bug...",
  "Bug report saved. Send it with the launcher's Support bundle.": "Rapport de bug enregistré. Envoyez-le avec le « Paquet d'assistance » du lanceur.",
  "Could not save the bug report. Is the disk full?": "Impossible d'enregistrer le rapport de bug. Le disque est-il plein ?",
+ "Report bugs with your team": "Signaler les bugs avec l'équipe",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "Quand un équipier enregistre un rapport de bug, le vôtre est aussi enregistré sur ce PC : la plupart des bugs en coop ne se voient qu'en comparant deux parties. Rien n'est envoyé ; vous décidez quoi en faire.",
+ "Add your saves to bug reports": "Joindre vos sauvegardes aux rapports de bug",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "Le rapport de bug emporte une copie de vos sauvegardes, pour que la personne qui l'examine puisse partir de là où vous étiez. Elles contiennent vos personnages et leurs noms.",
+ "A teammate reported a bug: saving a report here too...": "Un équipier a signalé un bug : un rapport est aussi enregistré ici...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Quand quelque chose vient de mal se passer : enregistre des images de la dernière demi-minute, vos commandes, le journal et l'état du jeu. Envoyez-le avec le « Paquet d'assistance » du lanceur. F9 le fait aussitôt, tout comme {Down} en maintenant {L3} + {R3}."
 }

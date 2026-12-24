@@ -281,6 +281,14 @@ typedef struct bbcoop_report_place {
     float x, y, z;
 } bbcoop_report_place;
 int bbcoop_report_places(bbcoop_report_place *places, int most);
+/* The same: asks the party's games for a report of this moment too, and who hears a teammate ask
+ * (any thread; `id` names the moment in both). */
+void bbcoop_report_ask_team(uint32_t id);
+void bbcoop_report_on_ask(void (*heard)(uint32_t id));
+/* The same: how long the game's thread has not run (0 while it does, and before it ever has), and
+ * where it is stuck: user/log/freeze-*.txt and .dmp, `text` the .txt's. 0 when it is not. */
+int64_t bbcoop_game_stalled_ms(void);
+int bbcoop_report_freeze(char *text, size_t size);
 
 /* Phase 5, the team lobby (always on with co-op), for the game's own menu
  * (the team screen, bbport_overlay.cpp). Names are UTF-8; `id` is what a request names (a

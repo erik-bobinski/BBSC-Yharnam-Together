@@ -13,10 +13,15 @@
 //                 indices, constants and bones as the game and the GPU had them; -2 and -3 the two
 //                 frames after it
 //   console.txt, shad_log.txt, settings.ini
+//   freeze.txt    where the game is stuck, if it is (user/log/freeze-*.dmp has every thread)
+//   save.zip      the saves, only with the player's report_save on
 //   memory.bin    the game's memory but for textures and models (big; stays on this PC)
 //   small.zip     what to send: no names, ids, addresses or passwords in its texts, and without the
 //                 .bin files but flags.bin
 // Nothing is sent anywhere. BB_GLITCH_REPORT=0 turns it off.
+// The party's other games are asked for a report of the same moment, which each saves on its own PC
+// if its player lets it (report_with_team). A game that froze for a while makes one by itself, and a
+// crash report gets what this keeps in memory: user/log/crash-<time>-before.txt.
 #pragma once
 
 #include <cstdint>
@@ -58,14 +63,16 @@ std::string PadBefore(int64_t now);
 
 /// Each presented frame: frame times for the flight recorder (starts it).
 void OnFlip();
-/// Starts a report unless one is being written. Any thread.
+/// Starts a report unless one is being written, and asks the party's games for one. Any thread.
 void Press(const char* why);
+/// The crash handler, after its own report: the log's last lines, who stood where and the pad.
+void SaveBeforeCrash();
 /// The folder a frame capture is wanted in, once per report ("" otherwise): FrameCapture.
 std::string TakeCapture();
 /// The path of a picture wanted of the next presented frame, once per report: the presenter.
 std::string TakePicture();
 /// What the overlay says of a report for a moment.
-enum class Notice { None, Saving, Saved, Failed };
+enum class Notice { None, Saving, SavingForTeam, Saved, Failed };
 Notice Message();
 
 } // namespace BbGlitch

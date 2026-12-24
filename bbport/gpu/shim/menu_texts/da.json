@@ -568,5 +568,10 @@
  "Saving a bug report...": "Gemmer en fejlrapport...",
  "Bug report saved. Send it with the launcher's Support bundle.": "Fejlrapporten er gemt. Send den med launcherens Support bundle.",
  "Could not save the bug report. Is the disk full?": "Fejlrapporten kunne ikke gemmes. Er disken fuld?",
+ "Report bugs with your team": "Rapportér fejl med dit hold",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "Når en holdkammerat gemmer en fejlrapport, gemmes din også på denne pc: de fleste co-op-fejl ses kun, når to spil sammenlignes. Intet sendes; du bestemmer, hvad der sker med den.",
+ "Add your saves to bug reports": "Føj dine gemte spil til fejlrapporter",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "En fejlrapport tager en kopi af dine gemte spil med, så den, der undersøger den, kan starte, hvor du var. De indeholder dine figurer og deres navne.",
+ "A teammate reported a bug: saving a report here too...": "En holdkammerat rapporterede en fejl: gemmer også en rapport her...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Når noget lige er gået galt: gemmer billeder fra det sidste halve minut, dine input, loggen og spillets tilstand. Send det med launcherens Support bundle. F9 gør det med det samme, og det gør {Down} også, mens {L3} + {R3} holdes nede."
 }

@@ -72,10 +72,13 @@ class BundleTests(unittest.TestCase):
             write(folder / 'memory.bin', 'the game')
             write(folder / 'draws.bin', 'its draws')
         write(self.user / 'log' / 'glitch-20261226-120000' / 'state.txt', 'still being written')
+        write(self.user / 'log' / 'glitch-20261221-120000' / 'save.zip', 'an old one')
+        write(self.user / 'log' / 'glitch-20261224-120000' / 'save.zip', 'the player asked for it')
         failed, files = self.make()
         self.assertEqual(failed, [])
         self.assertEqual({name: text for name, text in files.items() if 'glitch-' in name},
-                         {f'bug-reports/glitch-2026122{index}-120000.zip': f'report {index}' for index in (3, 4, 5)})
+                         {**{f'bug-reports/glitch-2026122{index}-120000.zip': f'report {index}' for index in (3, 4, 5)},
+                          'bug-reports/glitch-20261224-120000-save.zip': 'the player asked for it'})
 
     def test_no_save_and_no_secret(self):
         _failed, files = self.make()

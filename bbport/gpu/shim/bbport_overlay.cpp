@@ -1838,6 +1838,19 @@ void DisplayTab() {
              "every map. Only you see your bloodstain.",
              "Где лежат ваши отголоски после смерти: на компасе на этой карте, на карте на всех "
              "картах. Ваше пятно крови видите только вы."));
+    // Bug reports (F9, bbport_glitch_report.h): what they may share is the player's to say.
+    Toggle("report_with_team", T("Report bugs with your team", "Сообщать об ошибках вместе с командой"),
+           s.report_with_team,
+           T("When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when "
+             "two games are compared. Nothing is sent; you decide what to do with it.",
+             "Когда товарищ сохраняет отчёт об ошибке, ваш тоже сохраняется на этом ПК: большинство ошибок "
+             "совместной игры видны, только если сравнить две игры. Ничего не отправляется, решаете вы."));
+    Toggle("report_save", T("Add your saves to bug reports", "Добавлять сохранения в отчёты об ошибках"),
+           s.report_save,
+           T("A bug report takes a copy of your saves along, so that whoever looks into it can start from where "
+             "you were. They hold your characters and their names.",
+             "К отчёту об ошибке добавляется копия ваших сохранений, чтобы разобраться можно было с того же "
+             "места. В них ваши персонажи и их имена."));
     // Kaniel 2026-10-24: team pings.
     Toggle("team_pings", T("Team pings", "Метки команды"), s.team_pings,
            T("Mark a spot for your team for 20 seconds: double tap the touchpad or press the ping key "
@@ -8693,6 +8706,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, v
         using Ui::T;
         const char* line =
             notice == BbGlitch::Notice::Saving ? T("Saving a bug report...", "Сохраняем отчёт об ошибке...")
+            : notice == BbGlitch::Notice::SavingForTeam
+                ? T("A teammate reported a bug: saving a report here too...",
+                    "Товарищ сообщил об ошибке: сохраняем отчёт и здесь...")
             : notice == BbGlitch::Notice::Saved
                 ? T("Bug report saved. Send it with the launcher's Support bundle.",
                     "Отчёт об ошибке сохранён. Отправьте его пакетом для поддержки из лаунчера.")

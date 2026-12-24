@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "common/types.h"
 
 namespace Core::Bloodborne {
@@ -20,11 +22,16 @@ void WriteCrashReport(void* exception_pointers);
 
 // A freeze (see GameThreadStalled): freeze-<time>.txt with the stuck thread's registers and its
 // stack's game addresses (the thread is suspended for the read), and freeze-<time>.dmp.
-void WriteFreezeReport(u32 thread_id, s64 stalled_ms);
+// Returns the .txt's text.
+std::string WriteFreezeReport(u32 thread_id, s64 stalled_ms);
 
 // The party tick's heartbeat (the game thread), and the window's close: a game stuck for
 // GameStallMs writes the freeze report before the process ends.
 void NoteGameThreadTick();
+// How long ago the game thread ticked last (0: never, or it ticks), and the freeze report of it now
+// ("" while it ticks): a bug report of a game that no longer answers.
+s64 GameStalledMs();
+std::string ReportFreezeNow();
 void ReportFreezeOnClose();
 
 } // namespace Core::Bloodborne

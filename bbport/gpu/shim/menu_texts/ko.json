@@ -568,5 +568,10 @@
  "Saving a bug report...": "버그 보고서를 저장하는 중...",
  "Bug report saved. Send it with the launcher's Support bundle.": "버그 보고서를 저장했습니다. 런처의 ‘지원 패키지’로 보내 주세요.",
  "Could not save the bug report. Is the disk full?": "버그 보고서를 저장하지 못했습니다. 디스크가 가득 찼나요?",
+ "Report bugs with your team": "팀과 함께 버그 신고",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "팀원이 버그 보고서를 저장하면 내 보고서도 이 PC에 저장됩니다. 협동 플레이 버그는 대부분 두 게임을 비교해야 보입니다. 아무것도 전송되지 않으며, 어떻게 할지는 직접 정합니다.",
+ "Add your saves to bug reports": "버그 보고서에 세이브 추가",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "버그 보고서에 세이브 사본을 함께 담아, 살펴보는 사람이 내가 있던 곳에서 시작할 수 있게 합니다. 캐릭터와 그 이름이 들어 있습니다.",
+ "A teammate reported a bug: saving a report here too...": "팀원이 버그를 신고했습니다. 여기서도 보고서를 저장하는 중...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "방금 문제가 생겼을 때: 최근 30초의 화면, 입력, 로그, 게임 상태를 저장합니다. 런처의 ‘지원 패키지’로 보내 주세요. F9를 누르거나 {L3} + {R3}를 누른 채 {Down}을 눌러도 바로 저장됩니다."
 }
