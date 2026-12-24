@@ -159,7 +159,7 @@ The keyboard also works next to a connected gamepad, and both can be remapped in
 ## FAQ and troubleshooting
 
 > [!TIP]
-> For any bug report, attach `user\last_run.log` from the game folder, and say which graphics card you use and what happened.
+> Something looks or works wrong? Press **F9** in the game right away (controller: hold L3+R3 and press D-pad down). It saves pictures of the last half minute, your input, the log and the game's state. Then send the launcher's **Support bundle**, which has it, and say what happened. If the game does not start, the support bundle alone will do.
 
 <details>
 <summary><b>The game shows only a black screen.</b></summary>

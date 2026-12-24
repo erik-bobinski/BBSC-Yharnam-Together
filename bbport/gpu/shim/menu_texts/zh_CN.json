@@ -563,5 +563,10 @@
  "Enemy damage": "敌人伤害",
  "Enemy poise": "敌人韧性",
  "Friendly fire": "友军伤害",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "为了更艰难的狩猎：队友的攻击随时都会互相造成伤害。被队友击杀与其他死亡相同。"
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "为了更艰难的狩猎：队友的攻击随时都会互相造成伤害。被队友击杀与其他死亡相同。",
+ "Report a bug": "报告问题",
+ "Saving a bug report...": "正在保存问题报告...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "问题报告已保存。请用启动器的 “支持包” 发送。",
+ "Could not save the bug report. Is the disk full?": "无法保存问题报告。磁盘是否已满？",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "刚刚出了问题时使用：保存最近半分钟的画面、你的操作、日志和游戏状态。请用启动器的 “支持包” 发送。按 F9，或按住 {L3} + {R3} 再按 {Down}，可立即保存。"
 }

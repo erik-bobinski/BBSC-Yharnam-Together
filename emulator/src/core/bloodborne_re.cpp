@@ -1239,6 +1239,7 @@ void TickPartyController() {
     TimeTickPart("TickPlayersOnThisMap", TickPlayersOnThisMap);
     TimeTickPart("TickHostRules", TickHostRules);
     TimeTickPart("TickMapScreen", TickMapScreen);
+    TimeTickPart("TickReportPlace", TickReportPlace);
     TimeTickPart("CheckAutoplayWatch", CheckAutoplayWatch);
     TimeTracePart("LogBossFightBullets", LogBossFightBullets);
     TimeTracePart("LogJoinTaskChanges", LogJoinTaskChanges);

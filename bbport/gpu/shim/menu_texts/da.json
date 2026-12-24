@@ -563,5 +563,10 @@
  "Enemy damage": "Fjendernes skade",
  "Enemy poise": "Fjendernes balance",
  "Friendly fire": "Egenbeskydning",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Til en hårdere jagt: holdkammeraters angreb skader hinanden hele tiden. En holdkammerats dræbende slag tæller som enhver anden død."
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Til en hårdere jagt: holdkammeraters angreb skader hinanden hele tiden. En holdkammerats dræbende slag tæller som enhver anden død.",
+ "Report a bug": "Rapportér en fejl",
+ "Saving a bug report...": "Gemmer en fejlrapport...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "Fejlrapporten er gemt. Send den med launcherens Support bundle.",
+ "Could not save the bug report. Is the disk full?": "Fejlrapporten kunne ikke gemmes. Er disken fuld?",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Når noget lige er gået galt: gemmer billeder fra det sidste halve minut, dine input, loggen og spillets tilstand. Send det med launcherens Support bundle. F9 gør det med det samme, og det gør {Down} også, mens {L3} + {R3} holdes nede."
 }

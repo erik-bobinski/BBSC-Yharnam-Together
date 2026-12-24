@@ -38,6 +38,13 @@ inline bool ShouldLog(Level level) {
     static const int lowest = ComputeLowestLevel();
     return static_cast<int>(level) >= lowest;
 }
+// The lowest level the console or the file takes: a production build's info lines go no further
+// than the bug report's memory (bbport_glitch_report.h), where they are a few a second.
+int ComputeWrittenLevel();
+inline bool WritesLog(Level level) {
+    static const int lowest = ComputeWrittenLevel();
+    return static_cast<int>(level) >= lowest;
+}
 void Write(std::string_view log_class, Level level, const char* file, int line, const char* function,
            std::string&& message);
 // Writes out every line still waiting for the log's writer thread (see log.cpp): the crash and
@@ -78,6 +85,7 @@ void Flush();
 #else
 #define LOG_NOTICE(log_class, ...) LOG_INFO(log_class, __VA_ARGS__)
 #endif
-// Whether info lines go anywhere: work done only to write one (a string built before LOG_INFO, a
-// position trail kept for a line) skips itself when it is false (a production game's default).
-#define LOG_INFO_ON() Common::Log::ShouldLog(spdlog::level::info)
+// Whether info lines go to the console or the file: work done only to write one (a string built
+// before LOG_INFO, a position trail kept for a line) skips itself when it is false (a production
+// game's default).
+#define LOG_INFO_ON() Common::Log::WritesLog(spdlog::level::info)
