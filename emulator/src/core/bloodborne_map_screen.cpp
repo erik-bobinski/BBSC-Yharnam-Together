@@ -217,6 +217,28 @@ MapScreenView ReadMapScreenNow(bool loading) {
 
 namespace Coop {
 
+namespace {
+std::mutex report_place_mutex;
+std::pair<u32, std::optional<LampPosition>> report_place; // the map, and where on it
+} // namespace
+
+void TickReportPlace() {
+    static Clock::time_point read_at{};
+    if (const auto now = Clock::now(); now - read_at >= std::chrono::milliseconds{50}) {
+        read_at = now;
+        const bool in_world = !Loading() && GetLocalPlayer() >= 0x10000;
+        std::pair<u32, std::optional<LampPosition>> place{in_world ? PlayingMap() : 0,
+                                                          in_world ? LocalPlayerPosition() : std::nullopt};
+        std::scoped_lock lock{report_place_mutex};
+        report_place = place;
+    }
+}
+
+std::pair<u32, std::optional<LampPosition>> ReportPlace() {
+    std::scoped_lock lock{report_place_mutex};
+    return report_place;
+}
+
 void TickMapScreen() {
     const bool open = map_screen_open.load(std::memory_order_relaxed);
     const s32 request = map_trip_request.exchange(0);

@@ -15,6 +15,10 @@
 // one compare each. A bug report turns them back on with the co-op trace's switch (bbport.ini
 // coop_trace=1, BB_COOP_TRACE=1): then BB_LOG_LEVEL counts, from info on (log.h has no trace or
 // debug lines in such a build). Dev and rig builds keep BB_LOG_LEVEL as given (default info).
+//
+// Every build keeps the newest lines from info on in memory for a bug report (F9,
+// bbport_glitch_report.h): a playing game writes some six of them a second. BB_GLITCH_REPORT=0
+// turns that off with the report.
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -25,6 +29,7 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+#include "bbport_glitch_report.h"
 #include "common/logging/log.h"
 
 namespace Common::Log {
@@ -154,11 +159,15 @@ void StartWriter() {
 }
 } // namespace
 
-int ComputeLowestLevel() {
+int ComputeWrittenLevel() {
     Level lowest = threshold();
     if (file_sink().file) lowest = std::min(lowest, file_sink().threshold);
     if (BB_PRODUCTION) lowest = std::max(lowest, Level::info); // log.h: no trace or debug lines
     return static_cast<int>(lowest);
+}
+int ComputeLowestLevel() {
+    const int written = ComputeWrittenLevel();
+    return BbGlitch::Enabled() ? std::min(written, static_cast<int>(Level::info)) : written;
 }
 void Write(std::string_view log_class, Level level, const char* file, int line, const char* function,
            std::string&& message) {
@@ -169,6 +178,11 @@ void Write(std::string_view log_class, Level level, const char* file, int line, 
 #endif
     base = base ? base + 1 : file;
     const auto& sink = file_sink();
+    if (BbGlitch::Enabled() && level >= Level::info) {
+        BbGlitch::NoteLine(fmt::format("[{}] <{}> ({}) {}:{} {}: {}", log_class, names[int(level)],
+                                       Common::GetCurrentThreadName(), base, line,
+                                       std::strcmp(function, "operator()") ? function : "lambda", message));
+    }
     Line text;
     if (level >= threshold()) {
         text.to_stderr = fmt::format("GPU [{}] <{}> {}:{} {}: {}\n", log_class, names[int(level)], base,

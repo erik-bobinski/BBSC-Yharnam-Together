@@ -563,5 +563,10 @@
  "Enemy damage": "Dano dos inimigos",
  "Enemy poise": "Equilíbrio dos inimigos",
  "Friendly fire": "Fogo amigo",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Para uma caçada mais dura: os ataques dos companheiros ferem-se uns aos outros em qualquer altura. O golpe fatal de um companheiro conta como qualquer outra morte."
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Para uma caçada mais dura: os ataques dos companheiros ferem-se uns aos outros em qualquer altura. O golpe fatal de um companheiro conta como qualquer outra morte.",
+ "Report a bug": "Comunicar um erro",
+ "Saving a bug report...": "A guardar um relatório de erro...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "Relatório de erro guardado. Envia-o com o \"Pacote de suporte\" do launcher.",
+ "Could not save the bug report. Is the disk full?": "Não foi possível guardar o relatório de erro. O disco está cheio?",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Para algo que acabou de correr mal: guarda imagens do último meio minuto, os teus comandos, o registo e o estado do jogo. Envia-o com o \"Pacote de suporte\" do launcher. F9 fá-lo de imediato, tal como {Down} com {L3} + {R3} premidos."
 }

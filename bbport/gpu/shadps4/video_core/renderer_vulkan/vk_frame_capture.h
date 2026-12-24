@@ -47,7 +47,7 @@ public:
     /// A glitch report's capture (shim/bbport_glitch_report.h): every draw's inputs, not only the
     /// passes. The vertex and index buffers of the draw that comes next.
     static bool Full();
-    static std::string Folder(); ///< Full()'s
+    static std::string GpuFile(); ///< Full()'s: where the frame's buffers go as the GPU has them
     static void Vertices(u32 slot, VAddr address, u32 stride, u32 records, u64 size);
     static void Indices(VAddr address, u32 count, u32 index_size, u64 size);
 

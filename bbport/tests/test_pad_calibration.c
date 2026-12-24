@@ -30,6 +30,9 @@ int runtime_camhook_active(void) { return 0; }
 void runtime_camhook_turn(float pitch, float yaw) { (void)pitch; (void)yaw; }
 void runtime_camhook_drop(void) {}
 void bbgpu_game_thread_tick(void) {}
+void bbgpu_note_pad(uint32_t buttons, const uint8_t axes[4], uint8_t l2, uint8_t r2) {
+    (void)buttons; (void)axes; (void)l2; (void)r2;
+}
 int bbcoop_autoplay_pad(uint32_t *buttons, uint8_t sticks[4]) { (void)buttons; (void)sticks; return 0; }
 int bbcoop_cutscene_skip(void) { return 0; }
 int bbcoop_cutscene_vote_pad(int options) { (void)options; return 0; }

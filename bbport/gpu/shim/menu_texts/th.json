@@ -563,5 +563,10 @@
  "Camera further away": "กล้องไกลขึ้น",
  "No automatic camera rotation": "ไม่หมุนกล้องอัตโนมัติ",
  "Run with less stick tilt": "วิ่งโดยเอียงสติกน้อยลง",
- "Dark Souls-style body physics": "ฟิสิกส์ร่างกายแบบ Dark Souls"
+ "Dark Souls-style body physics": "ฟิสิกส์ร่างกายแบบ Dark Souls",
+ "Report a bug": "รายงานบั๊ก",
+ "Saving a bug report...": "กำลังบันทึกรายงานบั๊ก...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "บันทึกรายงานบั๊กแล้ว ส่งด้วย Support bundle ในตัวเปิดเกม",
+ "Could not save the bug report. Is the disk full?": "บันทึกรายงานบั๊กไม่ได้ ดิสก์เต็มหรือเปล่า",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "เมื่อเพิ่งมีอะไรผิดปกติ: บันทึกภาพครึ่งนาทีล่าสุด ปุ่มที่คุณกด บันทึกการทำงาน และสถานะของเกม ส่งด้วย Support bundle ในตัวเปิดเกม กด F9 หรือกด {Down} ขณะกด {L3} + {R3} ค้างไว้ก็บันทึกได้ทันที"
 }

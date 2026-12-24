@@ -5,11 +5,15 @@ and indices past the vertex buffer.
 
     python tools/re/glitch_draws.py <user/log/glitch-...> [--than <a healthy report>] [--all] [--vs HASH]
 
+A report has three frames in a row (draws.txt, draws-2.txt, draws-3.txt): a picture that flickers is
+broken in some of them only.
+
 Constants may hold integers or nothing, and not every shader has its positions first, so a healthy
 frame has odd draws too: --than leaves out what another report has for the same shader.
 """
 import argparse
 import bisect
+import collections
 import math
 import pathlib
 import re
@@ -81,19 +85,38 @@ def bad_floats(data):
     return [(i, v) for i, v in enumerate(values) if not math.isfinite(v) or abs(v) > HUGE]
 
 
-def load(folder):
-    """The game's memory as the draws saw it, and over it what the GPU had (animated vertices, which
-    the game's memory never gets)."""
-    memory = Memory(folder / 'draws.bin')
-    return memory, Memory(folder / 'gpu.bin', memory) if (folder / 'gpu.bin').exists() else memory
+def named(name, frame, end):
+    return f'{name}{end}' if frame == 1 else f'{name}-{frame}{end}'
 
 
-def check(draw, memory, gpu=None):
+def frames(folder):
+    return [frame for frame in range(1, 10) if (folder / named('draws', frame, '.txt')).exists()]
+
+
+def load(folder, frame=1):
+    """The game's memory as the frame's draws saw it (draws-2.bin on: only what changed since the
+    frame before), and over it what the GPU had (animated vertices and bones, which the game's
+    memory never gets)."""
+    memory = None
+    for i in range(1, frame + 1):
+        if (path := folder / named('draws', i, '.bin')).exists():
+            memory = Memory(path, memory)
+    gpu = folder / named('gpu', frame, '.bin')
+    return memory, Memory(gpu, memory) if gpu.exists() else memory
+
+
+def shared(draws, most=8):
+    """The constants many draws share: one that is all zero is the engine's own empty one, no loss."""
+    used = collections.Counter(b['at'] for draw in draws for b in draw['buf'])
+    return {at for at, times in used.items() if times > most}
+
+
+def check(draw, memory, gpu=None, common=()):
     gpu = gpu or memory
     out = []
     for b in draw['buf']:
         size = min(b['size'], 64 << 10)
-        data = memory.read(b['at'], size)
+        data = gpu.read(b['at'], size)
         if data is None:
             out.append(f"constants slot {b['slot']} ({b['size']} bytes) not in the report")
             continue
@@ -101,7 +124,7 @@ def check(draw, memory, gpu=None):
         if bad:
             out.append(f"constants slot {b['slot']} at {b['at']:#x} ({b['size']} bytes): {len(bad)} bad, first "
                        + ', '.join(f'[{i}]={v:g}' for i, v in bad[:4]))
-        if not any(data):
+        if not any(data) and b['at'] not in common:
             out.append(f"constants slot {b['slot']} all zero, at {b['at']:#x} ({b['size']} bytes)")
     ib, vb = draw['ib'], next((v for v in draw['vb'] if v['slot'] == 0), None)
     if not ib or not vb or vb['stride'] < 12:
@@ -147,17 +170,24 @@ def main():
     a.add_argument('--all', action='store_true', help='every draw, not only the suspicious ones')
     a.add_argument('--vs', default='', help='only draws of this vertex shader')
     args = a.parse_args()
-    draws, memory = parse(args.folder / 'draws.txt'), load(args.folder)
     print((args.folder / 'state.txt').read_text(errors='replace') if (args.folder / 'state.txt').exists() else '')
     usual = set()
     if args.than:
         healthy = load(args.than)
-        usual = {kind(draw, note) for draw in parse(args.than / 'draws.txt') for note in check(draw, *healthy)}
+        theirs = parse(args.than / 'draws.txt')
+        usual = {kind(draw, note) for draw in theirs for note in check(draw, *healthy, shared(theirs))}
+    for frame in frames(args.folder):
+        show(args, frame, usual)
+
+
+def show(args, frame, usual):
+    draws, memory = parse(args.folder / named('draws', frame, '.txt')), load(args.folder, frame)
+    common = shared(draws)
     found = 0
     for draw in draws:
         if args.vs not in draw['vs']:
             continue
-        notes = [note for note in check(draw, *memory) if kind(draw, note) not in usual]
+        notes = [note for note in check(draw, *memory, common) if kind(draw, note) not in usual]
         found += bool(notes)
         if notes or args.all:
             print(f"draw {draw['n']} pass {draw['pass']} vs {draw['vs'][-8:]} ps {draw['ps'][-8:]} "
@@ -166,7 +196,7 @@ def main():
                 print('   ', note)
             for texture in draw['tex'][:2]:
                 print('    tex', texture)
-    print(f'{len(draws)} draws, {found} with something odd')
+    print(f'frame {frame}: {len(draws)} draws, {found} with something odd')
 
 
 if __name__ == '__main__':

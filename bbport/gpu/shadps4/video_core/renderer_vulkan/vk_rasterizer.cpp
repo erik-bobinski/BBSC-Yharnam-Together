@@ -2663,15 +2663,16 @@ static void NoteNullVertexInputs(const GraphicsPipeline* pipeline,
                     : "bound with their own format (BB_NULL_VERTEX_INPUT=0)");
 }
 
-/// A glitch report's gpu.bin (draws.bin's format): the vertices and indices as the GPU has them when
-/// it draws. The game's memory does not tell: animated vertices get there on the GPU.
+/// A glitch report's gpu.bin (draws.bin's format): the vertices, indices and vertex shaders' buffers
+/// (the bones) as the GPU has them when it draws. The game's memory does not tell: what animates a
+/// model gets there on the GPU.
 namespace {
 struct GpuRanges {
     VkBuffer buffer{};
     VmaAllocation allocation{};
     VmaAllocationInfo info{};
-    u64 used{};
-    std::string folder;
+    u64 room{}, used{};
+    std::string file;
     std::set<std::pair<VAddr, u64>> known;
     struct Range {
         VAddr address;
@@ -2680,6 +2681,7 @@ struct GpuRanges {
     std::vector<Range> ranges;
 };
 std::optional<GpuRanges> gpu_ranges;
+u64 last_gpu_ranges = 0; // what the frame before took: a report's next one needs no more
 // A frame has some 2 GiB of ranges with its scenery's, 100 MiB of them in ranges up to 1 MiB: those
 // (a character's are up to 50 KiB). draws.bin has the scenery, which does not move.
 constexpr u64 MaxGpuRanges = 256_MB, MaxGpuRange = 1_MB;
@@ -2689,7 +2691,7 @@ void WriteGpuRanges(const Instance& instance, Scheduler& scheduler) {
         [allocator = instance.GetAllocator(), done = *std::exchange(gpu_ranges, std::nullopt)]() mutable {
             std::thread([allocator, done = std::move(done)] { // a big file: not on the scheduler's thread
                 vmaInvalidateAllocation(allocator, done.allocation, 0, VK_WHOLE_SIZE);
-                if (FILE* f = std::fopen((done.folder + "gpu.tmp").c_str(), "wb")) {
+                if (FILE* f = std::fopen((done.file + ".tmp").c_str(), "wb")) {
                     for (const auto& range : done.ranges) {
                         const u64 head[2] = {range.address, range.size};
                         std::fwrite(head, 1, sizeof(head), f);
@@ -2697,7 +2699,7 @@ void WriteGpuRanges(const Instance& instance, Scheduler& scheduler) {
                     }
                     std::fclose(f);
                     std::error_code ec;
-                    std::filesystem::rename(done.folder + "gpu.tmp", done.folder + "gpu.bin", ec);
+                    std::filesystem::rename(done.file + ".tmp", done.file, ec);
                 }
                 vmaDestroyBuffer(allocator, done.buffer, done.allocation);
             }).detach();
@@ -2710,10 +2712,15 @@ void Rasterizer::CaptureGpuRange(VAddr address, const VideoCore::Buffer* buffer,
     if (size == 0 || size > MaxGpuRange) {
         return;
     }
+    if (gpu_ranges && gpu_ranges->file != FrameCapture::GpuFile()) { // the frame before's
+        last_gpu_ranges = gpu_ranges->used;
+        WriteGpuRanges(instance, scheduler);
+    }
     if (!gpu_ranges) {
-        GpuRanges fresh{.folder = FrameCapture::Folder()};
+        GpuRanges fresh{.room = last_gpu_ranges != 0 ? std::min(MaxGpuRanges, last_gpu_ranges * 5 / 4) : MaxGpuRanges,
+                        .file = FrameCapture::GpuFile()};
         const VkBufferCreateInfo buffer_ci{.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                                           .size = MaxGpuRanges,
+                                           .size = fresh.room,
                                            .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
         const VmaAllocationCreateInfo alloc_ci{
             .flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
@@ -2725,7 +2732,7 @@ void Rasterizer::CaptureGpuRange(VAddr address, const VideoCore::Buffer* buffer,
         gpu_ranges = std::move(fresh);
     }
     auto& g = *gpu_ranges;
-    if (g.used + size > MaxGpuRanges || !g.known.emplace(address, size).second) {
+    if (g.used + size > g.room || !g.known.emplace(address, size).second) {
         return;
     }
     const u64 at = std::exchange(g.used, g.used + size);
@@ -2914,6 +2921,7 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
     v.num_buffers = static_cast<u32>(guest_buffers.size());
 
     if (gpu_ranges && !FrameCapture::Full()) {
+        last_gpu_ranges = 0;
         WriteGpuRanges(instance, scheduler);
     }
     if (FrameCapture::Full()) {
@@ -3421,6 +3429,9 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                                 stage.pgm_hash);
                 }
                 push_data.AddOffset(binding.buffer, adjust);
+                if (stage.sw_stage == Shader::SwStage::Vertex && !desc.is_written && FrameCapture::Full()) {
+                    CaptureGpuRange(vsharp.base_address, buffer, offset, size);
+                }
                 // bbport BB_LAYER_MEMORY: a huge binding may come back cut at the end of its
                 // guest chunk's buffer.
                 buffer_infos.emplace_back(

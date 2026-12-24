@@ -563,5 +563,10 @@
  "Enemy damage": "Schade van vijanden",
  "Enemy poise": "Evenwicht van vijanden",
  "Friendly fire": "Eigen vuur",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Voor een zwaardere jacht: aanvallen van teamgenoten verwonden elkaar altijd. De dodelijke klap van een teamgenoot telt als elke andere dood."
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Voor een zwaardere jacht: aanvallen van teamgenoten verwonden elkaar altijd. De dodelijke klap van een teamgenoot telt als elke andere dood.",
+ "Report a bug": "Een fout melden",
+ "Saving a bug report...": "Foutrapport opslaan...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "Foutrapport opgeslagen. Stuur het met de Support bundle van de launcher.",
+ "Could not save the bug report. Is the disk full?": "Het foutrapport kon niet worden opgeslagen. Is de schijf vol?",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Als er net iets misging: slaat beelden van de laatste halve minuut op, je invoer, het logboek en de toestand van het spel. Stuur het met de Support bundle van de launcher. F9 doet het meteen, net als {Down} terwijl je {L3} + {R3} vasthoudt."
 }

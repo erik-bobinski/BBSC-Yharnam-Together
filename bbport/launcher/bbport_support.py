@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The support bundle (Kaniel 2026-10-25): one zip with what a bug report needs, made by the launcher's
 Support bundle button, while the game runs too. It holds the logs (the game's, the co-op server's, the
-launcher's, the co-op traces), the crash and freeze reports, the settings and a network check. It never
-holds a save, a game file or the player's secret: coop.json's password is left out, and in the
+launcher's, the co-op traces), the crash and freeze reports, what F9 saved in the game (its bug reports'
+small.zip), the settings and a network check. It never holds a save, a game file or the player's secret: coop.json's password is left out, and in the
 launcher's own texts the user folder's path shows as %USERPROFILE%.
 
 The game keeps writing its logs while the bundle copies them (their files are shared for reading), so a
@@ -22,6 +22,7 @@ import bbport_coop
 # The newest few of each kind: a trace can reach 50 MB (TraceFileCap) and a dump a few MB.
 KEPT_TRACES = 3
 KEPT_DUMPS = 3
+KEPT_BUG_REPORTS = 3
 # What the zip leaves out of user\log: what we sent already is noted, not news.
 SKIPPED_LOG_NAMES = {bbport_coop.REPORTS_SENT}
 SECRET_KEYS = ('password',)
@@ -100,6 +101,13 @@ def log_files(log):
     if older.is_dir():
         found += [(path, f'log/older/{path.name}') for path in sorted(older.iterdir()) if path.is_file()]
     return found
+
+
+def bug_reports(log):
+    """The newest bug reports F9 saved (gpu/shim/bbport_glitch_report.h) as (path, name in the zip): of
+    each its small.zip, which names nobody and has none of the game's memory."""
+    reports = sorted(Path(log).glob('glitch-*/small.zip'), key=lambda path: path.parent.name)
+    return [(path, f'bug-reports/{path.parent.name}.zip') for path in reports[-KEPT_BUG_REPORTS:]]
 
 
 def without_secrets(settings):
@@ -327,7 +335,7 @@ def make_bundle(destination, user_dir, settings=None, extra_files=(), texts=None
     user_dir = Path(user_dir)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    files = log_files(user_dir / 'log')
+    files = log_files(user_dir / 'log') + bug_reports(user_dir / 'log')
     # The team rules and team settings the player last set on the game's team screen.
     for name in ('last_run.log', 'host_overrides.custom.json', 'bloodborne_team_rules.txt',
                  'bloodborne_team_choices.txt'):
