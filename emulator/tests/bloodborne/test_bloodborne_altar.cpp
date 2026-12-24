@@ -35,8 +35,12 @@ TEST(BloodborneAltar, SavedEmptyAltarCannotCarryAnOldDungeonsProgress) {
             expected.push_back(flag);
         }
     }
+    // Items picked up and lamps' light requests: altar 2 keeps its own.
+    expected.insert(expected.end(), {54201000, 74200200});
+    std::ranges::sort(expected);
     auto flags = expected;
-    flags.insert(flags.end(), {14101800, 14101801, 14101802, 14107810, 14107870});
+    flags.insert(flags.end(), {14101800, 14101801, 14101802, 14107810, 14107870, 54101000, 54101502,
+                               74100200, 74100205});
     std::ranges::sort(flags);
     DiscardEmptyAltarProgress(flags);
     EXPECT_EQ(flags, expected);
@@ -199,6 +203,18 @@ TEST(BloodborneAltar, TheRigsRecordsAreTheBuiltOnes) {
     EXPECT_EQ(StandardAltarRecord(10), WithPthumeruFeatures(FromHex(CapturedPthumeru)));
     EXPECT_EQ(ClassifyAltarRecord(FromHex(CapturedPthumeru)), AltarRecordKind::Dungeon);
     EXPECT_EQ(ClassifyAltarRecord(FromHex(CapturedEmpty)), AltarRecordKind::Empty);
+}
+
+// 2026-12-23: the same chalice on altars 1 and 6. Altar 6's ritual went to the team as altar 1's.
+TEST(BloodborneAltar, TheSameChaliceOnTwoAltarsIsThePickedOnes) {
+    std::array<bool, RitualAltarCount> same{};
+    same[1] = same[6] = true;
+    EXPECT_EQ(AltarOfView(6, same), 6);
+    EXPECT_EQ(AltarOfView(1, same), 1);
+    // No pick read, or one whose record the view does not show (a load's old pick): by the record.
+    EXPECT_EQ(AltarOfView(std::nullopt, same), 1);
+    EXPECT_EQ(AltarOfView(3, same), 1);
+    EXPECT_EQ(AltarOfView(3, {}), std::nullopt);
 }
 
 // Kaniel's playtest 2026-10-24: his altar 6 (1D 0F FF FF) crashed every member's game; repaired
