@@ -120,6 +120,7 @@ bool server_resume_refused = false;             // RefuseServerResumePoint: this
 bool team_world_due = false;
 bool team_world_taken = false;
 std::set<u32> team_world_blocks;
+u64 team_world_join_visit = 0; // the place's visit a guest's join began in (its reload follows)
 bool team_host = false;
 // Kaniel 2026-10-25: this game took the team's host role in play (BecomeTeamHost: the host left);
 // see TeamHostTookOver.
@@ -998,7 +999,9 @@ void SendLifecycle(bbcoop::Lifecycle::Event event, u32 map = 0) {
         if (!IsPartyGuestRole()) {
             return;
         }
+        const u64 visit = CurrentPlace().visit;
         std::scoped_lock lock{team_mutex};
+        team_world_join_visit = visit;
         if (team_host || team_world_blocks.empty()) {
             return;
         }
@@ -3204,6 +3207,20 @@ void ApplyTeamWorldOnLoad(bool trip) {
              retake ? fmt::format(" again after a trip's load (map {:#x})", GetCurrentPackedMap())
                     : "",
              store->blocks.size(), changed, world->version());
+}
+
+bool TeamWorldStillDue() {
+    const u64 visit = CurrentPlace().visit;
+    std::scoped_lock lock{team_mutex};
+    if (!team_switch || !team_world_due || !team_world) {
+        return false;
+    }
+    if (!team_world_taken) {
+        return true;
+    }
+    // A guest's join took its blocks off the list for the reload that follows it.
+    return !team_host && team_world->exists() && team_world_blocks.empty() &&
+           visit != team_world_join_visit;
 }
 
 std::vector<u32> TeamWorldBlocksForGuest() {

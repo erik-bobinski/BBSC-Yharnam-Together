@@ -402,7 +402,9 @@ AltarRemovals altar_removals;
     });
 
 // Altar k's dungeon as the game keeps it while the altar is not the current one (the chalice
-// map's view 1290xxxx and its items 5290xxxx, + (11 + k) * 100000: 14k0xxxx, 54k0xxxx). A chalice
+// map's view 1290xxxx, its items 5290xxxx and its lamps' light requests 7290xxxx, + (11 + k) *
+// 100000: 14k0xxxx, 54k0xxxx, 74k0xxxx; the game's own "Remove Chalice" clears all three, and a
+// request left on keeps that lamp from being lit in the next dungeon there). A chalice
 // taken off ends the dungeon: its lamps lit (Shared, the team world relit them), bosses and
 // items go, so the next chalice placed there starts it new on every game.
 // Its shared doors' clears go to the party too (a load-sized change is not shared): the team's
@@ -412,7 +414,7 @@ size_t ClearAltarDungeon(s32 altar, bool share_clears = true) {
     using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
     size_t cleared = 0;
     std::vector<s32> shared;
-    for (const s32 view : {12900000, 52900000}) {
+    for (const s32 view : {12900000, 52900000, 72900000}) {
         const s32 base = view + (11 + altar) * 100000;
         for (s32 byte = 0; byte < ChaliceDungeonFlags / 8; ++byte) {
             const auto bits = EventFlagBits(base + byte * 8, 8);
@@ -466,10 +468,12 @@ void ShareAltarRemovals(s64 now_ms) {
             continue;
         }
         SendAltarRecord(altar, *record);
+        // Never inside the log line: a release build does not run a LOG_INFO's arguments.
+        const size_t cleared = ClearAltarDungeon(altar);
         LOG_INFO(Debug,
                  "Bloodborne team altar: the chalice was taken off altar {}: the altar goes to the "
                  "team empty, its dungeon's {} flags here cleared",
-                 altar, ClearAltarDungeon(altar));
+                 altar, cleared);
     }
     // A save can already have an empty altar with a previous dungeon's flags. There is no
     // removal to observe on arrival. Clear that copy before a ritual can reuse the slot.
@@ -667,13 +671,14 @@ std::optional<s32> CurrentRitualAltar() {
     if (!current || *current == 0xFFFFFFFF) {
         return std::nullopt;
     }
-    for (s32 altar = 0; altar < 7; ++altar) {
-        const s32 base = 94000000 + altar * 100000;
-        if (header(base) == current && EventFlagOn(base + 5001) == EventFlagOn(92905001)) {
-            return altar;
-        }
+    std::array<bool, RitualAltarCount> same{};
+    for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
+        const s32 base = AltarFlagBase(altar);
+        same[altar] =
+            header(base) == current && EventFlagOn(base + 5001) == EventFlagOn(92905001);
     }
-    return std::nullopt;
+    const auto pick = EventFlagBits(AltarPickFlag, AltarPickFlagCount);
+    return AltarOfView(pick ? AltarOfPickBits(*pick) : std::nullopt, same);
 }
 
 } // namespace Coop
@@ -971,12 +976,14 @@ void SetGuestPickupsBeforeMapItems() {
         // session's changes on top. Raw, as ApplyHostMapState reads it: the map this load is
         // creating.
         ApplyTeamWorldOnLoad(true);
+        const size_t host_flags = ApplyHostMapState();
         LOG_INFO(Debug, "Bloodborne party: took {} flags of the host's state for map {:#x}",
-                 ApplyHostMapState(), GetCurrentPackedMap());
+                 host_flags, GetCurrentPackedMap());
+        const size_t changes = SetGuestWorldChanges(true);
         LOG_INFO(Debug,
                  "Bloodborne party: set {} of the session's world changes as a trip loads the "
                  "guest's own world",
-                 SetGuestWorldChanges(true));
+                 changes);
         ApplyTeamTimeOfDayOnLoad();
         ClearLightRequestsThatLitNothing();
     }
@@ -2064,17 +2071,112 @@ void KeepGuestProgress(bool in_session) {
         return;
     }
     set_at_home = true;
+    const size_t picked = SetGuestPickedFlags();
     LOG_INFO(Debug, "Bloodborne party: set {} of the guest's pickup flags in its own world",
-             SetGuestPickedFlags());
+             picked);
+    const size_t changes = SetGuestWorldChanges();
     LOG_INFO(Debug,
              "Bloodborne party: set {} of the session's world changes in the guest's own "
              "world",
-             SetGuestWorldChanges());
+             changes);
 }
 
 // Ritual altars whose record came from the team, and when they load it (see ReloadRitualAltar).
 std::map<s32, std::chrono::steady_clock::time_point> altar_reloads;
 constexpr auto AltarRecordSettle = std::chrono::seconds{3};
+
+// Altar `altar`'s object lets the dungeon it loaded go, its flags as they are: the object's own
+// removal (EmptyRitualAltar) is the player's "Remove Chalice" and clears the altar's record and
+// all its dungeon's flags at once. A world just taken lost that altar so, and the host's next
+// report took it from the whole team (rig 2026-12-24, arrive).
+void DropAltarObjectsDungeon(s32 altar) {
+    const auto status = RitualAltarStatus(altar);
+    if (!status || *status < 2 || *status > 5) {
+        return; // nothing loaded there
+    }
+    std::vector<s32> kept;
+    const auto keep = [&kept](s32 base, s32 count) {
+        for (s32 byte = 0; byte < count / 8; ++byte) {
+            const u32 bits = EventFlagBits(base + byte * 8, 8).value_or(0) & 0xFF;
+            for (u32 bit = 0; bits != 0 && bit < 8; ++bit) {
+                if ((bits & (0x80u >> bit)) != 0) {
+                    kept.push_back(base + byte * 8 + static_cast<s32>(bit));
+                }
+            }
+        }
+    };
+    keep(AltarFlagBase(altar), AltarRecordFlags);
+    for (const s32 view : {12900000, 52900000, 72900000}) {
+        keep(view + (11 + altar) * 100000, ChaliceDungeonFlags);
+    }
+    std::ranges::sort(kept);
+    EmptyRitualAltar(altar);
+    // The removal also writes an empty altar's record: exactly the kept flags are on again.
+    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    const auto set = reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset);
+    for (s32 flag = AltarFlagBase(altar); flag < AltarFlagBase(altar) + AltarRecordFlags; ++flag) {
+        if (EventFlagOn(flag) && !std::ranges::binary_search(kept, flag)) {
+            set(0, flag, false);
+        }
+    }
+    for (const s32 flag : kept) {
+        if (!EventFlagOn(flag)) {
+            set(0, flag, true);
+        }
+    }
+}
+
+// A load takes the team's world as its map makes its items (SetGuestPickupsBeforeMapItems). A save
+// loaded in the Hunter's Dream made none: its game played on in the world of its own save, its
+// host's never went to the server (TickTeamWorld waits until it took the server's), and the next
+// load elsewhere put the server's old copy over what the party had done since (2026-12-23: two
+// rituals gone, last night's lamps back). So it goes in as the player arrives, before anything can
+// be done there; an altar whose record changed loads its dungeon again, as from a teammate's.
+void TakeTeamWorldOnArrival() {
+    if (CurrentPlace().state != PlaceState::Playing || !TeamWorldStillDue()) {
+        return;
+    }
+    // An altar's object reads its record and its dungeon's lit lamps (14k07810 + lamp * 20) as it
+    // loads: its menu listed only the first of a friend's lanterns until the next load.
+    struct Shown {
+        std::optional<std::array<u8, 8>> record;
+        u32 lamps = 0;
+        bool operator==(const Shown&) const = default;
+    };
+    const auto shown = [] {
+        std::array<Shown, RitualAltarCount> read;
+        for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
+            read[altar].record = ReadAltarHeader(AltarFlagBase(altar));
+            for (s32 lamp = 0; lamp < 20; ++lamp) {
+                read[altar].lamps |= u32{EventFlagOn(14007810 + altar * 100000 + lamp * 20)}
+                                     << lamp;
+            }
+        }
+        return read;
+    };
+    const auto before = shown();
+    SetGuestPickupsBeforeMapItems();
+    if (TeamWorldStillDue()) {
+        return; // the flags or the save's slot do not read yet: the next tick
+    }
+    altar_written_ms.store(SteadyMilliseconds()); // the view changed, but no ritual did it
+    const auto after = shown();
+    s32 altars = 0;
+    for (s32 altar = 0; altar < RitualAltarCount; ++altar) {
+        if (!after[altar].record || after[altar] == before[altar]) {
+            continue;
+        }
+        ++altars;
+        DropAltarObjectsDungeon(altar);
+        if (ClassifyAltarRecord(*after[altar].record) == AltarRecordKind::Dungeon) {
+            altar_reloads[altar] = std::chrono::steady_clock::now() + AltarRecordSettle;
+        }
+    }
+    LOG_NOTICE(Debug,
+               "Co-op team world: taken on arrival on map {:#x}, its load had not ({} altars "
+               "changed)",
+               CurrentPlace().map, altars);
+}
 
 // On the host's game thread: sets the guests' world changes in the host's world.
 void SetPartyWorldChanges(bool sharing) {
@@ -2111,10 +2213,13 @@ void SetPartyWorldChanges(bool sharing) {
                     std::scoped_lock lock{altar_chalices_mutex};
                     altar_chalices_owed.push_back(*chalice);
                 }
+                // Out of the log line, which a release build skips with its arguments: a friend
+                // kept the old dungeon's lamps in the next one on that altar (2026-12-23).
+                const size_t cleared = ClearAltarDungeon(news.altar);
                 LOG_INFO(Debug,
                          "Bloodborne team altar: {} took the chalice off altar {}: emptied here "
                          "too, its dungeon's {} flags cleared",
-                         news.member, news.altar, ClearAltarDungeon(news.altar));
+                         news.member, news.altar, cleared);
                 EmptyRitualAltar(news.altar);
                 continue;
             }

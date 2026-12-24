@@ -1364,9 +1364,9 @@ void StartSaveBackups() {
         std::this_thread::sleep_for(std::chrono::minutes{1});
         while (true) {
             if (const auto made = BackUpSaves(user_dir, SaveBackupName(LocalTimeNow()))) {
+                const std::size_t removed = PruneSaveBackups(user_dir, backups.kept);
                 LOG_INFO(Debug, "Bloodborne save backup: {} ({} older ones removed)",
-                         Common::FS::PathToUTF8String(*made),
-                         PruneSaveBackups(user_dir, backups.kept));
+                         Common::FS::PathToUTF8String(*made), removed);
             }
             std::this_thread::sleep_for(backups.every);
         }

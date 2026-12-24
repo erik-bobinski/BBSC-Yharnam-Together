@@ -48,6 +48,9 @@ extern std::atomic<u64> g_bb_compile_ns;
 extern std::atomic<u32> g_bb_compiles;
 extern std::atomic<u32> g_bb_stale_streams;
 } // namespace Vulkan
+namespace VideoCore {
+extern std::atomic<u32> g_bb_early_readbacks;
+} // namespace VideoCore
 
 namespace Libraries::VideoOut {
 
@@ -413,6 +416,8 @@ void VideoOutDriver::Flip(const Request& req) {
                         static_cast<double>(intervals.back()), Vulkan::g_bb_compiles.exchange(0));
             std::printf("Draw preparation: %u draws had another draw's vertex streams, read again\n",
                         Vulkan::g_bb_stale_streams.exchange(0));
+            std::printf("Readbacks: %u met a copy of the game's not done yet\n",
+                        VideoCore::g_bb_early_readbacks.exchange(0));
             BbGuestHooks::ReportGxHeaps();
             runtime_thread_cpu_report();
             intervals.clear();
