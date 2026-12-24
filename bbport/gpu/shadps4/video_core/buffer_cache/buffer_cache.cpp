@@ -66,9 +66,12 @@ static bool LayerTranslate(uint64_t va, uint64_t* phys, uint64_t* end) {
 
 namespace VideoCore {
 
+/// bbport: readbacks that met a copy of the game's not done yet (DownloadMemory), for the log.
+std::atomic<u32> g_bb_early_readbacks;
+
 namespace {
 // bbport: the tick of the newest GPU write per 64 KiB of guest memory, per 1 MiB for writes over
-// 16 MiB (ObtainBuffer with is_written: the only place ranges become GPU-modified). A readback
+// 16 MiB (ObtainBuffer with is_written, and the game's copy shader: CopyTicks). A readback
 // waits for that submission only and copies on the readback queue, not behind the queued
 // frames; a coarser grain let a buffer the GPU writes every frame hold up its neighbours.
 // Read for every small constant binding of every draw (the GPU command thread, thousands of times
@@ -132,6 +135,35 @@ struct GpuWriteTicks {
 GpuWriteTicks& WriteTicks() {
     static GpuWriteTicks write_ticks;
     return write_ticks;
+}
+/// The same for what the game's copy shader wrote (MarkRegionAsGpuModified: the port runs it as
+/// copies of its own). These had no note: a readback of the memory around one found an older
+/// write's, did not wait and took what was there before the copy. The game's memory kept that,
+/// and its next upload put it over the copy: a hunter's face drawn from an old texture's bytes,
+/// triangles across the screen whenever that hunter came near (2026-12-23, "vertex explosion").
+GpuWriteTicks& CopyTicks() {
+    static GpuWriteTicks copy_ticks;
+    return copy_ticks;
+}
+/// BB_COPY_TICKS=0: readbacks do not wait for the copy shader's writes, as before (to compare).
+bool CopyTicksOn() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_COPY_TICKS");
+        return !(env && env[0] == '0');
+    }();
+    return on;
+}
+bool ReadbackCheckOn() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_READBACK_CHECK");
+        return env && env[0] == '1';
+    }();
+    return on;
+}
+/// The newest GPU write of either kind in the range, 0 when none is known.
+u64 NewestWriteTick(u64 address, u64 size) {
+    const u64 written = WriteTicks().Newest(address, size);
+    return CopyTicksOn() ? std::max(written, CopyTicks().Newest(address, size)) : written;
 }
 
 // bbport (BB_READBACK_LOG): the newest GPU-written bindings, to show which writes a readback that
@@ -821,7 +853,7 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             gpu_modified_ranges.ForEachInRange(page_begin, page_end - page_begin,
                                                [&](VAddr start, VAddr end) {
                                                    gpu_bytes += end - start;
-                                                   tick = std::max(tick, WriteTicks().Newest(
+                                                   tick = std::max(tick, NewestWriteTick(
                                                                              start, end - start));
                                                });
             if (gpu_bytes != 0 && gpu_bytes <= TwinsMaxBytes() && tick != 0 &&
@@ -856,7 +888,7 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             u64 window_tick = 0;
             gpu_modified_ranges.ForEachInRange(
                 window_start, window_end - window_start, [&](VAddr start, VAddr end) {
-                    window_tick = std::max(window_tick, WriteTicks().Newest(start, end - start));
+                    window_tick = std::max(window_tick, NewestWriteTick(start, end - start));
                 });
             if (window_tick != 0 && !scheduler.IsFree(window_tick)) {
                 download_start = Common::AlignDown(device_addr, BYTES_PER_PAGE);
@@ -906,7 +938,7 @@ void BufferCache::LayerCopyBackForCpu(VAddr address) {
             copies.push_back({mirror_buffer->Offset(start), total, end - start});
             guests.push_back(start);
             total += Common::AlignUp(end - start, 64);
-            tick = std::max(tick, WriteTicks().Newest(start, end - start));
+            tick = std::max(tick, NewestWriteTick(start, end - start));
         });
     }
     bool copied = copies.empty();
@@ -1000,11 +1032,22 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
     // first run all queued work (~a frame: 20-30 ms stutters whenever the game wrote into
     // memory a GPU pass had written).
     u64 write_tick = 0;
+    u64 noted_tick = 0, copy_tick = 0; // the count below
     for (const auto& copy : copies) {
-        write_tick = std::max(write_tick, WriteTicks().Newest(arena_base + copy.srcOffset, copy.size));
+        const u64 address = arena_base + copy.srcOffset;
+        write_tick = std::max(write_tick, NewestWriteTick(address, copy.size));
+        noted_tick = std::max(noted_tick, WriteTicks().Newest(address, copy.size));
+        copy_tick = std::max(copy_tick, CopyTicks().Newest(address, copy.size));
+    }
+    // An older write was noted there (none: the slow path below, in order) and the copy shader's
+    // is not done: read then, the memory from before the copy came back (CopyTicks).
+    const bool early = noted_tick != 0 && copy_tick > noted_tick && !scheduler.IsFree(copy_tick);
+    if (early) {
+        g_bb_early_readbacks.fetch_add(1, std::memory_order_relaxed);
     }
     const bool write_done = write_tick != 0 && scheduler.IsFree(write_tick);
     bool fast = false;
+    std::vector<u8> checked; // BB_READBACK_CHECK
     auto& readback = SharedReadback(instance);
     if (write_tick != 0 && readback.Available() && !BbToggle::Disabled(BbToggle::ReadbackQueue)) {
         if (!write_done) {
@@ -1017,7 +1060,39 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
                                                write_tick)) {
                 write_back(data, 0);
                 fast = true;
+                if (ReadbackCheckOn()) {
+                    checked.assign(data, data + total_size_bytes);
+                }
             }
+        }
+    }
+    // BB_READBACK_CHECK=1 (tests): the same bytes once more, in order after everything recorded.
+    if (!checked.empty()) {
+        const auto again = staging_pool.Request(total_size_bytes, VideoCore::MemoryType::HostCached);
+        auto second = copies;
+        for (auto& copy : second) {
+            copy.dstOffset += again.offset;
+        }
+        runtime.CopyBuffer(arena, again.buffer, second);
+        scheduler.Finish();
+        again.buffer->Invalidate(again.offset, again.size);
+        u64 old_bytes = 0;
+        VAddr first_old = 0;
+        for (const auto& copy : copies) {
+            if (std::memcmp(checked.data() + copy.dstOffset, again.mapped + copy.dstOffset, copy.size) != 0) {
+                old_bytes += copy.size;
+                first_old = first_old ? first_old : arena_base + copy.srcOffset;
+            }
+        }
+        static u32 checks = 0, wrong = 0, wrong_early = 0;
+        ++checks;
+        wrong += old_bytes != 0;
+        wrong_early += old_bytes != 0 && early;
+        if (old_bytes != 0 || checks % 50 == 0) {
+            std::printf("Readback check: %u of %u brought back old bytes (%u met a copy not done); this "
+                        "one %llu of %llu, first at %#llx\n",
+                        wrong, checks, wrong_early, (unsigned long long)old_bytes,
+                        (unsigned long long)total_size_bytes, (unsigned long long)first_old);
         }
     }
     if (!fast) {
@@ -1477,7 +1552,7 @@ bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
         return true;
     }
     if (GuestInPlace()) {
-        const u64 tick = WriteTicks().Newest(addr, size);
+        const u64 tick = NewestWriteTick(addr, size);
         if (tick == 0 || scheduler.GetWorkSemaphore()->IsFree(tick)) {
             return false;
         }
@@ -1499,6 +1574,7 @@ void BufferCache::MarkRegionAsGpuModified(VAddr addr, size_t size) {
     texture_cache.MarkAsMaybeGpuDirty(addr, size);
     memory_tracker->MarkRegionAsGpuModified(addr, size);
     gpu_modified_ranges.Add(addr, size);
+    CopyTicks().Note(addr, size, scheduler.CurrentTick());
 }
 
 void BufferCache::ReadEdgeImagePages(const Image& image) {
