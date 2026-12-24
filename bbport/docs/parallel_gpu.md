@@ -161,6 +161,12 @@ thread only obtains the buffers of the merged ranges and records the bindings. U
 prepared draw's pipeline was taken, the attribute count matches the pipeline's fetch shader
 and no frame capture runs; toggle 4096 switches it off together with the sharps.
 
+2026-12-23: these V#s are not in the flattened data the GPU thread compares, since the fetch shader
+reads their table, a ring the constant engine rewrites after the worker looked. 1,560 of 1.5 million
+draws took another draw's vertices, in bursts; in a run that listed them all 839 were quads of the
+post-processing (vs 0x1ea5a07e), none a model. The GPU thread now compares the V#s too (`SameVertexStreams`; `BB_CHECK_STREAMS=0`: not) and prepares such a
+draw in order; the "Draw preparation" line with the Perf line counts them.
+
 A/B (standing still, `BB_FPS_LIMIT=0`, FSR 4, 16 threads): ~69.3 FPS on, ~65.7 off (+5.5%;
 the sharps alone gave +3%). Screenshots identical.
 
