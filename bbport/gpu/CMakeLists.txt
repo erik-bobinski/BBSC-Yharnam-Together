@@ -482,6 +482,13 @@ target_include_directories(pm4-lod-stats-test PRIVATE shim shadps4 third_party/g
 if (WIN32)
     target_link_libraries(pm4-lod-stats-test PRIVATE ws2_32) # the headers' inline socket setup
 endif()
+add_executable(record-chunk-test EXCLUDE_FROM_ALL ../tests/test_record_chunk.cpp
+    ../tests/test_gpu_runtime_stubs.cpp)
+target_include_directories(record-chunk-test PRIVATE shim shadps4 third_party/gcn/include)
+target_link_libraries(record-chunk-test PRIVATE bbgpu)
+if (WIN32)
+    target_link_libraries(record-chunk-test PRIVATE onecore)
+endif()
 add_executable(texture-gc-test EXCLUDE_FROM_ALL ../tests/test_texture_gc.cpp)
 target_compile_options(texture-gc-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(texture-gc-test PRIVATE .. shim shadps4)
