@@ -5,6 +5,7 @@
 #include <iostream>
 
 #include <QCoreApplication>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 
 #include "client_session.h"
@@ -114,6 +115,61 @@ int Run() {
                         static_cast<uint8_t>(FriendStatus::Blocked), 0));
   CHECK(book.Add(M("CLS_AMG"), M("Supermedo")) ==
         "this player cannot be added");
+
+  // Without accounts (a server at home) the account's name is an id the
+  // launcher made: a friend is its hunter's name, also in a server started
+  // again (the database opened anew), and "Hunter" while nobody heard one.
+  for (const char *id : {"p3f9a0c51d27e84", "p8b1e6d40a97c25", "pc02d7f915ab63e"}) {
+    CHECK(!db.CreateAccount(QString::fromLatin1(id), "secret-password",
+                            QStringLiteral(""),
+                            QString::fromLatin1(id) + "@test.local"));
+  }
+  const std::string ada = M("p3f9a0c51d27e84"), ivan = M("p8b1e6d40a97c25"),
+                    unseen = M("pc02d7f915ab63e");
+  CHECK(book.Add(ada, ivan).empty() && book.Add(ivan, ada).empty());
+  CHECK(book.Add(ada, unseen).empty() && book.Add(M("Kaniel"), ada).empty());
+  CHECK(book.Of(ada).friends[0].name == "Hunter");
+  CHECK(book.Of(ada).friends[0].member == ivan);
+  book.NoteName(ada, "Ada");
+  book.NoteName(ivan, "Old name");
+  book.NoteName(ivan, "Иван Грозный"); // the last one it played
+  book.NoteName(M("nobody"), "Nobody");
+  {
+    Database again{"friends_test_again"};
+    CHECK(again.Open(dir.filePath("shadnet.db")));
+    DatabaseFriendBook later{again, nullptr};
+    const auto lists = later.Of(ada);
+    CHECK(lists.friends.size() == 1 && lists.friends[0].name == "Иван Грозный");
+    CHECK(lists.sent.size() == 1 && lists.sent[0].name == "Hunter");
+    // An account its player named keeps that name until a hunter is known.
+    CHECK(lists.received.size() == 1 && lists.received[0].name == "Kaniel");
+    // Found by the hunter's name in any case, never by a made-up id.
+    found = later.Search(ada, "иван", 20);
+    CHECK(found.size() == 1 && found[0] == lists.friends[0]);
+    found = later.Search(ada, "ГРОЗ", 20);
+    CHECK(found.size() == 1 && found[0].member == ivan);
+    CHECK(later.Search(ada, "p8b1", 20).empty());
+    CHECK(later.Search(ada, "%", 20).size() == 1); // 100%_hunter
+    found = later.Search(ada, "kan", 20);
+    CHECK(found.size() == 2);
+  }
+  // A player gone from the server takes the name with it.
+  const auto ivans = db.GetUserId("p8b1e6d40a97c25");
+  CHECK(ivans && db.HunterNames({*ivans}).size() == 1);
+  CHECK(db.DeleteUser(*ivans) && db.HunterNames({*ivans}).isEmpty());
+
+  // A database from before the names (no such table): nothing is lost.
+  {
+    QSqlQuery drop{db.Conn()};
+    CHECK(drop.exec("DROP TABLE hunter_name"));
+    Database old{"friends_test_old"};
+    CHECK(old.Open(dir.filePath("shadnet.db")));
+    DatabaseFriendBook later{old, nullptr};
+    CHECK(later.Of(ada).sent.size() == 1 && later.Of(ada).received.size() == 1);
+    CHECK(later.Of(ada).sent[0].name == "Hunter");
+    later.NoteName(unseen, "Eileen");
+    CHECK(later.Of(ada).sent[0].name == "Eileen");
+  }
   std::cout << "lobby friends db: all checks passed\n";
   return 0;
 }

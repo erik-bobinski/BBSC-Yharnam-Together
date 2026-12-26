@@ -7,6 +7,7 @@
 #include <QWriteLocker>
 
 #include "client_session.h"
+#include "coop/hunter_name.h"
 #include "proto_utils.h"
 #include "shadnet.pb.h"
 
@@ -24,16 +25,22 @@ QByteArray Payload(const T& message) {
     return buffer;
 }
 
-std::vector<FriendEntry> Entries(const QList<QPair<int64_t, QString>>& list) {
+} // namespace
+
+std::vector<FriendEntry> DatabaseFriendBook::Entries(const QList<QPair<int64_t, QString>>& list) {
+    QSet<int64_t> ids;
+    for (const auto& [id, npid] : list) {
+        ids.insert(id);
+    }
+    const QHash<int64_t, QString> hunters = db.HunterNames(ids);
     std::vector<FriendEntry> out;
     out.reserve(static_cast<size_t>(list.size()));
     for (const auto& [id, npid] : list) {
-        out.push_back({DatabaseFriendBook::MemberOf(npid), npid.toStdString()});
+        const QString name = hunters.value(id, npid);
+        out.push_back({MemberOf(npid), BloodborneCoop::ShownHunterName(name.toStdString())});
     }
     return out;
 }
-
-} // namespace
 
 QString DatabaseFriendBook::NpidOf(const std::string& member) {
     return QString::fromUtf8(QByteArray::fromHex(QByteArray::fromStdString(member)));
@@ -216,11 +223,32 @@ std::string DatabaseFriendBook::Decline(const std::string& member, const std::st
     return {};
 }
 
+void DatabaseFriendBook::NoteName(const std::string& member, const std::string& name) {
+    const auto account = Find(member);
+    const QString hunter = QString::fromStdString(name);
+    // Read first: a server started again hears the same names again, no writes for those.
+    if (account && db.HunterNames({account->id}).value(account->id) != hunter) {
+        db.SetHunterName(account->id, hunter,
+                         QString::fromStdString(BloodborneCoop::FoldName(name)));
+    }
+}
+
 std::vector<FriendEntry> DatabaseFriendBook::Search(const std::string& member,
                                                     const std::string& query, size_t limit) {
     Q_UNUSED(member);
-    return Entries(
-        db.SearchUsernames(QString::fromStdString(query).trimmed(), static_cast<int>(limit)));
+    const int most = static_cast<int>(limit);
+    const std::string folded = BloodborneCoop::FoldName(query);
+    QList<QPair<int64_t, QString>> found =
+        db.SearchHunterNames(QString::fromStdString(folded), most);
+    // Then the accounts players named themselves. An id the launcher made is nobody's name: every
+    // one of them holds "p1", say.
+    for (const auto& account :
+         db.SearchUsernames(QString::fromStdString(query).trimmed(), most, true)) {
+        if (found.size() < most && !found.contains(account)) {
+            found.append(account);
+        }
+    }
+    return Entries(found);
 }
 
 } // namespace BloodborneWorld

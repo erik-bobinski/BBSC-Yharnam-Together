@@ -824,6 +824,8 @@ message LobbyPlayer {
     uint32 team_members = 7;
     Team.Join team_join = 8;
     bool team_started = 9;
+    // An invite of the team of the one the state is for waits for this player's answer.
+    bool invited = 10;
 }
 
 message TeamMember {

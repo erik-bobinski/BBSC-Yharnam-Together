@@ -8,6 +8,7 @@
 #include <QList>
 #include <QMutex>
 #include <QObject>
+#include <QHash>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -110,8 +111,16 @@ public:
     std::optional<QString> GetAvatarUrl(int64_t userId);
     QList<QPair<int64_t, QString>> GetUsernamesFromIds(const QSet<int64_t>& ids);
     // Amanises 2026-10-25 (the lobby's player search): accounts not banned whose name holds
-    // `text` (any case), names starting with it first, at most `limit`.
-    QList<QPair<int64_t, QString>> SearchUsernames(const QString& text, int limit);
+    // `text` (any case), names starting with it first, at most `limit`; with `chosen` only names
+    // a player chose, not the ids the launcher makes (coop/hunter_name.h IsMadeUpId).
+    QList<QPair<int64_t, QString>> SearchUsernames(const QString& text, int limit,
+                                                   bool chosen = false);
+    // The hunter an account last played, by the name the lobby heard; `folded` is what searches
+    // compare (coop/hunter_name.h FoldName).
+    bool SetHunterName(int64_t userId, const QString& name, const QString& folded);
+    QHash<int64_t, QString> HunterNames(const QSet<int64_t>& ids);
+    // As SearchUsernames (each account with its username), by the hunters' names.
+    QList<QPair<int64_t, QString>> SearchHunterNames(const QString& folded, int limit);
     bool UpdateLoginTime(int64_t userId);
     bool BanUser(int64_t userId, bool ban);
     bool DeleteUser(int64_t userId);

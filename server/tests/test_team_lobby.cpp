@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "coop/hunter_name.h"
 #include "coop/team_code.h"
 #include "coop/team_lobby.h"
 
@@ -1131,6 +1132,51 @@ static int WrongLookupsAreLimited() {
   return 0;
 }
 
+// Names are compared without case in every alphabet the game's font has, cut
+// between letters, and an id the launcher made is never a name.
+static int NamesAreComparedCutAndShown() {
+  using BloodborneCoop::CutText;
+  using BloodborneCoop::FoldName;
+  using BloodborneCoop::ShownHunterName;
+  CHECK(FoldName(" Ada ") == "ada");
+  CHECK(FoldName("ИВАН Ёлкин Ґалаґан") == FoldName("иван ёлкин ґалаґан"));
+  CHECK(FoldName("ÉILÉAN Łódź ŽIŽEK ŸÅØ") == FoldName("éiléan łÓDŹ žižek ÿåø"));
+  CHECK(FoldName("ΟΔΥΣΣΕΥΣ Άρης") == FoldName("οδυσσευς άΡΗΣ"));
+  CHECK(FoldName("ＡＢＣ") == "ａｂｃ");
+  CHECK(FoldName("狩人 猎人 사냥꾼") == "狩人 猎人 사냥꾼");
+  CHECK(FoldName("Ivan") != FoldName("Иван"));
+  CHECK(FoldName("a\xff\xd0") == "a\xff\xd0"); // no UTF-8: as it is
+  CHECK(CutText("狩人狩人", 7) == "狩人" && CutText("狩人", 6) == "狩人");
+  CHECK(CutText("Ada", 2) == "Ad" && CutText("狩", 2).empty());
+  CHECK(ShownHunterName("p8b1e6d40a97c25") == "Hunter");
+  CHECK(ShownHunterName("") == "Hunter");
+  CHECK(ShownHunterName("Peter") == "Peter");
+  CHECK(ShownHunterName("p8b1e6d40a97c2") == "p8b1e6d40a97c2"); // not one
+  CHECK(ShownHunterName("p8b1e6d40a97cZZ") == "p8b1e6d40a97cZZ");
+  return 0;
+}
+
+// The one who invited sees that the invite waits, until it is answered.
+static int AnInviteShowsUntilItIsAnswered() {
+  TeamLobby lobby = NewLobby();
+  lobby.Arrive("a", "Ada", false);
+  lobby.Arrive("b", "Иван", false);
+  lobby.Request("a", Request(Action::CREATE));
+  const auto invited = [&](const char *who) {
+    return lobby.StateFor(who).players(0).invited();
+  };
+  CHECK(!invited("a"));
+  bbcoop::TeamRequest invite = Request(Action::INVITE_NAME);
+  invite.set_name("ИВАН"); // any case, not only English letters
+  CHECK(lobby.Request("a", invite).notice.empty());
+  CHECK(invited("a") && !invited("b"));
+  bbcoop::TeamRequest answer = Request(Action::DECLINE);
+  answer.set_team(lobby.StateFor("b").invites(0).team());
+  lobby.Request("b", answer);
+  CHECK(!invited("a"));
+  return 0;
+}
+
 // A friend not listed (hosted: 32 others) is invited by the name the lobby
 // shows; the invited player is then listed to its inviter.
 static int AFriendIsInvitedByName() {
@@ -1690,6 +1736,8 @@ int main() {
   failed |= TeamCodesAreUnique();
   failed |= WrongLookupsAreLimited();
   failed |= AFriendIsInvitedByName();
+  failed |= NamesAreComparedCutAndShown();
+  failed |= AnInviteShowsUntilItIsAnswered();
   failed |= OpenTeamsAreAskedToJoin();
   failed |= QuickMatchFindsOrMakesAnOpenTeam();
   if (failed == 0) {
