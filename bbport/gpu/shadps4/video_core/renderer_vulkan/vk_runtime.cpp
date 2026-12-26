@@ -950,6 +950,21 @@ void Runtime::FlushBarriers() {
         return;
     }
 
+    // bbport: which image brings that many (Scheduler::ReserveRecordData).
+    if (image_barriers.size() > 1000) {
+        static std::atomic<u32> notes{0};
+        if (notes.fetch_add(1, std::memory_order_relaxed) < 20) {
+            const auto& last = image_barriers[image_barriers.size() - 1];
+            LOG_WARNING(Render_Vulkan,
+                        "{} image barriers at once; the last: image {:#x}, mip {}, layer {}, {} "
+                        "to {}",
+                        image_barriers.size(),
+                        reinterpret_cast<u64>(static_cast<VkImage>(last.image)),
+                        last.subresourceRange.baseMipLevel, last.subresourceRange.baseArrayLayer,
+                        vk::to_string(last.oldLayout), vk::to_string(last.newLayout));
+        }
+    }
+
     scheduler.EndRendering();
     scheduler.Record([memory = memory_barrier, has_memory = dep_info.memoryBarrierCount != 0,
                       images = scheduler.RecordData(std::span<const vk::ImageMemoryBarrier2>(
