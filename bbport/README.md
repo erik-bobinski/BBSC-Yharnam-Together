@@ -222,6 +222,8 @@ Support for the DLC license is experimental. The license is reported to the game
 
 Put each mod in its own folder under `mods\` (`dvdroot_ps4\...`, or `chr\`, `parts\` and so on directly). Enable them and set their order on **Mods & patches**. The game files are never changed. Without Windows Developer Mode, the port links folders with junctions and files with hard links. When the game is on another drive, the temporary mod view is made next to the game folder.
 
+Mods that change the game's event files (`event\`, a randomizer for example) work in co-op too: the co-op rules are added to a copy of the mod's files as the game starts. Everyone in the party needs the same mods, with the same settings and seed.
+
 Third-party patches are shadPS4 or GoldHEN XML files for 1.09 in `patches\`. See [mods and patches](docs/MODS.md).
 
 </details>
