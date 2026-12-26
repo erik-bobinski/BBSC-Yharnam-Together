@@ -25,10 +25,13 @@ public:
     std::string Add(const std::string& member, const std::string& other) override;
     std::string Remove(const std::string& member, const std::string& other) override;
     std::string Decline(const std::string& member, const std::string& other) override;
+    void NoteName(const std::string& member, const std::string& name) override;
     std::vector<FriendEntry> Search(const std::string& member, const std::string& query,
                                     size_t limit) override;
 
-    // A lobby member is the online id in hex; the account's name is the online id.
+    // A lobby member is the online id in hex; the account's name is the online id. Without
+    // accounts (a server at home) it is an id the launcher made: the hunter's name stands for it,
+    // or "Hunter" while the server never heard one.
     static QString NpidOf(const std::string& member);
     static std::string MemberOf(const QString& npid);
 
@@ -37,6 +40,7 @@ private:
         int64_t id = 0;
         QString npid;
     };
+    std::vector<FriendEntry> Entries(const QList<QPair<int64_t, QString>>& list);
     std::optional<Account> Find(const std::string& member);
     void Notify(int64_t to, NotificationType type, const QByteArray& payload);
     void Befriended(const Account& a, const Account& b);

@@ -3363,6 +3363,9 @@ struct MemoryFriendBook : BloodborneWorld::FriendBook {
     asked.erase({other, member});
     return {};
   }
+  void NoteName(const std::string &member, const std::string &name) override {
+    accounts[member] = name;
+  }
   std::vector<BloodborneWorld::FriendEntry>
   Search(const std::string &, const std::string &query, size_t limit) override {
     std::vector<BloodborneWorld::FriendEntry> out;
@@ -3374,6 +3377,67 @@ struct MemoryFriendBook : BloodborneWorld::FriendBook {
     return out;
   }
 };
+
+// The user's report: after a restart of the server a friend who is away showed
+// as the launcher's random id. The service hands every name it hears to the
+// book, once, and the next service's lists have it from there.
+int AFriendWhoIsAwayKeepsItsNameAcrossARestart() {
+  using bbcoop::TeamRequest;
+  struct Book : MemoryFriendBook {
+    int notes = 0;
+    void NoteName(const std::string &member, const std::string &name) override {
+      ++notes;
+      MemoryFriendBook::NoteName(member, name);
+    }
+  } book;
+  book.accounts = {{"aa", "p3f9a0c51d27e84"}, {"bb", "p8b1e6d40a97c25"}};
+  book.asked = {{"aa", "bb"}, {"bb", "aa"}};
+  const auto hello = [](Game &game, const std::string &name, qint64 now) {
+    bbcoop::Envelope envelope;
+    envelope.mutable_lobby_hello()->set_protocol(CoopProtocol);
+    envelope.mutable_lobby_hello()->set_member(game.name);
+    envelope.mutable_lobby_hello()->set_name(name);
+    game.Send(envelope, now);
+  };
+  qint64 now = 1'000'000;
+  {
+    Service service{{}};
+    service.SetFriendBook(&book);
+    Game a{1000, "aa", 11};
+    Game b{1001, "bb", 12};
+    hello(a, "Ada", now);
+    hello(b, "", now); // a new character: no name yet
+    Pump(service, {&a, &b}, now);
+    hello(b, "Eileen", now);
+    Pump(service, {&a, &b}, now);
+    hello(b, "Eileen", now);
+    Pump(service, {&a, &b}, now);
+    CHECK(a.lobby.friends_size() == 1 && a.lobby.friends(0).name() == "Eileen");
+  }
+  CHECK(book.notes == 2); // written when it changed, not at every hello
+  Service restarted{{}};
+  restarted.SetFriendBook(&book);
+  Game a{1000, "aa", 21};
+  now += 60'000;
+  hello(a, "Ada", now);
+  Pump(restarted, {&a}, now);
+  CHECK(a.lobby.friends_size() == 1 && a.lobby.friends(0).name() == "Eileen");
+  CHECK(a.lobby.friends(0).state() == bbcoop::LobbyPlayer::OFFLINE);
+  // A search cut to its longest never ends in half a letter (protobuf drops a
+  // text that is no UTF-8).
+  bbcoop::Envelope envelope;
+  envelope.mutable_team_request()->set_action(TeamRequest::SEARCH);
+  std::string longest = "x";
+  for (int n = 0; n < 40; ++n) {
+    longest += "ж";
+  }
+  envelope.mutable_team_request()->set_query(longest);
+  a.Send(envelope, now);
+  Pump(restarted, {&a}, now);
+  CHECK(a.lobby.search_query().size() == 47);
+  CHECK(static_cast<unsigned char>(a.lobby.search_query().back()) == 0xB6);
+  return 0;
+}
 
 // Find a player by name, send a request, the other accepts it: both see a
 // friend, online, with its team; removing it clears both; a declined request is
@@ -4740,6 +4804,8 @@ int main() {
       {"PublicLobbyIdentityComesFromTheAuthenticatedAccount",
        PublicLobbyIdentityComesFromTheAuthenticatedAccount},
       {"HostedSearchListsThePlayersOnline", HostedSearchListsThePlayersOnline},
+      {"AFriendWhoIsAwayKeepsItsNameAcrossARestart",
+       AFriendWhoIsAwayKeepsItsNameAcrossARestart},
       {"ACutMembersGoodbyeIsForTheHostOnly",
        ACutMembersGoodbyeIsForTheHostOnly},
       {"OnlyTheOwnersKillsAndHpCount", OnlyTheOwnersKillsAndHpCount},

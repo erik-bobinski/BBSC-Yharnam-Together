@@ -1139,6 +1139,19 @@ s64 NanosecondsSince(std::chrono::steady_clock::time_point started) {
 
 } // namespace
 
+bool PlayGameSystemSound(s32 sound) {
+    static const bool known =
+        std::memcmp(reinterpret_cast<const void*>(image_base + SystemSoundOffset),
+                    SystemSoundPrologue.data(), SystemSoundPrologue.size()) == 0;
+    const u64 sounds = ReadValue<u64>(image_base + SystemSoundPointerOffset, 0);
+    if (!known || sounds < 0x10000) {
+        return false;
+    }
+    using PlaySystemSound = void PS4_SYSV_ABI (*)(u64 sounds, s32 sound);
+    reinterpret_cast<PlaySystemSound>(image_base + SystemSoundOffset)(sounds, sound);
+    return true;
+}
+
 void NoteTickSpike(std::string_view name, s64 ns, u64 memory_checks) {
     if (ns <= TickSpikes().ThresholdNs()) {
         return; // every part of every tick comes here: no clock, role or lock for a fast one
@@ -1233,6 +1246,7 @@ void TimeTracePart(std::string_view name, Part&& part) {
 void TickPartyController() {
     TimeTickPart("OffMainApply", [] { CoopOffMain().ApplyPending(); });
     TimeTickPart("NoteGameThreadTick", NoteGameThreadTick);
+    TimeTickPart("TickTeamMenuSounds", TickTeamMenuSounds);
     TimeTickPart("TickPlace", TickPlace);
     TimeTickPart("TickAutoplay", TickAutoplay);
     TimeTickPart("TickPartyTrip", TickPartyTrip);

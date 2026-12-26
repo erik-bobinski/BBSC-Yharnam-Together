@@ -1642,3 +1642,35 @@ TEST(TeamDeathMode, EveryMemberPlaysTheLeadersPick) {
     team.mutable_team()->set_death_mode(9);
     EXPECT_EQ(TeamDeathMode(team), DeathMode::GoDown);
 }
+
+// The team screen plays the game's own menu sounds, on the game's thread: one a frame, a press over
+// a move, and none that waited through a load.
+TEST(TeamMenuSounds, OneAFrameAPressOverAMoveNoneLate) {
+    EXPECT_EQ(SystemSoundOf(MenuSound::Move), 0);
+    EXPECT_EQ(SystemSoundOf(MenuSound::Confirm), 100);
+    EXPECT_EQ(SystemSoundOf(MenuSound::Open), 1000);
+    EXPECT_EQ(SystemSoundOf(MenuSound::Close), 1010);
+    EXPECT_EQ(SystemSoundOf(MenuSound::No), 200);
+    EXPECT_EQ(SystemSoundOf(MenuSound::Refused), 1050);
+
+    MenuSounds sounds;
+    EXPECT_FALSE(sounds.Take(1'000));
+    sounds.Ask(MenuSound::Move, 1'000);
+    sounds.Ask(MenuSound::Move, 1'010);
+    EXPECT_EQ(sounds.Take(1'020), MenuSound::Move);
+    EXPECT_FALSE(sounds.Take(1'030)) << "asked twice in one frame: heard once";
+
+    sounds.Ask(MenuSound::Confirm, 2'000);
+    sounds.Ask(MenuSound::Move, 2'005);
+    EXPECT_EQ(sounds.Take(2'016), MenuSound::Confirm);
+    sounds.Ask(MenuSound::Confirm, 3'000);
+    sounds.Ask(MenuSound::Refused, 3'001); // the press turned out not to be possible
+    EXPECT_EQ(sounds.Take(3'016), MenuSound::Refused);
+
+    // The game loaded for a while: what was pressed then is not heard at its end.
+    sounds.Ask(MenuSound::Confirm, 4'000);
+    EXPECT_FALSE(sounds.Take(4'000 + MenuSounds::LateMs + 1));
+    sounds.Ask(MenuSound::Confirm, 5'000);
+    sounds.Ask(MenuSound::Move, 5'000 + MenuSounds::LateMs + 1);
+    EXPECT_EQ(sounds.Take(5'000 + MenuSounds::LateMs + 2), MenuSound::Move);
+}

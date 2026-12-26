@@ -38,6 +38,7 @@
 #endif
 
 #include "coop/coop_messages.h"
+#include "coop/hunter_name.h"
 #include "coop/packet_routes.h"
 
 namespace BloodborneWorld {
@@ -2432,7 +2433,13 @@ void Service::OnLobbyHello(Member& member, const bbcoop::LobbyHello& hello, qint
     member.lobby = hello.member();
     member.display = hello.name();
     if (!hello.name().empty()) {
-        lobby_names[member.lobby] = hello.name();
+        std::string& known = lobby_names[member.lobby];
+        if (known != hello.name()) {
+            known = hello.name();
+            if (friend_book) {
+                friend_book->NoteName(member.lobby, known); // for its friends after a restart
+            }
+        }
     }
     if (arrived) {
         relations.erase(member.lobby); // read again: its game's own friend list may have changed
@@ -2727,20 +2734,22 @@ bbcoop::LobbyState Service::LobbyStateFor(const Member& member) const {
     bbcoop::LobbyState state = lobby.StateFor(member.lobby);
     if (friend_book) {
         FriendRelations relations = RelationsOf(member.lobby);
-        for (auto* list : {&relations.friends, &relations.received, &relations.sent}) {
+        std::vector<FriendEntry> search = member.search;
+        for (auto* list : {&relations.friends, &relations.received, &relations.sent, &search}) {
             for (FriendEntry& entry : *list) {
                 if (const auto name = lobby_names.find(entry.member); name != lobby_names.end()) {
                     entry.name = name->second;
                 }
             }
         }
-        AddFriendsToLobby(state, member.lobby, relations, member.search_query, member.search);
+        AddFriendsToLobby(state, member.lobby, relations, member.search_query, search);
         // Amanises 2026-10-26: a friend (request, search result) the lobby does not list (a hosted
         // server lists few) still shows its state and team.
         for (auto* list : {state.mutable_friends(), state.mutable_friend_requests(),
                            state.mutable_friend_requests_sent(), state.mutable_search()}) {
             for (bbcoop::LobbyPlayer& entry : *list) {
                 lobby.Describe(entry.member(), entry);
+                entry.set_invited(lobby.Invited(state.team().id(), entry.member()));
             }
         }
     }
@@ -2774,11 +2783,7 @@ void Service::SendLobbyTo(const std::string& lobby_member, qint64 now_ms) {
 // its whole name: a stranger lists no one's account by two letters.
 std::vector<FriendEntry> Service::SearchPlayers(const std::string& searcher,
                                                 const std::string& query) const {
-    const auto lower = [](std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    };
+    const auto lower = [](const std::string& text) { return BloodborneCoop::FoldName(text); };
     const std::string wanted = lower(query);
     std::set<std::string> online;
     if (hosted.enabled) {
@@ -2824,10 +2829,8 @@ void Service::OnFriendRequest(Member& member, const bbcoop::TeamRequest& request
         notice = "too many searches: try again in a minute";
     } else if (action == bbcoop::TeamRequest::SEARCH) {
         // Its own list: only the searcher sees it, until the next search (empty clears it).
-        std::string query = request.query();
-        if (query.size() > 32) {
-            query.resize(32);
-        }
+        // As long as the longest name (16 letters of up to three bytes), never half a letter.
+        const std::string query{BloodborneCoop::CutText(request.query(), 48)};
         member.search_query = query;
         member.search.clear();
         if (query.size() >= FriendSearchMinLength) {

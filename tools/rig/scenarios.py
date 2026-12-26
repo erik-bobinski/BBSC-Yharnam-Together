@@ -1963,6 +1963,35 @@ SCENARIOS = {
         },
         "timeout": 300,
     },
+    # The lobby's other scenarios send its requests past the screen (team-create, team-invite): this
+    # one is played on its buttons, as a player with a controller does, from the title into the hunt.
+    # The keys follow the focus: it starts on Create a team; Up is the row of the hunter online,
+    # Right of its Add is Invite (which makes the team), and past that row's end the invitations.
+    # Once the guest is in its row is gone and the focus is on Invite by name.
+    "team-screen-buttons": {
+        "draws": True,
+        "about": "the team screen by its buttons alone: the host invites the guest (the team is made "
+                 "for it), the guest joins, the host begins, both play in one session; the game's "
+                 "own menu sounds go with it",
+        "roles": {
+            "host": ["team-screen", "title-wait 15", "title-keys up right enter", "title-wait 2",
+                     "title-shot buttons-invited", "team-wait 2", "title-wait 2",
+                     "title-keys down down right", "title-wait 1", "title-shot buttons-begin",
+                     "title-keys enter", START, "wait-session 2 300", "snapshot",
+                     "expect-session 2"],
+            "guest": ["team-screen", "title-wait 30", "title-keys up right", "title-wait 1",
+                      "title-shot buttons-join", "title-keys enter", "team-ready", START,
+                      "wait-session 2 300", "snapshot", "expect-session 2"],
+        },
+        "expect": {
+            "host": [r"the menu asks CREATE", r"the menu asks INVITE", r"the team screen chose start",
+                     r"the game's menu sound 0\b", r"the game's menu sound 100\b",
+                     r"Co-op team lobby: the save plays in team \w+ as its host"],
+            "guest": [r"the menu asks ACCEPT", r"the game's menu sound 100\b",
+                      r"Co-op team lobby: the save plays in team \w+ as its guest"],
+        },
+        "timeout": 300,
+    },
     "team-join3": {
         "about": "a team of three from the lobby: the host invites both guests",
         "roles": {
@@ -2038,9 +2067,10 @@ SCENARIOS = {
         "allow": [r"left the session outside a trip"],
         "timeout": 300,
     },
-    # Kaniel 2026-10-16: the team menu from the Insert menu too (its "Co-op Team" row, the last
-    # but Quit): the team screen opens over the game and its Close goes back to the game. The
-    # team's loading screen lingers a while after the join (the menu does not open under it).
+    # Kaniel 2026-10-16: the team menu from the Insert menu too (its "Co-op Team" row, the
+    # last but Map, Report a bug and Quit): the team screen opens over the game and its Close goes
+    # back to the game. The team's loading screen lingers a while after the join (the menu does not
+    # open under it).
     "team-menu-insert": {
         "draws": True,  # headless games draw nothing (rig 2026-11-02)
         "about": "in game, the Insert menu's Co-op Team row opens the team screen; its Close "
@@ -2048,8 +2078,9 @@ SCENARIOS = {
         "roles": {
             "host": [START, "godmode", "wait-session 2 300", "wait 30", "wait 20", "snapshot",
                      "expect-session 2"],
-            "guest": [START, "godmode", "wait-session 2 300", "wait 25", "keys toggle up up enter",
-                      "wait 3", "shot team-menu", "keys enter", "wait 3", "snapshot", "expect-session 2"],
+            "guest": [START, "godmode", "wait-session 2 300", "wait 25",
+                      "keys toggle up up up up enter", "wait 3", "shot team-menu", "keys enter",
+                      "wait 3", "snapshot", "expect-session 2"],
         },
         "expect": {
             "guest": [r"Co-op team menu: the team screen is open from the port's Insert menu",
@@ -2775,7 +2806,7 @@ SCENARIOS = {
                      "keys r1 r1 r1", "wait 2", "shot menu-controls", "keys toggle", "wait 2",
                      "wait-member-vital down 120", "approach-downed", "wait 2", "shot revive-prompt",
                      "revive-downed 150", "wait-member-vital up 30", "wait 3", "expect-session 2"],
-            "guest": [START, "wait-session 2 300", "wait 25", "keys toggle up up up enter",
+            "guest": [START, "wait-session 2 300", "wait 25", "keys toggle up up up up enter",
                       "wait 3", "shot team-menu", "keys enter", "wait 3",
                       "wait 27", "hurt self 1", "rise 18", "wait-vital down 30", "wait 2",
                       "shot down", "wait-vital up 120", "wait 3", "expect-session 2"],
@@ -5100,14 +5131,15 @@ SCENARIOS["aspect-hud-16x9"] = {
 }
 # Kaniel 2026-10-26: at 4:3 960x720 the team screen ran off both sides (the overlay's scale stops at
 # 0.75); it scales down to the window's width. The Insert menu's Co-op Team row (its rows end Co-op
-# Team, Map, Quit) opens it over the game, Circle closes it. Run visible (the guest is headless).
+# Team, Map, Report a bug, Quit) opens it over the game, Circle closes it. Run visible (the guest
+# is headless).
 SCENARIOS["aspect-team-43"] = {
     "about": "a 4:3 output (960x720): the team screen opened from the Insert menu fits the window "
              "(pictures), Circle closes it back to the game; the start's resolution line",
     "settings": {"ini.output_res": "960x720", "ini.aspect_ratio": "auto", "rig.headless_roles": "guest"},
     "roles": {
         "host": [START, "godmode", "wait-session 2 300", "wait 25", "shot host-hud",
-                 "keys toggle up up up enter", "wait 3", "shot host-team", "keys circle", "wait 3",
+                 "keys toggle up up up up enter", "wait 3", "shot host-team", "keys circle", "wait 3",
                  "shot host-team-closed", "expect-session 2", "sync aspect-shots"],
         "guest": ASPECT_HUD_GUEST,
     },

@@ -40,7 +40,11 @@ public:
     virtual std::string Remove(const std::string& member, const std::string& other) = 0;
     // The request `other` sent refused.
     virtual std::string Decline(const std::string& member, const std::string& other) = 0;
-    // Accounts whose name holds `query` (any case), at most `limit`, `member` itself included.
+    // `member`'s hunter is called `name` now: what the lists call it while it is away, across the
+    // server's restarts too.
+    virtual void NoteName(const std::string& member, const std::string& name) = 0;
+    // Players whose hunter's (or account's) name holds `query` (any case), at most `limit`,
+    // `member` itself included.
     virtual std::vector<FriendEntry> Search(const std::string& member, const std::string& query,
                                             size_t limit) = 0;
 };

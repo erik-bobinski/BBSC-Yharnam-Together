@@ -494,6 +494,29 @@ TEST_F(BloodborneEboot, TheBossTempoHookIsAddSubGoalAfterItsPrologue) {
                                0x83, 0x58, 0x05, 0x00, 0x00}));
 }
 
+// The team screen's sounds: the ids the game's own menus queue (`movabs rax, priority 1 : id`), each
+// with the game's name for it.
+TEST_F(BloodborneEboot, TheTeamScreensSoundsAreTheGamesOwn) {
+    const struct {
+        u64 queued;
+        u64 name_at;
+        s32 id;
+        std::string_view name;
+    } sounds[] = {{0x01B26E05, 0x0493451B, SystemSoundConfirm, "決定"},
+                  {0x01B26B5F, 0x0493450B, SystemSoundCancel, "キャンセル"},
+                  {0x01B1E9D9, 0x049340E2, SystemSoundError, "エラー"}};
+    for (const auto& sound : sounds) {
+        const std::vector<u8> code = Bytes(sound.queued, 10);
+        ASSERT_EQ(code.size(), 10u);
+        s32 id = 0;
+        std::memcpy(&id, code.data() + 2, sizeof(id));
+        EXPECT_EQ(id, sound.id);
+        EXPECT_EQ(code, (std::vector<u8>{0x48, 0xB8, code[2], code[3], 0, 0, 1, 0, 0, 0}));
+        const std::vector<u8> name = Bytes(sound.name_at, sound.name.size());
+        EXPECT_EQ(std::string(name.begin(), name.end()), sound.name);
+    }
+}
+
 // Team pings (Kaniel 2026-10-24): the item popup's push plays its sound (300) with the system
 // sound function, which the pings play their tick with; the HUD's feed writes the lock cursor's
 // spot where the pings read it.

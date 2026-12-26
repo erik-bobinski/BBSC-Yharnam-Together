@@ -879,7 +879,7 @@ GAME_ABI void* AddHook(void* menu, void* pair, void* function, void* out) {
     const void* screen_sound = screen_sound_text.load();
     if (screen_sound && *reinterpret_cast<const void* const*>(pair) == screen_sound) {
         AddItem(menu, map_page_name, map_page_help, reinterpret_cast<void*>(&MapPageFactory));
-        bbcoop_lobby lobby;
+        static bbcoop_lobby lobby; // large: kept off the game thread's stack
         if (bbcoop_lobby_view(&lobby)) {
             AddItem(menu, team_page_name, team_page_help, reinterpret_cast<void*>(&TeamPageFactory));
         }

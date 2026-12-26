@@ -17,7 +17,9 @@
 #include <string>
 #include <string_view>
 #include <optional>
+#include <list>
 #include <map>
+#include <set>
 #include <span>
 #include <memory>
 #include <vector>
@@ -42,6 +44,8 @@
 #include "bbport_frame_gen_pace.h"
 #include "bbport_guest_hooks.h"
 #include "bbport_settings.h"
+#include "coop/hunter_name.h"
+#include "coop/team_code.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_vulkan.h"
@@ -934,6 +938,58 @@ void LoadLanguage() {
                 system ? " and " : "", system ? system->first.c_str() : "");
 }
 
+ImFont* Font();
+
+/// Before NewFrame: letters of `text` (hunters' names) the menus' font has not, from the system's
+/// font of their script: a Korean friend's name was "??? ???" in English menus.
+void LoadLetters(std::string_view text) {
+    using L = BbSettings::MenuLanguage;
+    static std::map<L, std::vector<std::uint8_t>> loaded; // the font's bytes stay, the atlas reads them
+    static std::set<std::pair<L, ImFont*>> merged;
+    ImFont* font = Font();
+    for (const char *p = text.data(), *end = p + text.size(); p < end;) {
+        unsigned c = 0;
+        p += ImTextCharFromUtf8(&c, p, end);
+        const bool hangul = (c >= 0x1100 && c < 0x1200) || (c >= 0x3130 && c < 0x3190) || (c >= 0xAC00 && c < 0xD7B0);
+        const bool han = c >= 0x3400 && c < 0xA000, kana = c >= 0x3040 && c < 0x3100;
+        if (!(hangul || han || kana) || font->IsGlyphInFont(ImWchar(c))) {
+            continue;
+        }
+        for (const L script : hangul ? std::vector{L::Ko} : kana ? std::vector{L::Ja} : std::vector{L::ZhCn, L::ZhTw}) {
+            if (!merged.insert({script, font}).second) {
+                continue; // in already: this letter is not in it either
+            }
+            if (!loaded.contains(script)) {
+                std::vector<std::uint8_t>& bytes = loaded[script];
+                if (const auto system = SystemFont(script)) {
+                    if (FILE* f = std::fopen(system->first.c_str(), "rb")) {
+                        std::uint8_t chunk[65536];
+                        for (size_t n; (n = std::fread(chunk, 1, sizeof(chunk), f)) > 0;) {
+                            bytes.insert(bytes.end(), chunk, chunk + n);
+                        }
+                        std::fclose(f);
+                    }
+                }
+            }
+            std::vector<std::uint8_t>& bytes = loaded[script];
+            if (bytes.empty()) {
+                continue;
+            }
+            const auto system = SystemFont(script);
+            ImFontConfig config;
+            config.FontDataOwnedByAtlas = false;
+            config.MergeMode = true;
+            config.DstFont = font;
+            config.FontNo = system ? ImU32(system->second) : 0;
+            ImGui::GetIO().Fonts->AddFontFromMemoryTTF(bytes.data(), int(bytes.size()), 21.0f, &config);
+            std::printf("Overlay: a hunter's name needs letters of %s\n", system ? system->first.c_str() : "?");
+            if (font->IsGlyphInFont(ImWchar(c))) {
+                break;
+            }
+        }
+    }
+}
+
 /// The menus' text font: the game's own when it loaded, in the menus' language.
 ImFont* Font() {
     if (ImFont* own = language_fonts[int(BbSettings::Get().menu_language.load())]) {
@@ -1197,13 +1253,26 @@ std::string Fit(const char* text, float width) {
     const float dots = ImGui::CalcTextSize("...").x;
     std::string cut(text);
     while (!cut.empty() && ImGui::CalcTextSize(cut.c_str()).x + dots > width) {
-        // Drop one UTF-8 character (and any continuation bytes before it).
-        do {
-            cut.pop_back();
-        } while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80);
+        // One whole letter: its bytes back to its first (which stayed: a cut Cyrillic or Japanese
+        // name ended in a broken letter).
+        cut.resize(BloodborneCoop::CutText(cut, cut.size() - 1).size());
     }
     return cut + "...";
 }
+
+/// While it lives the current font is as much smaller as `text` needs to go into `width`, down to
+/// `least` of its size (then Fit cuts it): "Annehm..." on a button whose word fits a little smaller.
+struct Smaller {
+    Smaller(const char* text, float width, float least = 0.72f) {
+        const float over = ImGui::CalcTextSize(text).x / std::max(width, 1.0f);
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * (over > 1.0f ? std::max(least, 0.96f / over) : 1.0f));
+    }
+    ~Smaller() {
+        ImGui::PopFont();
+    }
+    Smaller(const Smaller&) = delete;
+    Smaller& operator=(const Smaller&) = delete;
+};
 
 /// A hunter's card: the game's stone card; the player's own framed in gold over it (the game's
 /// selected card is tinted blue, out of place among the others).
@@ -1227,7 +1296,8 @@ void HunterCard(ImDrawList* draw, ImVec2 at, ImVec2 end, bool mine, float alpha 
 /// A list's rule under its heading: a gold line fading out to the right (drawn: the game's scroll
 /// art comes without a see-through background).
 void ListRule(ImDrawList* draw, float x0, float x1, float y) {
-    const float t = S(1.2f), d = S(4.0f);
+    // At least a pixel: at 720p it fell between two rows of them and was not there.
+    const float t = std::max(1.0f, S(1.2f)), d = S(4.0f);
     draw->AddRectFilledMultiColor(ImVec2(x0 + d * 2.5f, y - t * 0.5f), ImVec2(x1, y + t * 0.5f), Gold(0.7f), Gold(0.0f),
                                   Gold(0.0f), Gold(0.7f));
     draw->AddQuadFilled(ImVec2(x0 + d, y - d), ImVec2(x0 + d * 2.0f, y), ImVec2(x0 + d, y + d), ImVec2(x0, y),
@@ -2979,20 +3049,44 @@ void TextPrompt() {
 // save's load for the team (bbcoop_team_screen). Five hunters' places, the players online to
 // invite, the invitations, and the buttons: create or leave a team, begin the hunt, its world.
 // Drawn like the menu (its colours and ornaments, the game's serif); focus moves with the
-// d-pad / arrows over the buttons as they stand on screen (BbMenuFocus: Up and Down change rows,
-// Left and Right stay in the row), Cross / Enter presses, the mouse works too.
+// d-pad / arrows / left stick over the buttons as they stand on screen (BbMenuFocus: Up and Down
+// change rows, Left and Right stay in the row or go to the list beside it), Cross / Enter presses,
+// the mouse works too.
 namespace Team {
 using namespace Ui;
 
 bbcoop_lobby lobby{};
 bool open = false; // present thread: as Visible() read it last
 
+/// The game's own menu sounds (played by the game, at its volume). Kept to what the player does: the
+/// mouse passing over buttons and a focus the screen itself places make none.
+void Sound(int sound) {
+    bbcoop_menu_sound(sound);
+}
+
+/// A line of the screen's own under the buttons for a few seconds: why a press did nothing.
+struct Says {
+    std::string text;
+    double until = 0.0;
+};
+Says says;
+void Say(const char* text) {
+    says = {text ? text : "", ImGui::GetTime() + 5.0};
+}
+/// A press that cannot be done now, and why.
+void Refuse(const char* why) {
+    Sound(BBCOOP_SOUND_REFUSED);
+    if (why && *why) {
+        Say(why);
+    }
+}
+
 struct Focus {
-    int focus = 0; // the focused button's index, last frame (when its id is drawn no more)
     int items = 0;
     BbMenuFocus::Dir move = BbMenuFocus::Dir::None;
+    bool held = false; // the move is a direction held down: it stops at an end
     bool activate = false;
-    bool fresh = true; // the screen just came up: the focus goes to the Begin button
+    bool fresh = true; // the screen just came up: the focus goes to what is likely wanted first
     // The focused button by its id, so the focus stays on it when the rows before it change
     // (Kaniel 2026-10-14: once an invitation was accepted its row went, and Cross landed on the
     // next button); this frame's button ids in order.
@@ -3002,14 +3096,51 @@ struct Focus {
     // the mouse moved onto or clicked (it takes the focus wherever it is in the order: before, a
     // button drawn ahead of the focused one lost the mouse to it, and both showed lit).
     std::vector<BbMenuFocus::Item> rects;
+    BbMenuFocus::Item last{}; // where the focused button stood (when it goes: the one nearest)
     int pointed = -1;
     bool was_in_team = false;
-    // A page opened or closed during this frame (OpenSettings, CloseSettings): `id` names a button
-    // of the next frame's page, so this frame's buttons do not settle it (the focus went to the
-    // settings' last row by its index, and back to the wrong button).
+    // A page opened or closed during this frame (GoTo): this frame's buttons do not settle the
+    // focus. On the page's first frame it goes to the first of `wanted` that is there and can be
+    // pressed (one ending in '*' is any button whose id starts so); no button has it until then.
     bool page_switched = false;
+    std::vector<std::string> wanted;
+    int row = -1; // the focused button's row in its list (Scroll)
+    int list = 0; // the list whose buttons are drawn now (BbMenuFocus::Item::list)
+    BbMenuFocus::Repeat repeat;
+    BbMenuFocus::Dir stick = BbMenuFocus::Dir::None;
 };
 Focus focus;
+
+/// A press that asks to be sure: the same button again within a few seconds does it.
+struct Sure {
+    std::string id;
+    double at = 0.0;
+};
+Sure sure;
+bool Asked(const std::string& id) {
+    return sure.id == id && ImGui::GetTime() - sure.at < 4.0;
+}
+/// Button `id` was pressed: whether it was the second time.
+bool PressedTwice(const std::string& id) {
+    if (Asked(id)) {
+        sure = {};
+        return true;
+    }
+    sure = {id, ImGui::GetTime()};
+    return false;
+}
+
+/// Another page, or the same one anew: the focus goes to the first of `wanted` (Focus::wanted), and
+/// the press that did it is used up.
+void GoTo(std::vector<std::string> wanted) {
+    focus.id.clear();
+    focus.wanted = std::move(wanted);
+    focus.move = BbMenuFocus::Dir::None;
+    focus.activate = false;
+    focus.page_switched = true;
+    focus.repeat.Swallow();
+    sure = {};
+}
 
 /// The frame's buttons are drawn: the focus goes where the mouse pointed, else moves as asked.
 void SettleFocus() {
@@ -3020,92 +3151,255 @@ void SettleFocus() {
     if (focus.items <= 0) {
         return;
     }
+    const auto item = [](int i) -> const BbMenuFocus::Item& { return focus.rects[static_cast<size_t>(i)]; };
     int current = -1;
-    for (int i = 0; i < focus.items; ++i) {
+    bool placed = false;
+    for (const std::string& want : std::exchange(focus.wanted, {})) {
+        for (int i = 0; i < focus.items && current < 0; ++i) {
+            const std::string& id = focus.ids[static_cast<size_t>(i)];
+            if (item(i).enabled &&
+                (want.ends_with('*') ? id.starts_with(std::string_view{want}.substr(0, want.size() - 1)) : id == want)) {
+                current = i;
+                placed = true;
+            }
+        }
+    }
+    for (int i = 0; i < focus.items && current < 0; ++i) {
         if (focus.ids[static_cast<size_t>(i)] == focus.id) {
             current = i;
-            break;
         }
     }
     if (current < 0) {
-        current = std::clamp(focus.focus, 0, focus.items - 1); // its button went: the one in its place
+        // Its button went: the nearest that can be pressed. Before, the one that took its number in the
+        // order: opening the friends page stood on Decline or Remove, closing it on Join by code.
+        current = std::max(0, BbMenuFocus::Nearest(focus.rects, focus.last));
+        placed = true;
     }
-    focus.focus = BbMenuFocus::Settle(focus.rects, current, focus.pointed, focus.move);
-    focus.id = focus.ids[static_cast<size_t>(focus.focus)];
+    const int to = placed ? current
+                          : BbMenuFocus::Settle(focus.rects, current, focus.pointed, focus.move, !focus.held);
+    if (to != current) {
+        says = {}; // why the last press did nothing: moved on
+        if (focus.pointed < 0) {
+            Sound(BBCOOP_SOUND_MOVE);
+        }
+    }
+    focus.id = focus.ids[static_cast<size_t>(to)];
+    focus.last = item(to);
+    if (sure.id != focus.id) {
+        sure = {}; // moved on: it is not sure
+    }
 }
 
-// A friend the lobby does not list (a hosted server lists 32 players): the hunter's name to invite,
-// or the team's code to join, typed in the window's text entry (the game's name dialog's, drawn by
-// TextPrompt; Enter or Cross sends it, Escape or Circle not).
-enum class Ask { None, Name, Code };
-Ask asking = Ask::None;
-
-void BeginAsk(Ask what) {
-    const char* prompt = what == Ask::Name ? T("Name of the hunter to invite", "Имя охотника для приглашения")
-                                           : T("Code of the team to join", "Код команды для вступления");
-    if (bbgpu_text_input_begin("", prompt)) {
-        asking = what;
-    }
+/// The direction the player holds: the d-pad, the arrows or the left stick.
+BbMenuFocus::Dir HeldDir() {
+    using BbMenuFocus::Dir;
+    const auto down = [](ImGuiKey pad, ImGuiKey key) { return ImGui::IsKeyDown(pad) || ImGui::IsKeyDown(key); };
+    const auto stick = [](ImGuiKey key) { return ImGui::GetKeyData(key)->AnalogValue; };
+    focus.stick = BbMenuFocus::StickDir(stick(ImGuiKey_GamepadLStickRight) - stick(ImGuiKey_GamepadLStickLeft),
+                                        stick(ImGuiKey_GamepadLStickDown) - stick(ImGuiKey_GamepadLStickUp),
+                                        focus.stick);
+    return down(ImGuiKey_GamepadDpadUp, ImGuiKey_UpArrow)         ? Dir::Up
+           : down(ImGuiKey_GamepadDpadDown, ImGuiKey_DownArrow)   ? Dir::Down
+           : down(ImGuiKey_GamepadDpadLeft, ImGuiKey_LeftArrow)   ? Dir::Left
+           : down(ImGuiKey_GamepadDpadRight, ImGuiKey_RightArrow) ? Dir::Right
+           : ImGui::IsKeyDown(ImGuiKey_Tab)                       ? Dir::Next
+                                                                  : focus.stick;
 }
 
-void PollAsk() {
-    if (asking == Ask::None) {
+/// The server asked for something, while it answers: signed in and then out of reach (its PC asleep,
+/// the VPN down), a press waited in the dark and did what it did whenever the server was back.
+bool link_lost = false;
+bool Ask(int action, const char* id) {
+    if (link_lost) {
+        Refuse(T("The co-op server does not answer: trying to reach it again...",
+                 "Кооп-сервер не отвечает: пробуем подключиться снова..."));
+        return false;
+    }
+    bbcoop_lobby_request(action, id);
+    return true;
+}
+
+/// Who this player's team invited a moment ago: said at once, until the server's word comes.
+std::map<std::string, double> invited_at;
+bool WasInvited(const bbcoop_lobby_entry& e) {
+    const auto asked = invited_at.find(e.id);
+    return lobby.in_team && (e.invited || (asked != invited_at.end() && ImGui::GetTime() - asked->second < 2.0));
+}
+/// A hunter called into the team, which is made first when there is none: Invite was dead until the
+/// player found out that a team is made with another button.
+bool keep_focus = false; // the team it makes does not take the focus to Begin
+void MakeTeamFirst() {
+    if (!lobby.in_team) {
+        keep_focus = true;
+        Ask(BBCOOP_TEAM_CREATE, "");
+    }
+}
+void Invite(const char* id) {
+    if (link_lost) {
+        Ask(BBCOOP_TEAM_INVITE, id); // says why not
         return;
     }
-    char text[128];
-    const int state = bbgpu_text_input_poll(text, sizeof(text));
-    if (state == 0) {
-        return; // still typing
+    MakeTeamFirst();
+    Ask(BBCOOP_TEAM_INVITE, id);
+    invited_at[id] = ImGui::GetTime();
+}
+
+/// Whether button `id` takes something away: the focus never lands on one by itself.
+bool TakesAway(std::string_view id) {
+    for (const std::string_view harm : {"fremove", "remove", "decline", "fdecline", "leave", "askno", "dcno"}) {
+        if (id.starts_with(harm)) {
+            return true;
+        }
     }
-    if (state == 1 && text[0] != 0) {
-        bbcoop_lobby_request(asking == Ask::Name ? BBCOOP_TEAM_INVITE_NAME : BBCOOP_TEAM_JOIN_CODE, text);
-    }
-    asking = Ask::None;
+    return false;
 }
 
 /// A button's place in the focus and the mouse, `size` at `at`: true when pressed (clicked, or
-/// Cross on it); `focused` says whether the focus is on it.
-bool Press(const char* id, ImVec2 at, ImVec2 size, bool enabled, bool& focused) {
+/// Cross on it); `focused` says whether the focus is on it. One that cannot be pressed now says
+/// `why` when it is tried. `sound`: what a press of it sounds like, -1 for the caller's.
+bool Press(const char* id, ImVec2 at, ImVec2 size, bool enabled, bool& focused, const char* why = nullptr,
+           int sound = BBCOOP_SOUND_CONFIRM) {
     const int index = focus.items++;
     focus.ids.emplace_back(id);
-    focus.rects.push_back({at.x, at.y, at.x + size.x, at.y + size.y, enabled});
+    focus.rects.push_back({at.x, at.y, at.x + size.x, at.y + size.y, enabled, focus.list, TakesAway(id)});
     ImGui::SetCursorScreenPos(at);
     ImGui::PushID(id);
-    const bool clicked = ImGui::InvisibleButton("##b", size) && enabled;
+    const bool clicked = ImGui::InvisibleButton("##b", size);
     const bool hovered = ImGui::IsItemHovered();
     ImGui::PopID();
     const ImVec2 delta = ImGui::GetIO().MouseDelta;
-    if (clicked || (hovered && delta.x * delta.x + delta.y * delta.y > 0.0f)) {
+    if ((clicked || (hovered && delta.x * delta.x + delta.y * delta.y > 0.0f)) && (enabled || clicked)) {
         focus.pointed = index; // the focus goes here once the frame is drawn (SettleFocus)
     }
     // One focused button a frame: the one SettleFocus chose last frame, by its id.
-    focused = focus.id.empty() ? focus.focus == index : focus.id == id;
-    return clicked || (enabled && focused && focus.activate);
+    focused = !focus.id.empty() && focus.id == id;
+    if (!clicked && !(focused && focus.activate)) {
+        return false;
+    }
+    focus.activate = false; // one press, one button
+    if (!enabled) {
+        Refuse(why);
+        return false;
+    }
+    says = {};
+    if (sound >= 0) {
+        Sound(sound);
+    }
+    return true;
 }
 
 /// One button: its label (drawn centred in `size` at `at`), true when pressed.
 bool Button(ImDrawList* draw, const char* id, const char* label, ImVec2 at, ImVec2 size, bool enabled = true,
-            bool primary = false) {
+            bool primary = false, const char* why = nullptr, int sound = BBCOOP_SOUND_CONFIRM) {
     bool focused = false;
-    const bool pressed = Press(id, at, size, enabled, focused);
+    const bool pressed = Press(id, at, size, enabled, focused, why, sound);
     const ImVec2 end(at.x + size.x, at.y + size.y);
     // The game's row; the focused one framed in gold over it (the game's selected row is tinted
-    // blue, out of place on this screen's stone).
+    // blue, out of place on this screen's stone). A button that went out under the focus (Add once
+    // pressed, Begin for a team's member) keeps a faint frame: the focus was nowhere to be seen.
     if (MenuArt::Nine(draw, MenuArt::Row, at, end, 12.0f, S(9.0f), enabled ? 1.0f : 0.5f)) {
-        if (focused && enabled) {
+        if (focused) {
             const float in = S(2.0f);
-            draw->AddRectFilled(ImVec2(at.x + in, at.y + in), ImVec2(end.x - in, end.y - in), Gold(0.10f));
-            draw->AddRect(ImVec2(at.x + in, at.y + in), ImVec2(end.x - in, end.y - in), Gold(0.9f), 0.0f, 0, S(1.5f));
+            draw->AddRectFilled(ImVec2(at.x + in, at.y + in), ImVec2(end.x - in, end.y - in),
+                                Gold(enabled ? 0.10f : 0.04f));
+            draw->AddRect(ImVec2(at.x + in, at.y + in), ImVec2(end.x - in, end.y - in), Gold(enabled ? 0.9f : 0.4f),
+                          0.0f, 0, S(1.5f));
         }
     } else {
         draw->AddRectFilled(at, end, focused ? Gold(primary ? 0.30f : 0.20f) : Gold(primary ? 0.12f : 0.05f),
                             S(2.0f));
-        draw->AddRect(at, end, focused ? Gold(0.95f) : Gold(enabled ? 0.45f : 0.15f), S(2.0f), 0, S(1.2f));
+        draw->AddRect(at, end, focused ? Gold(enabled ? 0.95f : 0.4f) : Gold(enabled ? 0.45f : 0.15f), S(2.0f), 0,
+                      S(1.2f));
     }
-    const ImVec2 ts = ImGui::CalcTextSize(label);
+    const Smaller font(label, size.x - S(10.0f));
+    const std::string shown = Fit(label, size.x - S(10.0f));
+    const ImVec2 ts = ImGui::CalcTextSize(shown.c_str());
     draw->AddText(ImVec2(at.x + (size.x - ts.x) * 0.5f, at.y + (size.y - ts.y) * 0.5f),
-                  !enabled ? Dim(0.6f) : focused ? Bright() : Plain(), label);
+                  !enabled ? Dim(0.6f) : focused ? Bright() : Plain(), shown.c_str());
     return pressed;
+}
+
+/// The line under the buttons: why the last press did nothing, else the server's last refusal for a
+/// while (it stayed for good, over the hint, until something else happened in the lobby), else what
+/// stays so (another version than the others'), else `hint`.
+void Line(ImDrawList* draw, float mid, float y, float width, const char* hint) {
+    static unsigned refused = 0;
+    static double refused_at = -100.0;
+    const double now = ImGui::GetTime();
+    if (lobby.refused != 0 && lobby.refused != refused) {
+        refused = lobby.refused;
+        refused_at = now;
+        says = {};
+        Sound(BBCOOP_SOUND_REFUSED);
+    }
+    std::string line;
+    if (now < says.until && !says.text.empty()) {
+        line = says.text;
+    } else if (lobby.notice[0] && (lobby.refused == 0 || now - refused_at < 8.0)) {
+        line = lobby.notice;
+        line[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(line[0])));
+    }
+    const bool warns = !line.empty();
+    if (!warns) {
+        line = hint ? hint : "";
+    }
+    line = Fit(line.c_str(), width);
+    const ImVec2 ts = ImGui::CalcTextSize(line.c_str());
+    draw->AddText(ImVec2(mid - ts.x * 0.5f, y), warns ? ImU32(IM_COL32(220, 150, 110, 255)) : Plain(0.8f),
+                  line.c_str());
+}
+
+/// Typing by hand or by controller: a name, a team's code. The keys on screen are buttons as any other
+/// (the d-pad, Cross); a keyboard types as ever, Enter and Escape end it. Before, every text needed a
+/// keyboard: a controller could open the box for a team's code and not write one letter in it, nor
+/// reach the search boxes at all.
+struct Typing {
+    enum class For { None, InviteName, JoinCode, Friends, Online };
+    For what = For::None;
+    std::string text;
+    int alphabet = 0;
+};
+Typing typing;
+constexpr std::size_t MostTyped = 48; // bytes: 16 letters of three (the server searches as many)
+
+struct Alphabet {
+    const char* name;
+    std::vector<const char*> rows;
+};
+const std::vector<Alphabet>& Alphabets() {
+    static const std::vector<Alphabet> all{
+        {"ABC", {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.'_"}},
+        {"АБВ", {"1234567890-", "йцукенгшщзх", "фывапролджэ", "ячсмитьбюъё"}},
+    };
+    return all;
+}
+// A code's letters (coop/team_code.h TeamCodeAlphabet): none that is mistaken for another.
+const std::vector<const char*> CodeRows{"23456789", "ABCDEFGH", "JKLMNPQR", "STUVWXYZ"};
+
+bool TypingOpen() {
+    return open && typing.what != Typing::For::None;
+}
+
+/// Where the focus goes back to: the button that opened it.
+const char* TypingButton() {
+    switch (typing.what) {
+    case Typing::For::InviteName:
+        return "byname";
+    case Typing::For::JoinCode:
+        return "bycode";
+    case Typing::For::Friends:
+        return "friend_box";
+    default:
+        return "online_box";
+    }
+}
+
+void BeginTyping(Typing::For what, const char* text = "") {
+    Sound(BBCOOP_SOUND_OPEN);
+    typing.what = what;
+    typing.text = text;
+    typing.alphabet = BbSettings::Get().menu_language == BbSettings::MenuLanguage::Russian ? 1 : 0;
+    GoTo({what == Typing::For::JoinCode ? "keyA" : typing.alphabet == 1 ? "keyй" : "keyq"});
 }
 
 const char* StateText(const bbcoop_lobby_entry& e, bool member) {
@@ -3131,28 +3425,127 @@ ImU32 StateColor(const bbcoop_lobby_entry& e, bool member) {
     return Plain(0.85f);
 }
 
-// Amanises 2026-10-26: a listed hunter's state with its team ("P1's team 2/4, open", "Hunting:
-// P1's team 3/4"), for Hunters online and the friends page.
-std::string TeamStateText(const bbcoop_lobby_entry& e) {
+/// A hunter as the lists call it: one the server has no name of yet in the menus' language.
+const char* HunterName(const char* name) {
+    return name[0] == '\0' || name == BloodborneCoop::UnknownHunter ? T("Hunter", "Охотник") : name;
+}
+
+/// Amanises 2026-10-26: a listed hunter's state with its team ("P1's team 2/4, open", "Hunting:
+/// P1's team 3/4"), for Hunters online and the friends page; in `width` the leader's name is cut,
+/// never the count (the friends page said "Ada's team ...").
+std::string TeamStateText(const bbcoop_lobby_entry& e, float width) {
+    if (e.in_my_team) {
+        return Fit(T("In your team", "В вашей команде"), width);
+    }
+    if (e.team_leader[0] == '\0' || e.state == BBCOOP_LOBBY_OFFLINE) {
+        return Fit(StateText(e, false), width);
+    }
+    const int size = lobby.team_size > 0 ? lobby.team_size : BBCOOP_LOBBY_TEAM;
+    const bool hunting = e.team_started && e.state == BBCOOP_LOBBY_PLAYING;
+    const char* format = hunting ? T("Hunting: %s's team %d/%d", "На охоте: команда %s %d/%d")
+                         : e.team_open && e.team_members < size
+                             ? T("%s's team %d/%d, open", "Команда %s %d/%d, открыта")
+                             : T("%s's team %d/%d", "Команда %s %d/%d");
+    const auto said = [&](const std::string& leader) {
+        char out[256];
+        std::snprintf(out, sizeof(out), format, leader.c_str(), e.team_members, size);
+        return std::string(out);
+    };
+    const std::string whole = said(HunterName(e.team_leader));
+    const float over = ImGui::CalcTextSize(whole.c_str()).x - width;
+    if (over <= 0.0f) {
+        return whole;
+    }
+    const float leader = ImGui::CalcTextSize(HunterName(e.team_leader)).x - over;
+    if (leader < S(70.0f)) { // a letter or two of the name say nothing: the team without it
+        const std::string count = std::to_string(e.team_members) + "/" + std::to_string(size);
+        const std::string brief = std::string(hunting ? T("In the hunt", "На охоте") : T("In a team", "В команде")) + " " + count;
+        return ImGui::CalcTextSize(brief.c_str()).x <= width ? brief : count;
+    }
+    return Fit(said(Fit(HunterName(e.team_leader), leader)).c_str(), width);
+}
+
+/// Why this hunter cannot be invited now ("" when it can). In no team yet Invite makes one first.
+const char* InviteProblem(const bbcoop_lobby_entry& e) {
+    if (e.state == BBCOOP_LOBBY_OFFLINE) {
+        return T("This hunter is away.", "Этого охотника нет в сети.");
+    }
     if (e.in_my_team) {
         return T("In your team", "В вашей команде");
     }
-    if (e.team_leader[0] == '\0' || e.state == BBCOOP_LOBBY_OFFLINE) {
-        return StateText(e, false);
+    if (e.team_leader[0] != '\0') {
+        return T("This hunter is in another team.", "Этот охотник в другой команде.");
+    }
+    if (WasInvited(e)) {
+        return T("Invited: waiting for an answer.", "Приглашён: ждём ответа.");
     }
     const int size = lobby.team_size > 0 ? lobby.team_size : BBCOOP_LOBBY_TEAM;
-    char out[128];
-    if (e.team_started && e.state == BBCOOP_LOBBY_PLAYING) {
-        std::snprintf(out, sizeof(out), T("Hunting: %s's team %d/%d", "На охоте: команда %s %d/%d"),
-                      e.team_leader, e.team_members, size);
-    } else if (e.team_open && e.team_members < size) {
-        std::snprintf(out, sizeof(out), T("%s's team %d/%d, open", "Команда %s %d/%d, открыта"), e.team_leader,
-                      e.team_members, size);
-    } else {
-        std::snprintf(out, sizeof(out), T("%s's team %d/%d", "Команда %s %d/%d"), e.team_leader, e.team_members,
-                      size);
+    return lobby.in_team && lobby.member_count >= size ? T("The team is full.", "В команде нет мест.") : "";
+}
+const char* InviteLabel(const bbcoop_lobby_entry& e) {
+    return WasInvited(e) && !e.in_my_team && e.team_leader[0] == '\0' ? T("Invited", "Приглашён")
+                                                                     : T("Invite", "Пригласить");
+}
+
+/// A row's button for the list's scrolling: its id and whether it can be pressed.
+struct RowButton {
+    std::string id;
+    bool enabled = true;
+};
+
+/// A list's scrolling, before its rows are drawn (from `view.top`, `rows` of `count`): the focus moved
+/// past its last row that shows brings the next one, the wheel over it turns it, and a bar beside it
+/// says there is more. `buttons(i)`: row i's buttons, left to right.
+void Scroll(ImDrawList* draw, BbMenuFocus::ListView& view, int count, int rows, ImVec2 at, float width, float row_h,
+            const std::function<std::vector<RowButton>(int)>& buttons) {
+    view.Clamp(count, rows);
+    const ImVec2 end(at.x + width, at.y + rows * row_h);
+    const ImGuiIO& io = ImGui::GetIO();
+    if (count > rows && io.MouseWheel != 0.0f && ImGui::IsMouseHoveringRect(at, end, false)) {
+        view.top -= io.MouseWheel > 0.0f ? 1 : -1;
+        view.Clamp(count, rows);
     }
-    return out;
+    // The focused row, and which of its buttons.
+    int row = -1;
+    std::size_t column = 0;
+    for (int i = 0; i < count && row < 0; ++i) {
+        const auto ids = buttons(i);
+        for (std::size_t c = 0; c < ids.size(); ++c) {
+            if (ids[c].id == focus.id) {
+                row = i;
+                column = c;
+                // Its place in the list moved (friends who come online go up): the list follows it,
+                // unless the mouse turned the list.
+                if (io.MouseWheel == 0.0f && i != focus.row) {
+                    view.Reveal(i, count, rows);
+                }
+                focus.row = i;
+                break;
+            }
+        }
+    }
+    const auto can = [&](int i) {
+        return std::ranges::any_of(buttons(i), [](const RowButton& b) { return b.enabled; });
+    };
+    if (const int to = view.Past(row, focus.move, count, rows, can); to >= 0) {
+        const auto ids = buttons(to);
+        std::size_t pick = std::min(column, ids.size() - 1);
+        for (std::size_t c = 0; c < ids.size() && !ids[pick].enabled; ++c) {
+            pick = c;
+        }
+        view.Reveal(to, count, rows);
+        focus.id = ids[pick].id;
+        focus.row = to;
+        focus.move = BbMenuFocus::Dir::None;
+        Sound(BBCOOP_SOUND_MOVE);
+    }
+    if (count > rows) {
+        const float x = end.x + S(8.0f), h = end.y - at.y - S(6.0f);
+        const float thumb = std::max(S(16.0f), h * rows / count);
+        const float top = at.y + (h - thumb) * view.top / float(count - rows);
+        draw->AddRectFilled(ImVec2(x, at.y), ImVec2(x + S(3.0f), at.y + h), Gold(0.15f));
+        draw->AddRectFilled(ImVec2(x, top), ImVec2(x + S(3.0f), top + thumb), Gold(0.75f));
+    }
 }
 
 ImU32 TeamStateColor(const bbcoop_lobby_entry& e) {
@@ -3182,9 +3575,11 @@ void Card(ImDrawList* draw, ImVec2 at, ImVec2 size, const bbcoop_lobby_entry* me
                           member->state == BBCOOP_LOBBY_OFFLINE ? 0.35f : 1.0f);
         }
         const auto centred = [&](const char* text, float y, ImU32 color) {
+            const float whole = ImGui::GetFontSize();
+            const Smaller font(text, fit); // a long name (the game takes 16 letters)
             const std::string line = Fit(text, fit);
             const ImVec2 ts = ImGui::CalcTextSize(line.c_str());
-            draw->AddText(ImVec2(mid - ts.x * 0.5f, y), color, line.c_str());
+            draw->AddText(ImVec2(mid - ts.x * 0.5f, y + (whole - ImGui::GetFontSize()) * 0.5f), color, line.c_str());
         };
         // The marks: the leader's hat at the top left, the ready quill at the top right.
         if (member && CoopArt::Has()) {
@@ -3197,7 +3592,7 @@ void Card(ImDrawList* draw, ImVec2 at, ImVec2 size, const bbcoop_lobby_entry* me
             }
         }
         ImGui::PushFont(MenuArt::Font(), 26.0f);
-        centred(member ? member->name : T("An empty place", "Свободное место"), at.y + S(146.0f),
+        centred(member ? HunterName(member->name) : T("An empty place", "Свободное место"), at.y + S(146.0f),
                 member ? Bright() : Dim(0.7f));
         ImGui::PopFont();
         ImGui::PushFont(MenuArt::Font(), 19.0f);
@@ -3228,9 +3623,10 @@ void Card(ImDrawList* draw, ImVec2 at, ImVec2 size, const bbcoop_lobby_entry* me
                             emblem);
     }
     ImGui::PushFont(MenuArt::Font(), 24.0f);
-    const char* name = member ? member->name : T("An empty place", "Свободное место");
-    ImVec2 ns = ImGui::CalcTextSize(name);
-    draw->AddText(ImVec2(mid - ns.x * 0.5f, at.y + S(156.0f)), member ? Bright() : Dim(0.7f), name);
+    const char* name = member ? HunterName(member->name) : T("An empty place", "Свободное место");
+    const std::string fitted = Fit(name, size.x - S(28.0f));
+    ImVec2 ns = ImGui::CalcTextSize(fitted.c_str());
+    draw->AddText(ImVec2(mid - ns.x * 0.5f, at.y + S(156.0f)), member ? Bright() : Dim(0.7f), fitted.c_str());
     ImGui::PopFont();
     ImGui::PushFont(MenuArt::Font(), 18.0f);
     if (member) {
@@ -3264,10 +3660,7 @@ void MenuHint(ImDrawList* draw, ImVec2 win, ImVec2 size, float y, bool leader_ho
                                "Вступите в охоту: персонаж войдёт в мир команды там, где стоит.")
                            : T("Accept an invitation to join a team's hunt, or create a team.",
                                "Примите приглашение, чтобы вступить в охоту команды, или создайте команду.");
-    const char* line = lobby.notice[0] ? lobby.notice : hint;
-    ImVec2 ts = ImGui::CalcTextSize(line);
-    draw->AddText(ImVec2(win.x + (size.x - ts.x) * 0.5f, y),
-                  lobby.notice[0] ? ImU32(IM_COL32(220, 150, 110, 255)) : Plain(0.8f), line);
+    Line(draw, win.x + size.x * 0.5f, y, size.x - S(48.0f), hint);
     const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
                                {"Cross", "Enter", T("Choose", "Нажать")},
                                {"Triangle", "", T("Team settings", "Настройки команды")},
@@ -3367,16 +3760,32 @@ void OpenDuelSetup() {
     duel_setup.open = true;
     duel_setup.count = bbcoop_duel_candidates(duel_setup.hunters, BBCOOP_DUEL_CANDIDATES);
     DealDuelTeams(false);
-    focus.id = duel_setup.teams ? "dteams" : "dffa";
-    focus.activate = false; // the press that opened it is used up
-    focus.page_switched = true;
+    Sound(BBCOOP_SOUND_OPEN);
+    GoTo({duel_setup.teams ? "dteams" : "dffa"});
+}
+
+/// Who is here now, each still on the team it was dealt to: the page listed who was here when it
+/// opened, so one who came was missing and one who left could still be put on a team.
+void RefreshDuelists() {
+    bbcoop_duel_candidate now[BBCOOP_DUEL_CANDIDATES]{};
+    int team[BBCOOP_DUEL_CANDIDATES]{};
+    const int count = bbcoop_duel_candidates(now, BBCOOP_DUEL_CANDIDATES);
+    for (int i = 0; i < count; ++i) {
+        for (int was = 0; was < duel_setup.count; ++was) {
+            if (std::strcmp(now[i].member, duel_setup.hunters[was].member) == 0) {
+                team[i] = duel_setup.team[was];
+            }
+        }
+    }
+    std::copy(now, now + count, duel_setup.hunters);
+    std::copy(team, team + count, duel_setup.team);
+    duel_setup.count = count;
 }
 
 void CloseDuelSetup() {
     duel_setup.open = false;
-    focus.id = "duel"; // back on the button that opened it
-    focus.activate = false;
-    focus.page_switched = true;
+    Sound(BBCOOP_SOUND_CLOSE);
+    GoTo({"duel", "close"}); // back on the button that opened it
 }
 
 // Why the teams cannot go yet ("" when they can).
@@ -3399,6 +3808,7 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         CloseDuelSetup();
         return;
     }
+    RefreshDuelists();
     ImGui::PushFont(MenuArt::Font(), 40.0f);
     const char* title = T("Duel", "Дуэль");
     ImVec2 ts = ImGui::CalcTextSize(title);
@@ -3439,7 +3849,7 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     const float list_x = win.x + (size.x - list_w) * 0.5f, row_h = S(58.0f);
     for (int i = 0; i < duel_setup.count; ++i) {
         const bbcoop_duel_candidate& hunter = duel_setup.hunters[i];
-        const std::string id = "dh" + std::to_string(i);
+        const std::string id = std::string("dh") + hunter.member;
         const ImVec2 at(list_x, y);
         if (Button(draw, id.c_str(), "", at, ImVec2(list_w, row_h - S(6.0f)), duel_setup.teams)) {
             int& team = duel_setup.team[i];
@@ -3449,7 +3859,7 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         const ImU32 color = duel_setup.teams ? DuelTeamColor(team) : Plain();
         draw->AddRectFilled(ImVec2(at.x + S(10.0f), at.y + S(10.0f)), ImVec2(at.x + S(16.0f), at.y + row_h - S(16.0f)),
                             duel_setup.teams ? DuelTeamColor(team) : Gold(0.4f));
-        std::string name = hunter.name[0] ? hunter.name : hunter.member;
+        std::string name = HunterName(hunter.name); // never the board name: an online id in hex
         if (hunter.self) {
             name += T(" (you)", " (вы)");
         }
@@ -3476,8 +3886,9 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         }
         bx += bw + gap;
     }
-    if (Button(draw, "dsend", T("Send the challenge", "Бросить вызов"), ImVec2(bx, by), ImVec2(bw, bh), can_send,
-               true)) {
+    if (Button(draw, "dsend", T("Send the challenge", "Бросить вызов"), ImVec2(bx, by), ImVec2(bw, bh), can_send, true,
+               duel_setup.count < 2 ? T("Nobody else of your team is here.", "Здесь нет никого из вашей команды.")
+                                    : problem)) {
         if (duel_setup.teams) {
             bbcoop_duel_propose_teams(duel_setup.hunters, duel_setup.team, duel_setup.count);
         } else {
@@ -3487,7 +3898,7 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         bbcoop_team_menu(0);
     }
     bx += bw + gap;
-    if (Button(draw, "dback", T("Back", "Назад"), ImVec2(bx, by), ImVec2(bw, bh))) {
+    if (Button(draw, "dback", T("Back", "Назад"), ImVec2(bx, by), ImVec2(bw, bh), true, false, nullptr, -1)) {
         CloseDuelSetup();
     }
     ImGui::PopFont();
@@ -3498,6 +3909,13 @@ void DrawDuelSetup(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                       problem);
         ImGui::PopFont();
     }
+    ImGui::PushFont(MenuArt::Font(), 18.0f);
+    const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
+                               {"Cross", "Enter", T("Choose", "Нажать")},
+                               {"Circle", "Esc", T("Back", "Назад")}};
+    Keys::Guide(draw, keys, win.x + S(36.0f), win.x + size.x - S(36.0f),
+                win.y + size.y - S(BbKeyGuide::BottomClearance));
+    ImGui::PopFont();
 }
 
 /// Kaniel 2026-10-29 ("too overcrowded"): how the team is joined, invaders and the death mode, one
@@ -3562,15 +3980,17 @@ std::string StrengthText(const TeamRules& rules, bool custom) {
 /// Kaniel 2026-11-11: the launcher's Custom strength is here now: after the last step the row says
 /// Custom and three rows under it set HP, damage and poise by themselves. `custom`: the leader
 /// picked Custom (its numbers may still be a step's); numbers that are no step's are Custom too.
-/// True when the numbers changed (Custom keeps the last step's until its rows change them).
-bool NextStrength(TeamRules& rules, bool& custom) {
-    const int index = custom ? -1 : StrengthIndex(rules);
-    if (index == int(std::size(Strengths)) - 1) {
-        custom = true;
+/// True when the numbers changed (Custom keeps the last step's until its rows change them). `by`: 1
+/// the next step, -1 the one before.
+bool StepStrength(TeamRules& rules, bool& custom, int by) {
+    constexpr int steps = int(std::size(Strengths)); // and Custom after them
+    const int index = custom || StrengthIndex(rules) < 0 ? steps : StrengthIndex(rules);
+    const int to = BbMenuFocus::Cycle(index, steps + 1, by);
+    custom = to == steps;
+    if (custom) {
         return false;
     }
-    custom = false;
-    const Strength& next = Strengths[index < 0 ? 0 : index + 1];
+    const Strength& next = Strengths[to];
     const bool changed = rules.hp != next.hp || rules.damage != next.damage || rules.poise != next.poise;
     rules.hp = next.hp;
     rules.damage = next.damage;
@@ -3579,16 +3999,24 @@ bool NextStrength(TeamRules& rules, bool& custom) {
 }
 
 /// A Custom row's values, each press the next (the first again after the last; a number between
-/// two, an older launcher's, goes to the next one up).
+/// two, an older launcher's, goes to the next one that way).
 constexpr float CustomRates[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 10.0f};
 
-float NextCustomRate(float rate) {
-    for (const float step : CustomRates) {
-        if (step > rate) {
-            return step;
+float StepCustomRate(float rate, int by) {
+    if (by > 0) {
+        for (const float step : CustomRates) {
+            if (step > rate) {
+                return step;
+            }
+        }
+        return CustomRates[0];
+    }
+    for (int i = int(std::size(CustomRates)) - 1; i >= 0; --i) {
+        if (CustomRates[i] < rate) {
+            return CustomRates[i];
         }
     }
-    return CustomRates[0];
+    return CustomRates[std::size(CustomRates) - 1];
 }
 
 /// The text bbcoop_lobby_request(BBCOOP_TEAM_RULES) takes (the game's ScreenRulesText).
@@ -3615,24 +4043,22 @@ SettingsPage settings;
 
 void OpenSettings() {
     settings.open = true;
+    Sound(BBCOOP_SOUND_OPEN);
     settings.custom = false; // Custom shows again by itself when the team's numbers are no step's
-    focus.id = "set_join";
-    focus.activate = false; // the press that opened it is used up
-    focus.page_switched = true;
+    GoTo({"set_join"});
 }
 
 void CloseSettings() {
     settings.open = false;
-    focus.id = "settings"; // back on the button that opened it
-    focus.activate = false;
-    focus.page_switched = true;
+    Sound(BBCOOP_SOUND_CLOSE);
+    GoTo({"settings"}); // back on the button that opened it
 }
 
 /// The settings button: Kaniel's silver cog (CoopArt::Piece::Settings, 2026-10-29: the drawn one in the game's
 /// slot "looks really bad"), dimmed until it has the focus, a faint ring behind it then; drawn without the art.
 bool SettingsButton(ImDrawList* draw, ImVec2 at, float side) {
     bool focused = false;
-    const bool pressed = Press("settings", at, ImVec2(side, side), true, focused);
+    const bool pressed = Press("settings", at, ImVec2(side, side), true, focused, nullptr, -1);
     const ImVec2 mid(at.x + side * 0.5f, at.y + side * 0.5f);
     if (focused) {
         draw->AddCircleFilled(mid, side * 0.56f, Gold(0.12f), 40);
@@ -3654,12 +4080,30 @@ bool SettingsButton(ImDrawList* draw, ImVec2 at, float side) {
     return pressed;
 }
 
-/// One setting's row: its name on the left, its value on the right; true when pressed.
-bool SettingRow(ImDrawList* draw, const char* id, const char* name, const char* value, ImVec2 at, ImVec2 size,
-                bool enabled) {
+/// One setting's row: its name on the left, its value on the right. How far it was changed: 1 the next
+/// value (pressed, or Right), -1 the one before (Left, as in the game's own options), 0 not.
+int SettingRow(ImDrawList* draw, const char* id, const char* name, const char* value, ImVec2 at, ImVec2 size,
+               bool enabled) {
     // The focus goes onto a row its player cannot change too: what it means shows under the rows.
+    using BbMenuFocus::Dir;
     bool focused = false;
-    const bool pressed = Press(id, at, size, true, focused) && enabled;
+    int by = Press(id, at, size, true, focused, nullptr, -1) ? 1 : 0;
+    if (focused && (focus.move == Dir::Left || focus.move == Dir::Right)) {
+        if (enabled && !focus.held) {
+            by = focus.move == Dir::Right ? 1 : -1;
+        }
+        focus.move = Dir::None; // the row's own
+    }
+    if (by != 0 && !enabled) {
+        Refuse(lobby.in_team ? T("The leader chooses these for the team.", "Их выбирает лидер команды.")
+                             : T("In a team its leader chooses these for everyone.", "В команде их выбирает лидер для всех."));
+        by = 0;
+    } else if (by != 0 && link_lost) {
+        Ask(0, ""); // says why not
+        by = 0;
+    } else if (by != 0) {
+        Sound(BBCOOP_SOUND_MOVE); // the game's own options tick as their values change
+    }
     const ImVec2 end(at.x + size.x, at.y + size.y);
     if (MenuArt::Nine(draw, MenuArt::Row, at, end, 12.0f, S(9.0f), enabled ? 1.0f : 0.6f)) {
         if (focused) {
@@ -3671,13 +4115,22 @@ bool SettingRow(ImDrawList* draw, const char* id, const char* name, const char* 
         draw->AddRectFilled(at, end, focused ? Gold(0.20f) : Gold(0.05f), S(2.0f));
         draw->AddRect(at, end, focused ? Gold(0.95f) : Gold(enabled ? 0.45f : 0.15f), S(2.0f), 0, S(1.2f));
     }
-    const float pad = S(22.0f), half = size.x * 0.5f - pad;
-    const std::string left = Fit(name, half), right = Fit(value, half);
-    const ImVec2 ls = ImGui::CalcTextSize(left.c_str()), rs = ImGui::CalcTextSize(right.c_str());
+    // The value has all the room the name leaves: half the row cut the strength's numbers off.
+    const float pad = S(22.0f), arrow = S(16.0f);
+    const std::string left = Fit(name, size.x * 0.5f - pad);
+    const ImVec2 ls = ImGui::CalcTextSize(left.c_str());
+    const std::string right = Fit(value, size.x - 2 * pad - ls.x - S(24.0f) - 2 * arrow);
+    const ImVec2 rs = ImGui::CalcTextSize(right.c_str());
+    const float mid = at.y + size.y * 0.5f, value_x = end.x - pad - arrow - rs.x;
     draw->AddText(ImVec2(at.x + pad, at.y + (size.y - ls.y) * 0.5f), Gold(enabled ? 0.9f : 0.6f), left.c_str());
-    draw->AddText(ImVec2(end.x - pad - rs.x, at.y + (size.y - rs.y) * 0.5f),
-                  focused ? Bright() : Plain(enabled ? 1.0f : 0.7f), right.c_str());
-    return pressed;
+    draw->AddText(ImVec2(value_x, at.y + (size.y - rs.y) * 0.5f), focused ? Bright() : Plain(enabled ? 1.0f : 0.7f),
+                  right.c_str());
+    if (focused && enabled) {
+        const float w = S(5.0f), h = S(6.0f), lx = value_x - S(12.0f), px = end.x - pad;
+        draw->AddTriangleFilled(ImVec2(lx - w, mid), ImVec2(lx, mid - h), ImVec2(lx, mid + h), Gold(0.9f));
+        draw->AddTriangleFilled(ImVec2(px, mid), ImVec2(px - w, mid + h), ImVec2(px - w, mid - h), Gold(0.9f));
+    }
+    return by;
 }
 
 void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
@@ -3746,10 +4199,10 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     const char* join_text = join == BBCOOP_JOIN_OPEN  ? T("Open to all", "Открыт всем")
                             : join == BBCOOP_JOIN_ASK ? T("On request", "По запросу")
                                                       : T("Invite only", "По приглашению");
-    if (SettingRow(draw, "set_join", T("Joining", "Вступление"), join_text, ImVec2(rx, y), row, leads)) {
-        settings.join = join == BBCOOP_JOIN_INVITE_ONLY ? BBCOOP_JOIN_ASK
-                        : join == BBCOOP_JOIN_ASK      ? BBCOOP_JOIN_OPEN
-                                                       : BBCOOP_JOIN_INVITE_ONLY;
+    if (const int by = SettingRow(draw, "set_join", T("Joining", "Вступление"), join_text, ImVec2(rx, y), row, leads)) {
+        constexpr int ways[] = {BBCOOP_JOIN_INVITE_ONLY, BBCOOP_JOIN_ASK, BBCOOP_JOIN_OPEN};
+        const int at = join == BBCOOP_JOIN_OPEN ? 2 : join == BBCOOP_JOIN_ASK ? 1 : 0;
+        settings.join = ways[BbMenuFocus::Cycle(at, 3, by)];
         settings.pressed_at = now;
         bbcoop_lobby_request(BBCOOP_TEAM_OPEN, settings.join == BBCOOP_JOIN_ASK    ? "1"
                                                : settings.join == BBCOOP_JOIN_OPEN ? "2"
@@ -3784,10 +4237,10 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     }
     y += row.y + gap;
     const std::string strength = StrengthText(rules, custom);
-    if (SettingRow(draw, "rule_strength", T("Enemy strength", "Сила врагов"), strength.c_str(), ImVec2(rx, y), row,
-                   leads)) {
+    if (const int by = SettingRow(draw, "rule_strength", T("Enemy strength", "Сила врагов"), strength.c_str(),
+                                  ImVec2(rx, y), row, leads)) {
         settings.custom = custom;
-        changed |= NextStrength(rules, settings.custom);
+        changed |= StepStrength(rules, settings.custom, by);
     }
     y += row.y + gap;
     // Kaniel 2026-11-11: Custom's own numbers (the launcher's Custom fields were here before).
@@ -3802,8 +4255,8 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         for (const auto& rate : rates) {
             char value[24];
             std::snprintf(value, sizeof(value), "x%g", double(*rate.rate));
-            if (SettingRow(draw, rate.id, rate.name, value, ImVec2(rx, y), row, leads)) {
-                *rate.rate = NextCustomRate(*rate.rate);
+            if (const int by = SettingRow(draw, rate.id, rate.name, value, ImVec2(rx, y), row, leads)) {
+                *rate.rate = StepCustomRate(*rate.rate, by);
                 settings.custom = true; // stays Custom when the numbers pass a step's
                 changed = true;
             }
@@ -3816,23 +4269,24 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         changed = true;
     }
     y += row.y + gap;
-    if (SettingRow(draw, "rule_travel", T("Travel together", "Путь вместе"),
-                   !rules.travel ? T("Off", "Выкл.")
-                   : rules.vote  ? T("On, the team votes", "Вкл., команда голосует")
-                                 : T("On", "Вкл."),
-                   ImVec2(rx, y), row, leads)) {
+    if (const int by = SettingRow(draw, "rule_travel", T("Travel together", "Путь вместе"),
+                                  !rules.travel ? T("Off", "Выкл.")
+                                  : rules.vote  ? T("On, the team votes", "Вкл., команда голосует")
+                                                : T("On", "Вкл."),
+                                  ImVec2(rx, y), row, leads)) {
         // Off, on, on with the vote, off.
-        rules.vote = rules.travel && !rules.vote;
-        rules.travel = !rules.travel || rules.vote;
+        const int to = BbMenuFocus::Cycle(!rules.travel ? 0 : rules.vote ? 2 : 1, 3, by);
+        rules.travel = to != 0;
+        rules.vote = to == 2;
         changed = true;
     }
     y += row.y + gap;
-    if (SettingRow(draw, "rule_tempo", T("Boss tempo", "Темп боссов"),
-                   rules.tempo == 2   ? T("Relentless", "Беспощадный")
-                   : rules.tempo == 1 ? T("Aggressive", "Агрессивный")
-                                      : T("Vanilla", "Обычный"),
-                   ImVec2(rx, y), row, leads)) {
-        rules.tempo = (rules.tempo + 1) % 3;
+    if (const int by = SettingRow(draw, "rule_tempo", T("Boss tempo", "Темп боссов"),
+                                  rules.tempo == 2   ? T("Relentless", "Беспощадный")
+                                  : rules.tempo == 1 ? T("Aggressive", "Агрессивный")
+                                                     : T("Vanilla", "Обычный"),
+                                  ImVec2(rx, y), row, leads)) {
+        rules.tempo = BbMenuFocus::Cycle(rules.tempo, 3, by);
         changed = true;
     }
     y += row.y + gap;
@@ -3893,14 +4347,16 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                                 "Для более трудной охоты: атаки союзников всегда ранят друг друга. Смертельный удар "
                                 "союзника считается обычной смертью.")
                             : "";
-    if (about[0]) {
+    if (ImGui::GetTime() < says.until) {
+        WrappedText(draw, ImVec2(rx, y), row.x, IM_COL32(220, 150, 110, 255), says.text.c_str());
+    } else if (about[0]) {
         WrappedText(draw, ImVec2(rx, y), row.x, Plain(0.8f), about);
     }
     ImGui::PopFont();
 
     ImGui::PushFont(MenuArt::Font(), 18.0f);
-    const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
-                               {"Cross", "Enter", T("Change", "Изменить")},
+    const Keys::Hint keys[] = {{leads ? "UpDown" : "Dpad", "Arrows", T("Move", "Выбор")},
+                               {leads ? "LeftRight Cross" : "", leads ? "Enter" : "", T("Change", "Изменить")},
                                {"Circle", "Esc", T("Back", "Назад")}};
     Keys::Guide(draw, keys, win.x + S(36.0f), win.x + size.x - S(36.0f),
                 win.y + size.y - S(BbKeyGuide::BottomClearance));
@@ -3912,6 +4368,8 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
 
 void OpenWorldPicker() {
     picker.open = true;
+    Sound(BBCOOP_SOUND_OPEN);
+    focus.repeat.Swallow();
     picker.row = lobby.world >= 0 && lobby.world < lobby.world_count ? lobby.world + 1 : 0;
     picker.top = 0;
     picker.moved = false;
@@ -3921,25 +4379,28 @@ void OpenWorldPicker() {
 
 /// The list over the whole screen (the team screen's wall behind it).
 void DrawWorldPicker(ImDrawList* draw, ImVec2 win, ImVec2 size) {
-    const auto pressed = [](std::initializer_list<ImGuiKey> keys) {
-        for (const ImGuiKey key : keys) {
-            if (ImGui::IsKeyPressed(key, true)) {
-                return true;
-            }
-        }
-        return false;
-    };
     const int rows = lobby.world_count + 1;
     if (!picker.moved) {
         picker.row = lobby.world >= 0 && lobby.world < lobby.world_count ? lobby.world + 1 : 0;
     }
     picker.row = std::clamp(picker.row, 0, rows - 1);
-    if (pressed({ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp})) {
-        picker.row = (picker.row + rows - 1) % rows;
-        picker.moved = true;
-    } else if (pressed({ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_Tab})) {
-        picker.row = (picker.row + 1) % rows;
-        picker.moved = true;
+    const int was = picker.row;
+    const auto move = [&](int by, bool around) {
+        const int to = picker.row + by;
+        picker.row = around ? (to + rows) % rows : std::clamp(to, 0, rows - 1);
+        picker.moved |= picker.row != was;
+    };
+    using BbMenuFocus::Dir;
+    if (focus.move == Dir::Up) {
+        move(-1, !focus.held);
+    } else if (focus.move == Dir::Down || focus.move == Dir::Next) {
+        move(1, !focus.held);
+    }
+    if (picker.row != was) {
+        Sound(BBCOOP_SOUND_MOVE);
+    }
+    if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) {
+        move(wheel > 0.0f ? -1 : 1, false); // a list longer than the screen, for the mouse
     }
     bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
     bool choose = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
@@ -4101,17 +4562,12 @@ void DrawWorldPicker(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     }
     ImGui::PopFont();
     ImGui::PushFont(MenuArt::Font(), 18.0f);
-    const char* line = lobby.notice[0] ? lobby.notice
-                       : armed ? T("Forgotten worlds go off the list; the server keeps their files aside.",
-                                   "Забытые миры исчезают из списка; сервер сохраняет их файлы отдельно.")
-                       : reset_armed ? T("Every lamp of this world goes out for every hunter; the rest stays.",
-                                         "Все фонари этого мира погаснут для всех охотников; остальное останется.")
-                                     : nullptr;
-    if (line) {
-        ts = ImGui::CalcTextSize(line);
-        draw->AddText(ImVec2(win.x + (size.x - ts.x) * 0.5f, by + bh + S(20.0f)),
-                      lobby.notice[0] ? ImU32(IM_COL32(220, 150, 110, 255)) : Plain(0.75f), line);
-    }
+    Line(draw, win.x + size.x * 0.5f, by + bh + S(20.0f), size.x - S(48.0f),
+         armed         ? T("Forgotten worlds go off the list; the server keeps their files aside.",
+                           "Забытые миры исчезают из списка; сервер сохраняет их файлы отдельно.")
+         : reset_armed ? T("Every lamp of this world goes out for every hunter; the rest stays.",
+                           "Все фонари этого мира погаснут для всех охотников; остальное останется.")
+                       : nullptr);
     const Keys::Hint keys[] = {{"UpDown", "Arrows", T("Move", "Выбор")},
                                {"Cross", "Enter", T("Choose", "Выбрать")},
                                {"Square", "R", T("Reset lamps", "Сбросить фонари")},
@@ -4121,29 +4577,44 @@ void DrawWorldPicker(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                 win.y + size.y - S(BbKeyGuide::BottomClearance));
     ImGui::PopFont();
 
-    if (reset && focused_world && !focused_world->busy) {
+    if (choose && focused_world && focused_world->busy) {
+        Refuse(T("Another team is hunting here now", "Здесь сейчас охотится другая команда"));
+    } else if ((reset || forget) && (!focused_world || focused_world->busy)) {
+        Refuse(focused_world ? T("Another team is hunting here now", "Здесь сейчас охотится другая команда") : nullptr);
+    } else if (reset) {
         if (reset_armed) {
             picker.reset_armed.clear();
-            bbcoop_lobby_request(BBCOOP_TEAM_RESET_LAMPS, focused_world->id);
+            if (Ask(BBCOOP_TEAM_RESET_LAMPS, focused_world->id)) {
+                Sound(BBCOOP_SOUND_CONFIRM);
+            }
         } else {
             picker.reset_armed = focused_world->id;
             picker.reset_armed_at = ImGui::GetTime();
             picker.armed.clear();
+            Sound(BBCOOP_SOUND_CONFIRM);
         }
-    } else if (forget && focused_world && !focused_world->busy) {
+    } else if (forget) {
         if (armed) {
             picker.armed.clear();
-            bbcoop_lobby_request(BBCOOP_TEAM_FORGET_WORLD, focused_world->id);
+            if (Ask(BBCOOP_TEAM_FORGET_WORLD, focused_world->id)) {
+                Sound(BBCOOP_SOUND_CONFIRM);
+            }
         } else {
             picker.armed = focused_world->id;
             picker.armed_at = ImGui::GetTime();
             picker.reset_armed.clear();
+            Sound(BBCOOP_SOUND_CONFIRM);
         }
-    } else if (choose && !(focused_world && focused_world->busy)) {
-        bbcoop_lobby_request(BBCOOP_TEAM_WORLD, focused_world ? focused_world->id : "");
-        picker.open = false;
+    } else if (choose) {
+        if (Ask(BBCOOP_TEAM_WORLD, focused_world ? focused_world->id : "")) {
+            Sound(BBCOOP_SOUND_CONFIRM);
+            picker.open = false;
+            GoTo({"world"});
+        }
     } else if (back) {
+        Sound(BBCOOP_SOUND_CLOSE);
         picker.open = false;
+        GoTo({"world"}); // back on the button that opened it (it was Begin: one press too many began the hunt)
     }
 }
 
@@ -4153,39 +4624,318 @@ void DrawWorldPicker(ImDrawList* draw, ImVec2 win, ImVec2 size) {
 /// Circle / Escape goes back.
 struct FriendsPage {
     bool open = false;
-    char query[40] = {};
-    bool typing = false; // the search box had the keyboard last frame: keys are its, not the focus's
-    std::string removing; // the friend Remove asked about (pressed twice), and when
-    double removing_at = 0.0;
+    char query[BBCOOP_NAME] = {};
+    bool typing = false; // the search box has the keyboard: keys are its, not the focus's
     // Amanises 2026-10-25: the team screen's box over Hunters online (only the names holding it).
-    char online_filter[40] = {};
+    char online_filter[BBCOOP_NAME] = {};
     bool online_typing = false;
+    BbMenuFocus::ListView online, offers;         // the team screen's two lists
+    BbMenuFocus::ListView list, requests, found; // the friends page's three
 };
 FriendsPage friends;
 
 void OpenFriends() {
     friends.open = true;
-    friends.removing.clear();
-    focus.fresh = true;
-    // The press that opened it is used up: over the game the team screen's fresh focus is its Close
-    // button, which the same press closed at once (the screen and the game's page under it).
-    focus.activate = false;
+    Sound(BBCOOP_SOUND_OPEN);
+    friends.list = friends.requests = friends.found = {};
     std::snprintf(friends.query, sizeof(friends.query), "%s", lobby.search_query);
+    // On what is likely wanted: a request to answer, a friend to invite, else the search. (By its
+    // number in the order the focus stood on Decline, or on Remove.)
+    GoTo({"faccept*", "finvite*", "friend_box"});
 }
 
 /// One player's row: the name, then `status` right-aligned before `buttons` of width each.
 void FriendRow(ImDrawList* draw, float x, float y, float w, float h, const bbcoop_lobby_entry& p,
-               const char* status, ImU32 status_color, int buttons, float button_w) {
+               const std::function<std::string(float)>& status, ImU32 status_color, int buttons, float button_w) {
     MenuArt::Nine(draw, MenuArt::Row, ImVec2(x - S(6.0f), y - S(2.0f)), ImVec2(x + w + S(4.0f), y + h - S(4.0f)),
                   10.0f, S(6.0f), 0.7f);
     const float buttons_w = buttons * (button_w + S(6.0f));
     const float status_end = x + w - buttons_w - S(10.0f);
     // Amanises 2026-10-26: a long state (a team's) keeps room for the name.
-    const std::string shown = Fit(status, (status_end - x) * 0.6f);
+    const std::string shown = status((status_end - x) * 0.55f);
     const float status_x = status_end - ImGui::CalcTextSize(shown.c_str()).x;
     draw->AddText(ImVec2(x + S(8.0f), y + S(8.0f)), p.state == BBCOOP_LOBBY_OFFLINE ? Plain(0.6f) : Plain(),
-                  Fit(p.name, status_x - x - S(20.0f)).c_str());
+                  Fit(HunterName(p.name), status_x - x - S(20.0f)).c_str());
     draw->AddText(ImVec2(status_x, y + S(8.0f)), status_color, shown.c_str());
+}
+
+/// A box to type a name in: by hand once it is clicked, and with Cross or Enter on it by the keys on
+/// screen (Typing). True when Enter ended the typing by hand.
+bool SearchBox(ImDrawList* draw, const char* id, const char* hint, char* text, std::size_t size, ImVec2 at,
+               ImVec2 box, Typing::For what, bool& by_hand) {
+    // The game's font in the box, in the box's middle.
+    const float pad = std::max(0.0f, (box.y - ImGui::GetFontSize()) * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.0f), pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.06f, 0.055f, 0.05f, 0.9f));
+    const bool stands = focus.id == id;
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(stands || by_hand ? Gold(0.95f) : Gold(0.45f)));
+    ImGui::SetCursorScreenPos(at);
+    ImGui::SetNextItemWidth(box.x);
+    const bool entered = ImGui::InputTextWithHint((std::string("##") + id).c_str(), hint, text, size,
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    by_hand = ImGui::IsItemActive();
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+    // Its place in the d-pad's grid. The mouse is the box's own.
+    const int index = focus.items++;
+    focus.ids.emplace_back(id);
+    focus.rects.push_back({at.x, at.y, at.x + box.x, at.y + box.y, true, focus.list});
+    const ImVec2 delta = ImGui::GetIO().MouseDelta;
+    if (by_hand || (hovered && delta.x * delta.x + delta.y * delta.y > 0.0f)) {
+        focus.pointed = index;
+    }
+    if (stands && focus.activate && !by_hand && !entered) {
+        focus.activate = false;
+        BeginTyping(what, text);
+    }
+    return entered;
+}
+
+/// The keys on screen (Typing), over the page that asked for the text.
+void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
+    const bool code = typing.what == Typing::For::JoinCode;
+    const auto finish = [](bool ok) {
+        const Typing done = typing;
+        const char* back = TypingButton();
+        if (!ok) {
+            Sound(BBCOOP_SOUND_CLOSE);
+        } else {
+            switch (done.what) {
+            case Typing::For::JoinCode:
+                if (BloodborneCoop::NormalizeTeamCode(done.text).empty()) {
+                    Refuse(T("A team code is six letters and numbers, as its leader's screen shows it.",
+                             "Код команды — шесть букв и цифр, как на экране её лидера."));
+                    return;
+                }
+                if (!Ask(BBCOOP_TEAM_JOIN_CODE, done.text.c_str())) {
+                    return;
+                }
+                break;
+            case Typing::For::InviteName:
+                if (done.text.empty()) {
+                    Refuse(nullptr);
+                    return;
+                }
+                if (link_lost) {
+                    Ask(BBCOOP_TEAM_INVITE_NAME, "");
+                    return;
+                }
+                MakeTeamFirst();
+                Ask(BBCOOP_TEAM_INVITE_NAME, done.text.c_str());
+                break;
+            case Typing::For::Friends:
+                std::snprintf(friends.query, sizeof(friends.query), "%s", done.text.c_str());
+                if (!Ask(BBCOOP_TEAM_SEARCH, friends.query)) {
+                    return;
+                }
+                break;
+            default:
+                std::snprintf(friends.online_filter, sizeof(friends.online_filter), "%s", done.text.c_str());
+                break;
+            }
+            Sound(BBCOOP_SOUND_CONFIRM);
+        }
+        typing = {};
+        GoTo({back});
+    };
+    const auto type = [&](std::string_view letter) {
+        if (code) {
+            // Its own six letters only, in capitals, as they are read out.
+            std::string upper{letter};
+            for (char& c : upper) {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            if (upper == " " || upper == "-") {
+                return true;
+            }
+            if (upper.size() != 1 || BloodborneCoop::TeamCodeAlphabet.find(upper[0]) == std::string_view::npos ||
+                typing.text.size() >= BloodborneCoop::TeamCodeLength) {
+                return false;
+            }
+            typing.text += upper;
+            return true;
+        }
+        if (typing.text.size() + letter.size() > MostTyped || (letter == " " && typing.text.empty())) {
+            return false;
+        }
+        typing.text += letter;
+        return true;
+    };
+    // By hand: the letters as the system types them (any language, an IME's too), Backspace, Ctrl+V.
+    ImGuiIO& io = ImGui::GetIO();
+    const auto erase_letter = [&] {
+        // One whole letter: its last bytes, then its first.
+        while (!typing.text.empty() && (static_cast<unsigned char>(typing.text.back()) & 0xC0) == 0x80) {
+            typing.text.pop_back();
+        }
+        if (typing.text.empty()) {
+            return false;
+        }
+        typing.text.pop_back();
+        return true;
+    };
+    std::string typed;
+    for (const ImWchar c : io.InputQueueCharacters) {
+        char utf8[5] = {};
+        if (c >= 0x20 && c != 0x7F) {
+            ImTextCharToUtf8(utf8, c);
+            typed += utf8;
+        }
+    }
+    io.InputQueueCharacters.resize(0);
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+        if (const char* pasted = ImGui::GetClipboardText()) {
+            typed = pasted;
+        }
+    }
+    for (std::size_t at = 0; at < typed.size();) {
+        std::size_t next = at + 1;
+        while (next < typed.size() && (static_cast<unsigned char>(typed[next]) & 0xC0) == 0x80) {
+            ++next;
+        }
+        const std::string_view letter = std::string_view{typed}.substr(at, next - at);
+        if (static_cast<unsigned char>(letter[0]) >= 0x20) {
+            type(letter);
+        }
+        at = next;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true)) {
+        erase_letter();
+    }
+
+    ImGui::PushFont(MenuArt::Font(), 40.0f);
+    const char* title = code ? T("Code of the team to join", "Код команды для вступления")
+                        : typing.what == Typing::For::InviteName
+                            ? T("Name of the hunter to invite", "Имя охотника для приглашения")
+                            : T("Hunter's name", "Имя охотника");
+    ImVec2 ts = ImGui::CalcTextSize(title);
+    const float mid = win.x + size.x * 0.5f;
+    draw->AddText(ImVec2(mid - ts.x * 0.5f, win.y + S(30.0f)), Bright(), title);
+    ImGui::PopFont();
+
+    // What is typed so far; a code as six places in two halves, as the leader's screen shows it.
+    const float box_w = S(620.0f), box_h = S(64.0f), box_y = win.y + S(150.0f);
+    draw->AddRectFilled(ImVec2(mid - box_w * 0.5f, box_y), ImVec2(mid + box_w * 0.5f, box_y + box_h),
+                        ImGui::GetColorU32(ImVec4(0.06f, 0.055f, 0.05f, 0.9f)), S(2.0f));
+    draw->AddRect(ImVec2(mid - box_w * 0.5f, box_y), ImVec2(mid + box_w * 0.5f, box_y + box_h), Gold(0.6f), S(2.0f), 0,
+                  S(1.2f));
+    ImGui::PushFont(MenuArt::Font(), 32.0f);
+    std::string shown = typing.text;
+    if (code) {
+        shown.clear();
+        for (std::size_t i = 0; i < BloodborneCoop::TeamCodeLength; ++i) {
+            shown += i == 0 ? "" : i == 3 ? "   " : " ";
+            shown += i < typing.text.size() ? std::string(1, typing.text[i]) : "_";
+        }
+    } else if (std::fmod(ImGui::GetTime(), 1.0) < 0.5) {
+        shown += "_";
+    }
+    // The end of a long one, by its letters' own width.
+    while (ImGui::CalcTextSize(shown.c_str()).x > box_w - S(24.0f) && shown.size() > 1) {
+        std::size_t cut = 1;
+        while (cut < shown.size() && (static_cast<unsigned char>(shown[cut]) & 0xC0) == 0x80) {
+            ++cut;
+        }
+        shown.erase(0, cut);
+    }
+    ts = ImGui::CalcTextSize(shown.c_str());
+    const float text_x = code ? mid - ts.x * 0.5f : mid - box_w * 0.5f + S(14.0f);
+    draw->AddText(ImVec2(text_x, box_y + (box_h - ts.y) * 0.5f), Bright(), shown.c_str());
+    ImGui::PopFont();
+
+    // The keys, then Space, Delete and the other alphabet, then OK and Cancel.
+    ImGui::PushFont(MenuArt::Font(), 26.0f);
+    const std::vector<const char*>& rows = code ? CodeRows : Alphabets()[std::size_t(typing.alphabet)].rows;
+    const float key = S(64.0f), key_h = S(58.0f), gap = S(8.0f);
+    float y = box_y + box_h + S(40.0f);
+    for (const char* row : rows) {
+        std::vector<std::string> letters;
+        for (const char* p = row; *p;) {
+            const char* next = p + 1;
+            while ((static_cast<unsigned char>(*next) & 0xC0) == 0x80) {
+                ++next;
+            }
+            letters.emplace_back(p, next);
+            p = next;
+        }
+        float x = mid - (letters.size() * key + (letters.size() - 1) * gap) * 0.5f;
+        for (const std::string& letter : letters) {
+            if (Button(draw, ("key" + letter).c_str(), letter.c_str(), ImVec2(x, y), ImVec2(key, key_h), true, false,
+                       nullptr, -1)) {
+                Sound(type(letter) ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+                if (code && typing.text.size() == BloodborneCoop::TeamCodeLength) {
+                    focus.wanted = {"keyok"}; // whole: only OK is left
+                }
+            }
+            x += key + gap;
+        }
+        y += key_h + gap;
+    }
+    ImGui::PopFont();
+    ImGui::PushFont(MenuArt::Font(), 22.0f);
+    const float wide = S(200.0f);
+    const int extra = code ? 1 : 3;
+    float x = mid - (extra * wide + (extra - 1) * gap) * 0.5f;
+    bool space = !code && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false);
+    bool del = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, true);
+    bool turn = !code && (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false));
+    if (!code) {
+        turn |= Button(draw, "keyalphabet",
+                       Alphabets()[std::size_t(typing.alphabet + 1) % Alphabets().size()].name, ImVec2(x, y),
+                       ImVec2(wide, key_h), true, false, nullptr, -1);
+        x += wide + gap;
+        space |= Button(draw, "keyspace", T("Space", "Пробел"), ImVec2(x, y), ImVec2(wide, key_h), true, false,
+                        nullptr, -1);
+        x += wide + gap;
+    }
+    del |= Button(draw, "keydelete", T("Delete", "Удалить"), ImVec2(x, y), ImVec2(wide, key_h), true, false, nullptr,
+                  -1);
+    if (space) {
+        Sound(type(" ") ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+    }
+    if (del) {
+        Sound(erase_letter() ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+    }
+    if (turn) {
+        typing.alphabet = (typing.alphabet + 1) % int(Alphabets().size());
+        Sound(BBCOOP_SOUND_MOVE);
+    }
+    ImGui::PopFont();
+    ImGui::PushFont(MenuArt::Font(), 24.0f);
+    const float bw = S(BbPartyLayout::TeamButtonWidth), bh = S(54.0f), by = win.y + size.y - S(180.0f), bgap = S(24.0f);
+    const bool ok = Button(draw, "keyok", T("OK", "ОК"), ImVec2(mid - bw - bgap * 0.5f, by), ImVec2(bw, bh), true, true,
+                           nullptr, -1) ||
+                    ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                    ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+    const bool cancel = Button(draw, "keycancel", T("Cancel", "Отмена"), ImVec2(mid + bgap * 0.5f, by), ImVec2(bw, bh),
+                               true, false, nullptr, -1) ||
+                        ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    ImGui::PopFont();
+    ImGui::PushFont(MenuArt::Font(), 18.0f);
+    Line(draw, mid, by + bh + S(20.0f), size.x - S(48.0f), nullptr);
+    const Keys::Hint keys[] = {{"Cross", "", T("Choose", "Нажать")},
+                               {"Square", "Backspace", T("Delete", "Удалить")},
+                               {code ? "" : "Triangle", "", T("Space", "Пробел")},
+                               {"Options", "Enter", T("OK", "ОК")},
+                               {"Circle", "Esc", T("Cancel", "Отмена")}};
+    Keys::Guide(draw, keys, win.x + S(36.0f), win.x + size.x - S(36.0f),
+                win.y + size.y - S(BbKeyGuide::BottomClearance));
+    ImGui::PopFont();
+    if (cancel) {
+        finish(false);
+    } else if (ok) {
+        finish(true);
+    }
+}
+
+void CloseFriends() {
+    friends.open = false;
+    friends.typing = false;
+    Sound(BBCOOP_SOUND_CLOSE);
+    GoTo({"friends"}); // back on the button that opened it, as the settings and the duel do
 }
 
 void DrawFriends(ImDrawList* draw, ImVec2 win, ImVec2 size) {
@@ -4201,155 +4951,163 @@ void DrawFriends(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     ImGui::PushFont(MenuArt::Font(), 22.0f);
     const float box_w = std::min(S(560.0f), size.x * 0.4f), box_h = S(44.0f), sbw = S(150.0f), gap = S(16.0f);
     const float sx = win.x + (size.x - (box_w + 2 * (sbw + gap))) * 0.5f, sy = win.y + S(96.0f);
-    ImGui::SetCursorScreenPos(ImVec2(sx, sy + (box_h - ImGui::GetFrameHeight()) * 0.5f));
-    ImGui::SetNextItemWidth(box_w);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.06f, 0.055f, 0.05f, 0.9f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(Gold(0.6f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-    const bool entered = ImGui::InputTextWithHint("##friend_search", T("Hunter's name", "Имя охотника"),
-                                                  friends.query, sizeof(friends.query),
-                                                  ImGuiInputTextFlags_EnterReturnsTrue);
-    friends.typing = ImGui::IsItemActive();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
+    const bool entered = SearchBox(draw, "friend_box", T("Hunter's name", "Имя охотника"), friends.query,
+                                   sizeof(friends.query), ImVec2(sx, sy), ImVec2(box_w, box_h), Typing::For::Friends,
+                                   friends.typing);
     float bx = sx + box_w + gap;
     if (Button(draw, "friend_search", T("Search", "Найти"), ImVec2(bx, sy), ImVec2(sbw, box_h)) || entered) {
-        bbcoop_lobby_request(BBCOOP_TEAM_SEARCH, friends.query);
+        Ask(BBCOOP_TEAM_SEARCH, friends.query);
     }
     bx += sbw + gap;
     if (Button(draw, "friend_clear", T("Clear", "Очистить"), ImVec2(bx, sy), ImVec2(sbw, box_h),
                friends.query[0] != 0 || lobby.search_query[0] != 0)) {
         friends.query[0] = 0;
-        bbcoop_lobby_request(BBCOOP_TEAM_SEARCH, "");
+        Ask(BBCOOP_TEAM_SEARCH, "");
     }
     ImGui::PopFont();
 
-    // Three lists: friends, requests (received, then sent), what the search found.
-    const float lists_y = sy + box_h + S(28.0f), lists_end = win.y + size.y - S(176.0f);
+    // Three lists: friends, requests (received, then sent), what the search found. Each scrolls with
+    // the focus and the wheel; what did not fit was only counted ("and more: 9") and out of reach.
+    const float lists_y = sy + box_h + S(28.0f), lists_end = win.y + size.y - S(196.0f);
     const float col_gap = S(24.0f), col_w = (size.x - S(72.0f) - 2 * col_gap) / 3.0f;
     const float col_x[3] = {win.x + S(36.0f), win.x + S(36.0f) + col_w + col_gap,
                             win.x + S(36.0f) + 2 * (col_w + col_gap)};
-    const float row_h = S(42.0f), small_w = S(104.0f);
-    const int rows = std::max(1, static_cast<int>((lists_end - lists_y - S(50.0f)) / row_h));
+    const float row_h = S(42.0f), small_w = S(104.0f), top_y = lists_y + S(50.0f);
+    const int rows = std::max(1, static_cast<int>((lists_end - top_y) / row_h));
     ImGui::PushFont(MenuArt::Font(), 22.0f);
-    const std::string friends_title =
-        std::string(T("Your friends", "Ваши друзья")) + "  (" + std::to_string(lobby.friend_count) + ")";
-    draw->AddText(ImVec2(col_x[0], lists_y), Gold(), friends_title.c_str());
-    draw->AddText(ImVec2(col_x[1], lists_y), Gold(), T("Friend requests", "Заявки в друзья"));
-    draw->AddText(ImVec2(col_x[2], lists_y), Gold(), T("Found", "Найдено"));
+    const auto counted = [](const char* name, int count) {
+        return count > 0 ? std::string(name) + "  (" + std::to_string(count) + ")" : std::string(name);
+    };
+    const int asked = lobby.request_count + lobby.sent_count;
+    draw->AddText(ImVec2(col_x[0], lists_y), Gold(),
+                  counted(T("Your friends", "Ваши друзья"), lobby.friend_count).c_str());
+    draw->AddText(ImVec2(col_x[1], lists_y), Gold(), counted(T("Friend requests", "Заявки в друзья"), asked).c_str());
+    draw->AddText(ImVec2(col_x[2], lists_y), Gold(), counted(T("Found", "Найдено"), lobby.search_count).c_str());
     ImGui::PopFont();
     for (const float x : col_x) {
         ListRule(draw, x, x + col_w, lists_y + S(36.0f));
     }
     ImGui::PushFont(MenuArt::Font(), 19.0f);
-    const bool can_invite = lobby.in_team && lobby.member_count < BBCOOP_LOBBY_TEAM;
-    const auto more = [&](float x, float y, int left) {
-        if (left > 0) {
-            const std::string line = std::string(T("and more: ", "и ещё: ")) + std::to_string(left);
-            draw->AddText(ImVec2(x + S(8.0f), y + S(8.0f)), Dim(), line.c_str());
-        }
+    const ImVec2 bs(small_w, row_h - S(6.0f));
+    const auto place = [&](int column, int button) {
+        return col_x[column] + col_w - (2 - button) * small_w - (1 - button) * S(6.0f);
     };
 
     // Friends: online first (the server's order). Remove asks again before it removes.
-    float y = lists_y + S(50.0f);
+    focus.list = 1;
+    const auto friend_buttons = [&](int i) {
+        const bbcoop_lobby_entry& f = lobby.friends[i];
+        return std::vector<RowButton>{{std::string("finvite") + f.id, InviteProblem(f)[0] == 0},
+                                      {std::string("fremove") + f.id, true}};
+    };
+    Scroll(draw, friends.list, lobby.friend_count, rows, ImVec2(col_x[0], top_y), col_w, row_h, friend_buttons);
+    float y = top_y;
     if (lobby.friend_count == 0) {
         draw->AddText(ImVec2(col_x[0], y + S(8.0f)), Dim(),
-                      T("No friends yet: search for a hunter", "Пока нет друзей: найдите охотника"));
+                      Fit(T("No friends yet: search for a hunter", "Пока нет друзей: найдите охотника"), col_w).c_str());
     }
-    const int friend_rows = std::min(lobby.friend_count, rows);
-    for (int i = 0; i < friend_rows; ++i, y += row_h) {
+    for (int i = friends.list.top; i < lobby.friend_count && i < friends.list.top + rows; ++i, y += row_h) {
         const bbcoop_lobby_entry& f = lobby.friends[i];
-        const bool armed = friends.removing == f.id && ImGui::GetTime() - friends.removing_at < 4.0;
-        const std::string status = TeamStateText(f);
-        FriendRow(draw, col_x[0], y, col_w, row_h, f, status.c_str(), TeamStateColor(f), 2, small_w);
-        const float b1 = col_x[0] + col_w - 2 * small_w - S(6.0f), b2 = col_x[0] + col_w - small_w;
-        const ImVec2 bs(small_w, row_h - S(6.0f));
-        if (Button(draw, (std::string("finvite") + f.id).c_str(), T("Invite", "Пригласить"), ImVec2(b1, y), bs,
-                   LobbyRows::MayInvite(can_invite, f.in_my_team != 0, f.team_leader) &&
-                       f.state != BBCOOP_LOBBY_OFFLINE)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_INVITE, f.id);
+        const auto ids = friend_buttons(i);
+        FriendRow(draw, col_x[0], y, col_w, row_h, f, [&](float w) { return TeamStateText(f, w); }, TeamStateColor(f),
+                  2, small_w);
+        if (Button(draw, ids[0].id.c_str(), InviteLabel(f), ImVec2(place(0, 0), y), bs, ids[0].enabled, false,
+                   InviteProblem(f))) {
+            Invite(f.id);
         }
-        if (Button(draw, (std::string("fremove") + f.id).c_str(), armed ? T("Sure?", "Точно?") : T("Remove", "Удалить"),
-                   ImVec2(b2, y), bs)) {
-            if (armed) {
-                friends.removing.clear();
-                bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_REMOVE, f.id);
-            } else {
-                friends.removing = f.id;
-                friends.removing_at = ImGui::GetTime();
+        const bool armed = Asked(ids[1].id);
+        if (Button(draw, ids[1].id.c_str(), armed ? T("Sure?", "Точно?") : T("Remove", "Удалить"),
+                   ImVec2(place(0, 1), y), bs) &&
+            PressedTwice(ids[1].id)) {
+            Ask(BBCOOP_TEAM_FRIEND_REMOVE, f.id);
+        }
+    }
+
+    // Requests: the ones to answer, then the ones sent (Cancel takes one back).
+    focus.list = 2;
+    const auto request = [&](int i) -> const bbcoop_lobby_entry& {
+        return i < lobby.request_count ? lobby.requests[i] : lobby.sent[i - lobby.request_count];
+    };
+    const auto request_buttons = [&](int i) {
+        const std::string id = request(i).id;
+        return i < lobby.request_count ? std::vector<RowButton>{{"faccept" + id, true}, {"fdecline" + id, true}}
+                                       : std::vector<RowButton>{{"fcancel" + id, true}};
+    };
+    Scroll(draw, friends.requests, asked, rows, ImVec2(col_x[1], top_y), col_w, row_h, request_buttons);
+    y = top_y;
+    if (asked == 0) {
+        draw->AddText(ImVec2(col_x[1], y + S(8.0f)), Dim(), T("None", "Нет"));
+    }
+    for (int i = friends.requests.top; i < asked && i < friends.requests.top + rows; ++i, y += row_h) {
+        const bbcoop_lobby_entry& r = request(i);
+        const auto ids = request_buttons(i);
+        if (i < lobby.request_count) {
+            FriendRow(draw, col_x[1], y, col_w, row_h, r, [](float w) { return Fit(T("asks you", "просит"), w); }, Gold(),
+                      2, small_w);
+            if (Button(draw, ids[0].id.c_str(), T("Accept", "Принять"), ImVec2(place(1, 0), y), bs, true, true)) {
+                Ask(BBCOOP_TEAM_FRIEND_ADD, r.id);
+            }
+            if (Button(draw, ids[1].id.c_str(), T("Decline", "Отклонить"), ImVec2(place(1, 1), y), bs, true, false,
+                       nullptr, BBCOOP_SOUND_NO)) {
+                Ask(BBCOOP_TEAM_FRIEND_DECLINE, r.id);
+            }
+        } else {
+            FriendRow(draw, col_x[1], y, col_w, row_h, r, [](float w) { return Fit(T("asked", "отправлено"), w); },
+                      Plain(0.7f), 1, small_w);
+            if (Button(draw, ids[0].id.c_str(), T("Cancel", "Отменить"), ImVec2(place(1, 1), y), bs)) {
+                Ask(BBCOOP_TEAM_FRIEND_REMOVE, r.id);
             }
         }
     }
-    more(col_x[0], y, lobby.friend_count - friend_rows);
-
-    // Requests: the ones to answer, then the ones sent (Cancel takes one back).
-    y = lists_y + S(50.0f);
-    int used = 0;
-    if (lobby.request_count == 0 && lobby.sent_count == 0) {
-        draw->AddText(ImVec2(col_x[1], y + S(8.0f)), Dim(), T("None", "Нет"));
-    }
-    for (int i = 0; i < lobby.request_count && used < rows; ++i, ++used, y += row_h) {
-        const bbcoop_lobby_entry& r = lobby.requests[i];
-        FriendRow(draw, col_x[1], y, col_w, row_h, r, T("asks you", "просит"), Gold(), 2, small_w);
-        const float b1 = col_x[1] + col_w - 2 * small_w - S(6.0f), b2 = col_x[1] + col_w - small_w;
-        const ImVec2 bs(small_w, row_h - S(6.0f));
-        if (Button(draw, (std::string("faccept") + r.id).c_str(), T("Accept", "Принять"), ImVec2(b1, y), bs, true,
-                   true)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_ADD, r.id);
-        }
-        if (Button(draw, (std::string("fdecline") + r.id).c_str(), T("Decline", "Отклонить"), ImVec2(b2, y), bs)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_DECLINE, r.id);
-        }
-    }
-    for (int i = 0; i < lobby.sent_count && used < rows; ++i, ++used, y += row_h) {
-        const bbcoop_lobby_entry& s = lobby.sent[i];
-        FriendRow(draw, col_x[1], y, col_w, row_h, s, T("asked", "отправлено"), Plain(0.7f), 1, small_w);
-        if (Button(draw, (std::string("fcancel") + s.id).c_str(), T("Cancel", "Отменить"),
-                   ImVec2(col_x[1] + col_w - small_w, y), ImVec2(small_w, row_h - S(6.0f)))) {
-            bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_REMOVE, s.id);
-        }
-    }
-    more(col_x[1], y, lobby.request_count + lobby.sent_count - used);
 
     // The search: each found hunter with what can be done (online or not).
-    y = lists_y + S(50.0f);
+    focus.list = 3;
+    const auto found_buttons = [&](int i) {
+        const bbcoop_lobby_entry& p = lobby.search[i];
+        return std::vector<RowButton>{{std::string("fadd") + p.id, p.relation == BBCOOP_FRIEND_NONE ||
+                                                                       p.relation == BBCOOP_FRIEND_RECEIVED}};
+    };
+    Scroll(draw, friends.found, lobby.search_count, rows, ImVec2(col_x[2], top_y), col_w, row_h, found_buttons);
+    y = top_y;
     if (lobby.search_count == 0) {
         draw->AddText(ImVec2(col_x[2], y + S(8.0f)), Dim(),
-                      lobby.search_query[0] ? T("Nobody by that name", "Никого с таким именем")
-                                            : T("Type a name and press Search", "Введите имя и нажмите «Найти»"));
+                      Fit(lobby.search_query[0] ? T("Nobody by that name", "Никого с таким именем")
+                                                : T("Type a name and press Search", "Введите имя и нажмите «Найти»"),
+                          col_w)
+                          .c_str());
     }
-    for (int i = 0; i < lobby.search_count && i < rows; ++i, y += row_h) {
+    for (int i = friends.found.top; i < lobby.search_count && i < friends.found.top + rows; ++i, y += row_h) {
         const bbcoop_lobby_entry& p = lobby.search[i];
+        const auto ids = found_buttons(i);
         const bool self = p.relation == BBCOOP_FRIEND_SELF;
-        FriendRow(draw, col_x[2], y, col_w, row_h, p, self ? T("You", "Вы") : TeamStateText(p).c_str(),
-                  TeamStateColor(p), 1, small_w);
+        FriendRow(draw, col_x[2], y, col_w, row_h, p,
+                  [&](float w) { return self ? std::string(T("You", "Вы")) : TeamStateText(p, w); }, TeamStateColor(p),
+                  self ? 0 : 1, small_w);
+        if (self) {
+            continue; // nothing to ask oneself
+        }
         const char* label = p.relation == BBCOOP_FRIEND_YES        ? T("Friends", "Друзья")
                             : p.relation == BBCOOP_FRIEND_SENT     ? T("Asked", "Отправлено")
                             : p.relation == BBCOOP_FRIEND_RECEIVED ? T("Accept", "Принять")
-                            : self                                 ? "-"
                                                                    : T("Add", "Добавить");
-        const bool can = p.relation == BBCOOP_FRIEND_NONE || p.relation == BBCOOP_FRIEND_RECEIVED;
-        if (Button(draw, (std::string("fadd") + p.id).c_str(), label, ImVec2(col_x[2] + col_w - small_w, y),
-                   ImVec2(small_w, row_h - S(6.0f)), can && !self, p.relation == BBCOOP_FRIEND_RECEIVED)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_ADD, p.id);
+        if (Button(draw, ids[0].id.c_str(), label, ImVec2(place(2, 1), y), bs, ids[0].enabled,
+                   p.relation == BBCOOP_FRIEND_RECEIVED)) {
+            Ask(BBCOOP_TEAM_FRIEND_ADD, p.id);
         }
     }
+    focus.list = 0;
     ImGui::PopFont();
 
     // Back, the server's last refusal or the hint, and the keys.
     ImGui::PushFont(MenuArt::Font(), 24.0f);
     const float bw = S(260.0f), bh = S(54.0f), by = win.y + size.y - S(180.0f);
     const bool pressed_back = Button(draw, "friends_back", T("Back", "Назад"),
-                                     ImVec2(win.x + (size.x - bw) * 0.5f, by), ImVec2(bw, bh));
+                                     ImVec2(win.x + (size.x - bw) * 0.5f, by), ImVec2(bw, bh), true, false, nullptr, -1);
     ImGui::PopFont();
     ImGui::PushFont(MenuArt::Font(), 18.0f);
-    const char* line = lobby.notice[0]
-                           ? lobby.notice
-                           : T("Friends are kept on the server with your account. Type with the keyboard to search.",
-                               "Друзья хранятся на сервере вместе с аккаунтом. Для поиска печатайте на клавиатуре.");
-    ts = ImGui::CalcTextSize(line);
-    draw->AddText(ImVec2(win.x + (size.x - ts.x) * 0.5f, by + bh + S(20.0f)),
-                  lobby.notice[0] ? ImU32(IM_COL32(220, 150, 110, 255)) : Plain(0.8f), line);
+    Line(draw, win.x + size.x * 0.5f, by + bh + S(20.0f), size.x - S(48.0f),
+         T("Friends are kept on the server, also while they are away.",
+           "Друзья хранятся на сервере, даже когда их нет в сети."));
     const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
                                {"Cross", "Enter", T("Choose", "Нажать")},
                                {"Circle", "Esc", T("Back", "Назад")}};
@@ -4357,50 +5115,144 @@ void DrawFriends(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                 win.y + size.y - S(BbKeyGuide::BottomClearance));
     ImGui::PopFont();
     if (back || pressed_back) {
-        friends.open = false;
-        friends.typing = false;
-        focus.fresh = true;
+        CloseFriends();
     }
+}
+
+/// Every name the screen may show, for its letters (MenuArt::LoadLetters).
+void LoadNames() {
+    const auto list = [](const auto& entries, int count) {
+        for (int i = 0; i < count; ++i) {
+            MenuArt::LoadLetters(entries[i].name);
+        }
+    };
+    list(lobby.members, lobby.member_count);
+    list(lobby.players, lobby.player_count);
+    list(lobby.invites, lobby.invite_count);
+    list(lobby.friends, lobby.friend_count);
+    list(lobby.requests, lobby.request_count);
+    list(lobby.sent, lobby.sent_count);
+    list(lobby.search, lobby.search_count);
+    list(lobby.open_teams, lobby.open_count);
+    list(lobby.asks, lobby.ask_count);
+    list(lobby.worlds, lobby.world_count);
+    for (int i = 0; i < lobby.world_count; ++i) {
+        MenuArt::LoadLetters(lobby.worlds[i].characters);
+    }
+    MenuArt::LoadLetters(typing.text);
+}
+
+/// Where the focus stands when the team's page comes up, and when the player gets into a team: on
+/// what is likely wanted next. A team's member stands on Begin too, which says who presses it.
+void PlaceFocus() {
+    const bool joined = lobby.in_team && !focus.was_in_team;
+    if (!lobby.in_team) {
+        // Out of a team: off Begin too, which a member could not press and which would now begin
+        // this save's own hunt alone.
+        focus.fresh |= std::exchange(focus.was_in_team, false);
+    } else if (joined) {
+        focus.was_in_team = true;
+        if (keep_focus) {
+            keep_focus = false; // made for an invitation: the focus stays on the list
+        } else {
+            focus.fresh = true;
+        }
+    }
+    if (!focus.fresh || !focus.wanted.empty()) {
+        return;
+    }
+    if (!lobby.signed_in) {
+        // No server yet, or none: this save can be played alone.
+        focus.id = focus.id.empty() ? "go" : focus.id;
+        return;
+    }
+    focus.fresh = false;
+    if (lobby.menu) {
+        focus.wanted = {"hunt", "accept*", "close"};
+    } else if (lobby.in_team) {
+        focus.id = "go";
+    } else {
+        focus.wanted = {"accept*", "create"};
+    }
+}
+
+/// The menu over the game closed: a page's going sound, unless the game's own page under it closes with the
+/// game's (bbcoop_team_menu_page).
+void CloseMenu() {
+    if (!bbcoop_team_menu_page()) {
+        Sound(BBCOOP_SOUND_CLOSE);
+    }
+    bbcoop_team_menu(0);
+}
+
+/// The screen came up or went: the next one starts on the team, with nothing left of the last one.
+/// The duel's page, the world list and a text half typed stayed open: the menu closed with F2 on the
+/// duel's page came up on it again, and a name being typed as the leader began went out as an
+/// invitation the next time the screen opened.
+void Reset() {
+    friends = {};
+    settings.open = false;
+    duel_setup.open = false;
+    picker.open = false;
+    typing = {};
+    sure = {};
+    says = {};
+    invited_at.clear();
+    keep_focus = false;
+    link_lost = false;
+    focus = {};
+    focus.repeat.Swallow();
 }
 
 void Screen() {
     const GreyAccent grey; // Kaniel 2026-10-18: the souls counter's grey, not gold
-    const auto pressed_any = [](std::initializer_list<ImGuiKey> keys) {
-        for (const ImGuiKey key : keys) {
-            if (ImGui::IsKeyPressed(key, true)) {
+    // Kaniel 2026-10-29: the d-pad and the arrows follow the buttons' grid (BbMenuFocus), Tab the
+    // order they are drawn in.
+    using BbMenuFocus::Dir;
+    const auto pad_pressed = [] {
+        for (const ImGuiKey key : {ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft,
+                                   ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight,
+                                   ImGuiKey_GamepadFaceUp}) {
+            if (ImGui::IsKeyPressed(key, false)) {
                 return true;
             }
         }
         return false;
     };
-    // Kaniel 2026-10-29: the d-pad and the arrows follow the buttons' grid (BbMenuFocus), Tab the
-    // order they are drawn in.
-    using BbMenuFocus::Dir;
-    focus.move = pressed_any({ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp})       ? Dir::Up
-                 : pressed_any({ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown}) ? Dir::Down
-                 : pressed_any({ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft}) ? Dir::Left
-                 : pressed_any({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight})
-                     ? Dir::Right
-                 : pressed_any({ImGuiKey_Tab}) ? Dir::Next
-                                               : Dir::None;
-    focus.activate = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-                     ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
+    // A search box typed in by hand lets go for the controller, and for Up and Down (nothing to do in
+    // one line): the pad was dead until a click elsewhere or Escape.
+    bool& by_hand = friends.open ? friends.typing : friends.online_typing;
+    if (by_hand && (pad_pressed() || HeldDir() == Dir::Up || HeldDir() == Dir::Down)) {
+        ImGui::ClearActiveID();
+        by_hand = false;
+    }
+    const BbMenuFocus::Repeat::Move step = focus.repeat.Tick(HeldDir(), ImGui::GetTime());
+    focus.move = step.dir;
+    focus.held = step.held;
+    focus.activate = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false) ||
+                     (!TypingOpen() && // the keys type there: Enter ends it, Space is a letter
+                      (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                       ImGui::IsKeyPressed(ImGuiKey_Space, false)));
     focus.items = 0;
     focus.ids.clear();
     focus.rects.clear();
     focus.pointed = -1;
-    PollAsk();
-    // Amanises 2026-10-25: while the friends page's search box has the keyboard, the keys type.
-    const bool typing = asking != Ask::None || (friends.open ? friends.typing : friends.online_typing);
-    if (typing) {
-        focus.move = Dir::None; // the pad's other buttons stay with the text entry
+    // Out of reach for a moment is a blip; longer, the screen says so and asks for nothing.
+    static double reached_at = 0.0;
+    if (!lobby.link_lost || !lobby.signed_in) {
+        reached_at = ImGui::GetTime();
+    }
+    link_lost = ImGui::GetTime() - reached_at > 1.5;
+    // Amanises 2026-10-25: while a search box has the keyboard, the keys type.
+    if (by_hand) {
+        focus.move = Dir::None;
         focus.activate = false;
     }
     // Kaniel 2026-10-16: opened from the game's System menu (lobby.menu), Circle or Escape closes
     // it, as the game's own pages close (the friends page takes them first: back to the team).
-    if (lobby.menu && !friends.open && !settings.open && !friends.online_typing && !duel_setup.open &&
+    if (lobby.menu && !friends.open && !settings.open && !by_hand && !duel_setup.open && !TypingOpen() &&
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {
-        bbcoop_team_menu(0);
+        CloseMenu();
     }
     // Over the game the world stays in sight behind it, darkened as under the game's menus.
     const bool over_game = lobby.menu && lobby.playing;
@@ -4447,7 +5299,15 @@ void Screen() {
     }
     if (picker.open) {
         DrawWorldPicker(draw, win, size);
-        focus.fresh = true; // back on the team screen: the focus goes to Begin again
+        focus.page_switched = false; // no buttons of the grid on that page
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        return;
+    }
+    if (TypingOpen()) {
+        DrawTyping(draw, win, size);
+        SettleFocus();
         ImGui::End();
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
@@ -4484,7 +5344,7 @@ void Screen() {
     {
         const float side = S(58.0f);
         if (SettingsButton(draw, ImVec2(x1 - side, win.y + S(30.0f)), side) ||
-            (!typing && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false))) {
+            (!by_hand && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false))) {
             OpenSettings();
         }
     }
@@ -4514,13 +5374,16 @@ void Screen() {
         status = sign_in.what;
     } else if (reason_below) {
         status.clear();
+    } else if (link_lost) {
+        status = T("The co-op server does not answer: trying to reach it again...",
+                   "Кооп-сервер не отвечает: пробуем подключиться снова...");
     } else if (!lobby.signed_in) {
         status = T("Reaching the co-op server...", "Подключение к кооп-серверу...");
     } else if (!lobby.in_team) {
         status = T("Not in a team: create one or accept an invitation",
                    "Не в команде: создайте её или примите приглашение");
     } else {
-        status = std::string(lobby.members[0].name) + T("'s team", " — команда") + "   " +
+        status = std::string(HunterName(lobby.members[0].name)) + T("'s team", " — команда") + "   " +
                  std::to_string(lobby.member_count) + T(" of ", " из ") + std::to_string(lobby.team_size);
         if (lobby.leader && lobby.code[0]) {
             // For a friend the lobby does not list: it types the code (Join by code).
@@ -4530,7 +5393,7 @@ void Screen() {
     ts = ImGui::CalcTextSize(status.c_str());
     const float status_y = win.y + S(MenuArt::Has(MenuArt::HeaderOrnament) ? 102.0f : 84.0f);
     draw->AddText(ImVec2(win.x + (size.x - ts.x) * 0.5f, status_y),
-                  sign_in_failed ? ImU32(IM_COL32(220, 150, 110, 255)) : Gold(0.85f), status.c_str());
+                  sign_in_failed || link_lost ? ImU32(IM_COL32(220, 150, 110, 255)) : Gold(0.85f), status.c_str());
     ImGui::PopFont();
     if (sign_in_failed) {
         // The longest languages' line (Italian, Spanish: 145 letters) on a narrow window (4:3):
@@ -4571,8 +5434,10 @@ void Screen() {
             const std::string id = std::string("remove") + m.id;
             const ImVec2 at(cards_x + i * (card_w + gap) + (card_w - remove_size.x) * 0.5f,
                             cards_y + card_h - remove_size.y - S(12.0f));
-            if (Button(draw, id.c_str(), T("Remove", "Исключить"), at, remove_size)) {
-                bbcoop_lobby_request(BBCOOP_TEAM_REMOVE, m.id);
+            // Twice, as a friend is removed: one press took a hunter out of the hunt.
+            if (Button(draw, id.c_str(), Asked(id) ? T("Sure?", "Точно?") : T("Remove", "Исключить"), at, remove_size) &&
+                PressedTwice(id)) {
+                Ask(BBCOOP_TEAM_REMOVE, m.id);
             }
         }
         ImGui::PopFont();
@@ -4598,20 +5463,22 @@ void Screen() {
         // team's code (into its team); the leader makes a new code (the old one joins no more).
         const ImVec2 ask_size(S(220.0f), S(36.0f));
         const float ask_y = lists_y - S(4.0f);
+        const bool full = lobby.in_team && lobby.member_count >= (lobby.team_size > 0 ? lobby.team_size : BBCOOP_LOBBY_TEAM);
         if (Button(draw, "byname", T("Invite by name", "Пригласить по имени"),
-                   ImVec2(left_x + list_w - ask_size.x, ask_y), ask_size,
-                   lobby.in_team && lobby.member_count < BBCOOP_LOBBY_TEAM && asking == Ask::None)) {
-            BeginAsk(Ask::Name);
+                   ImVec2(left_x + list_w - ask_size.x, ask_y), ask_size, lobby.signed_in && !full, false,
+                   full ? T("The team is full.", "В команде нет мест.") : nullptr, -1)) {
+            BeginTyping(Typing::For::InviteName);
         }
         if (lobby.in_team && lobby.leader) {
             if (Button(draw, "newcode", T("New code", "Новый код"), ImVec2(right_x + list_w - ask_size.x, ask_y),
                        ask_size)) {
-                bbcoop_lobby_request(BBCOOP_TEAM_NEW_CODE, "");
+                Ask(BBCOOP_TEAM_NEW_CODE, "");
             }
         } else if (Button(draw, "bycode", T("Join by code", "Вступить по коду"),
-                          ImVec2(right_x + list_w - ask_size.x, ask_y), ask_size,
-                          lobby.signed_in && !lobby.in_team && asking == Ask::None)) {
-            BeginAsk(Ask::Code);
+                          ImVec2(right_x + list_w - ask_size.x, ask_y), ask_size, lobby.signed_in && !lobby.in_team,
+                          false, lobby.in_team ? T("Leave your team first.", "Сначала покиньте свою команду.") : nullptr,
+                          -1)) {
+            BeginTyping(Typing::For::JoinCode);
         }
         // Amanises 2026-10-25: the friends page, before "Invite by name" (requests waiting
         // counted on it).
@@ -4621,49 +5488,36 @@ void Screen() {
         const ImVec2 fsize(S(170.0f), ask_size.y);
         if (Button(draw, "friends", label.c_str(),
                    ImVec2(left_x + list_w - ask_size.x - S(12.0f) - fsize.x, ask_y), fsize,
-                   lobby.signed_in != 0 && asking == Ask::None, lobby.request_count > 0)) {
+                   lobby.signed_in != 0, lobby.request_count > 0, nullptr, -1)) {
             OpenFriends();
         }
     }
     // As many rows as fit above the world row and the buttons (5 on the old 900 px panel).
     const int rows = 5;
     float y = lists_y + S(50.0f);
-    const bool can_invite = lobby.in_team && lobby.member_count < BBCOOP_LOBBY_TEAM;
     // Amanises 2026-10-25: a box over the list keeps only the names holding its text (any case); a
     // name nobody here has goes to the friends page's search of the whole server with Enter (a
     // public server lists only some of its players here).
     const float filter_h = S(36.0f);
-    ImGui::SetCursorScreenPos(ImVec2(left_x - S(2.0f), y + (filter_h - ImGui::GetFrameHeight()) * 0.5f));
-    ImGui::SetNextItemWidth(list_w + S(6.0f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.06f, 0.055f, 0.05f, 0.9f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(Gold(0.45f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    focus.list = 1;
     const bool filter_entered =
-        ImGui::InputTextWithHint("##online_filter", T("Search hunters online", "Поиск охотников в сети"),
-                                 friends.online_filter, sizeof(friends.online_filter),
-                                 ImGuiInputTextFlags_EnterReturnsTrue);
-    friends.online_typing = ImGui::IsItemActive();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
+        SearchBox(draw, "online_box", T("Search hunters online", "Поиск охотников в сети"), friends.online_filter,
+                  sizeof(friends.online_filter), ImVec2(left_x - S(2.0f), y), ImVec2(list_w + S(6.0f), filter_h),
+                  Typing::For::Online, friends.online_typing);
     y += filter_h + S(8.0f);
-    const auto lower = [](const char* text) {
-        std::string out(text ? text : "");
-        for (char& c : out) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        return out;
-    };
-    const std::string wanted = lower(friends.online_filter);
+    const std::string wanted = BloodborneCoop::FoldName(friends.online_filter);
     std::vector<int> shown;
     for (int i = 0; i < lobby.player_count; ++i) {
-        if (wanted.empty() || lower(lobby.players[i].name).find(wanted) != std::string::npos) {
+        if (wanted.empty() ||
+            BloodborneCoop::FoldName(HunterName(lobby.players[i].name)).find(wanted) != std::string::npos) {
             shown.push_back(i);
         }
     }
     if (filter_entered && !wanted.empty() && shown.empty() && lobby.signed_in) {
+        const std::string name = friends.online_filter;
         OpenFriends();
-        std::snprintf(friends.query, sizeof(friends.query), "%s", friends.online_filter);
-        bbcoop_lobby_request(BBCOOP_TEAM_SEARCH, friends.query);
+        std::snprintf(friends.query, sizeof(friends.query), "%s", name.c_str());
+        Ask(BBCOOP_TEAM_SEARCH, friends.query);
     }
     if (lobby.player_count == 0) {
         draw->AddText(ImVec2(left_x, y + S(8.0f)), Dim(), T("Nobody else is online", "Больше никого нет в сети"));
@@ -4674,7 +5528,21 @@ void Screen() {
                           list_w - S(8.0f))
                           .c_str());
     }
-    for (int n = 0; n < static_cast<int>(shown.size()) && n < rows - 1; ++n, y += row_h) {
+    // Everyone online, the ones past the last row too (they were not even counted).
+    const auto online_buttons = [&](int n) {
+        const bbcoop_lobby_entry& p = lobby.players[shown[static_cast<size_t>(n)]];
+        std::vector<RowButton> buttons;
+        if (p.relation != BBCOOP_FRIEND_YES) { // a friend already: no button (its name is lit)
+            buttons.push_back({std::string("befriend") + p.id,
+                               p.relation == BBCOOP_FRIEND_NONE || p.relation == BBCOOP_FRIEND_RECEIVED});
+        }
+        buttons.push_back({std::string("invite") + p.id, InviteProblem(p)[0] == 0});
+        return buttons;
+    };
+    Scroll(draw, friends.online, static_cast<int>(shown.size()), rows - 1, ImVec2(left_x, y), list_w, row_h,
+           online_buttons);
+    for (int n = friends.online.top; n < static_cast<int>(shown.size()) && n < friends.online.top + rows - 1;
+         ++n, y += row_h) {
         const bbcoop_lobby_entry& p = lobby.players[shown[static_cast<size_t>(n)]];
         MenuArt::Nine(draw, MenuArt::Row, ImVec2(left_x - S(6.0f), y - S(2.0f)),
                       ImVec2(left_x + list_w + S(4.0f), y + row_h - S(4.0f)), 10.0f, S(6.0f), 0.7f);
@@ -4684,29 +5552,26 @@ void Screen() {
         const bool is_friend = p.relation == BBCOOP_FRIEND_YES;
         const float add_w = S(110.0f);
         const float state_end = left_x + list_w - button_w - add_w - S(24.0f);
-        const std::string state = Fit(TeamStateText(p).c_str(), (state_end - left_x) * 0.6f);
+        const std::string state = TeamStateText(p, (state_end - left_x) * 0.6f);
         const float state_x = state_end - ImGui::CalcTextSize(state.c_str()).x;
         draw->AddText(ImVec2(left_x + S(8.0f), y + S(8.0f)), is_friend ? Gold() : Plain(),
-                      Fit(p.name, state_x - left_x - S(24.0f)).c_str());
+                      Fit(HunterName(p.name), state_x - left_x - S(24.0f)).c_str());
         draw->AddText(ImVec2(state_x, y + S(8.0f)), TeamStateColor(p), state.c_str());
-        // A friend already: no button (the state says so).
+        const auto buttons = online_buttons(n);
         const char* add = p.relation == BBCOOP_FRIEND_SENT       ? T("Asked", "Отправлено")
                           : p.relation == BBCOOP_FRIEND_RECEIVED ? T("Accept", "Принять")
                                                                  : T("Add", "Добавить");
-        const std::string add_id = std::string("befriend") + p.id;
-        if (!is_friend &&
-            Button(draw, add_id.c_str(), add, ImVec2(left_x + list_w - button_w - add_w - S(6.0f), y),
-                   ImVec2(add_w, row_h - S(6.0f)),
-                   p.relation == BBCOOP_FRIEND_NONE || p.relation == BBCOOP_FRIEND_RECEIVED)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_FRIEND_ADD, p.id);
+        if (!is_friend && Button(draw, buttons[0].id.c_str(), add,
+                                 ImVec2(left_x + list_w - button_w - add_w - S(6.0f), y),
+                                 ImVec2(add_w, row_h - S(6.0f)), buttons[0].enabled)) {
+            Ask(BBCOOP_TEAM_FRIEND_ADD, p.id);
         }
-        const std::string id = std::string("invite") + p.id;
-        if (Button(draw, id.c_str(), T("Invite", "Пригласить"), ImVec2(left_x + list_w - button_w, y),
-                   ImVec2(button_w, row_h - S(6.0f)),
-                   LobbyRows::MayInvite(can_invite, p.in_my_team != 0, p.team_leader))) {
-            bbcoop_lobby_request(BBCOOP_TEAM_INVITE, p.id);
+        if (Button(draw, buttons.back().id.c_str(), InviteLabel(p), ImVec2(left_x + list_w - button_w, y),
+                   ImVec2(button_w, row_h - S(6.0f)), buttons.back().enabled, false, InviteProblem(p))) {
+            Invite(p.id);
         }
     }
+    focus.list = 2;
     y = lists_y + S(50.0f);
     // Kaniel 2026-11-01: quick match, a public server's way to find a team, first in the list of
     // teams to join; while the player's own team waits for hunters it says so, with Cancel.
@@ -4728,12 +5593,13 @@ void Screen() {
         const ImVec2 at(right_x + list_w - button_w, y), button(button_w, row_h - S(6.0f));
         if (lobby.in_team) {
             if (Button(draw, "quickcancel", T("Cancel", "Отмена"), at, button)) {
-                bbcoop_lobby_request(BBCOOP_TEAM_LEAVE, "");
+                Ask(BBCOOP_TEAM_LEAVE, "");
             }
         } else if (Button(draw, "quickmatch", T("Quick match", "Быстрый подбор"), at, button,
                           lobby.signed_in != 0 && !searching, true)) {
-            quick_pressed = ImGui::GetTime();
-            bbcoop_lobby_request(BBCOOP_TEAM_QUICK_MATCH, "");
+            if (Ask(BBCOOP_TEAM_QUICK_MATCH, "")) {
+                quick_pressed = ImGui::GetTime();
+            }
         }
         y += row_h;
     }
@@ -4745,101 +5611,119 @@ void Screen() {
         (lobby.in_team || lobby.open_count == 0)) {
         draw->AddText(ImVec2(right_x, y + S(8.0f)), Dim(), T("None", "Нет"));
     }
-    const int rows_left = quick_row ? rows - 1 : rows;
-    for (int i = 0; i < lobby.invite_count && i < rows_left; ++i, y += row_h) {
-        const bbcoop_lobby_entry& inv = lobby.invites[i];
-        const std::string text = std::string(inv.name) + T(" calls you to hunt", " зовёт на охоту");
+    // Under it the invitations, then who asks to join this player's team, on Discord too (take in or say
+    // no), then for a player in no team the open teams (Amanises 2026-10-25): one list that scrolls
+    // (what did not fit five rows was not there).
+    enum class Offer { Invite, Ask, Discord, Open };
+    std::vector<std::pair<Offer, int>> offers;
+    const auto offer = [&](Offer kind, int count) {
+        for (int i = 0; i < count; ++i) {
+            offers.emplace_back(kind, i);
+        }
+    };
+    offer(Offer::Invite, lobby.invite_count);
+    offer(Offer::Ask, lobby.ask_count);
+    offer(Offer::Discord, discord_count);
+    offer(Offer::Open, lobby.in_team ? 0 : lobby.open_count);
+    const bool full = lobby.member_count >= lobby.team_size;
+    const auto offer_buttons = [&](int n) {
+        const auto [kind, i] = offers[static_cast<size_t>(n)];
+        switch (kind) {
+        case Offer::Invite:
+            return std::vector<RowButton>{{std::string("accept") + lobby.invites[i].id, !lobby.in_team},
+                                          {std::string("decline") + lobby.invites[i].id}};
+        case Offer::Ask:
+            return std::vector<RowButton>{{std::string("askok") + lobby.asks[i].id, !full},
+                                          {std::string("askno") + lobby.asks[i].id}};
+        case Offer::Discord:
+            return std::vector<RowButton>{{std::string("dcok") + discord_asks[i].id, !full},
+                                          {std::string("dcno") + discord_asks[i].id}};
+        default:
+            return std::vector<RowButton>{{std::string("askjoin") + lobby.open_teams[i].id}};
+        }
+    };
+    const int offer_rows = quick_row ? rows - 1 : rows;
+    Scroll(draw, friends.offers, static_cast<int>(offers.size()), offer_rows, ImVec2(right_x, y), list_w, row_h,
+           offer_buttons);
+    for (int n = friends.offers.top; n < static_cast<int>(offers.size()) && n < friends.offers.top + offer_rows;
+         ++n, y += row_h) {
+        const auto [kind, i] = offers[static_cast<size_t>(n)];
+        const auto ids = offer_buttons(n);
         MenuArt::Nine(draw, MenuArt::Row, ImVec2(right_x - S(6.0f), y - S(2.0f)),
                       ImVec2(right_x + list_w + S(4.0f), y + row_h - S(4.0f)), 10.0f, S(6.0f), 0.7f);
-        float text_x = right_x + S(8.0f);
-        if (CoopArt::Has()) {
-            CoopArt::Centred(draw, CoopArt::Piece::MarkInvite, ImVec2(text_x + S(14.0f), y + row_h * 0.5f - S(3.0f)),
-                             S(26.0f), 0.95f);
-            text_x += S(36.0f);
-        }
-        draw->AddText(ImVec2(text_x, y + S(8.0f)), Plain(),
-                      Fit(text.c_str(), list_w - 2 * button_w - S(32.0f) - (text_x - right_x - S(8.0f))).c_str());
-        const std::string accept = std::string("accept") + inv.id, decline = std::string("decline") + inv.id;
-        if (Button(draw, accept.c_str(), T("Join", "Вступить"),
-                   ImVec2(right_x + list_w - 2 * button_w - S(8.0f), y), ImVec2(button_w, row_h - S(6.0f)),
-                   !lobby.in_team, true)) {
-            if (lobby.playing) {
-                bbcoop_team_join_hunt(inv.id); // in game: into the team and its hunt at once
-            } else {
-                bbcoop_lobby_request(BBCOOP_TEAM_ACCEPT, inv.id);
-            }
-        }
-        if (Button(draw, decline.c_str(), T("Decline", "Отклонить"), ImVec2(right_x + list_w - button_w, y),
-                   ImVec2(button_w, row_h - S(6.0f)))) {
-            bbcoop_lobby_request(BBCOOP_TEAM_DECLINE, inv.id);
-        }
-    }
-    // Amanises 2026-10-25, open teams: under the invitations, the leader's asks to join (take
-    // in or say no) and, for a player in no team, the open teams to ask.
-    int right_rows = std::min(lobby.invite_count, rows_left) + (quick_row ? 1 : 0);
-    for (int i = 0; i < lobby.ask_count && right_rows < rows; ++i, ++right_rows, y += row_h) {
-        const bbcoop_lobby_entry& ask = lobby.asks[i];
-        const std::string text = std::string(ask.name) + T(" asks to join", " просится в команду");
-        MenuArt::Nine(draw, MenuArt::Row, ImVec2(right_x - S(6.0f), y - S(2.0f)),
-                      ImVec2(right_x + list_w + S(4.0f), y + row_h - S(4.0f)), 10.0f, S(6.0f), 0.7f);
-        draw->AddText(ImVec2(right_x + S(8.0f), y + S(8.0f)), Plain(),
-                      Fit(text.c_str(), list_w - 2 * button_w - S(32.0f)).c_str());
-        const std::string take = std::string("askok") + ask.id, refuse = std::string("askno") + ask.id;
-        if (Button(draw, take.c_str(), T("Accept", "Принять"), ImVec2(right_x + list_w - 2 * button_w - S(8.0f), y),
-                   ImVec2(button_w, row_h - S(6.0f)), lobby.member_count < lobby.team_size, true)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_ASK_ACCEPT, ask.id);
-        }
-        if (Button(draw, refuse.c_str(), T("Decline", "Отклонить"), ImVec2(right_x + list_w - button_w, y),
-                   ImVec2(button_w, row_h - S(6.0f)))) {
-            bbcoop_lobby_request(BBCOOP_TEAM_ASK_DECLINE, ask.id);
-        }
-    }
-    for (int i = 0; i < discord_count && right_rows < rows; ++i, ++right_rows, y += row_h) {
-        const bbcoop_lobby_entry& ask = discord_asks[i];
-        const std::string text = std::string(ask.name) + T(" asks to join on Discord", " просится в команду в Discord");
-        MenuArt::Nine(draw, MenuArt::Row, ImVec2(right_x - S(6.0f), y - S(2.0f)),
-                      ImVec2(right_x + list_w + S(4.0f), y + row_h - S(4.0f)), 10.0f, S(6.0f), 0.7f);
-        draw->AddText(ImVec2(right_x + S(8.0f), y + S(8.0f)), Plain(),
-                      Fit(text.c_str(), list_w - 2 * button_w - S(32.0f)).c_str());
-        const std::string take = std::string("dcok") + ask.id, refuse = std::string("dcno") + ask.id;
-        if (Button(draw, take.c_str(), T("Accept", "Принять"), ImVec2(right_x + list_w - 2 * button_w - S(8.0f), y),
-                   ImVec2(button_w, row_h - S(6.0f)), lobby.member_count < lobby.team_size, true)) {
-            bbcoop_discord_answer(ask.id, 1);
-        }
-        if (Button(draw, refuse.c_str(), T("Decline", "Отклонить"), ImVec2(right_x + list_w - button_w, y),
-                   ImVec2(button_w, row_h - S(6.0f)))) {
-            bbcoop_discord_answer(ask.id, 0);
-        }
-    }
-    if (!lobby.in_team) {
-        const float ask_w = S(170.0f);
-        for (int i = 0; i < lobby.open_count && right_rows < rows; ++i, ++right_rows, y += row_h) {
+        const ImVec2 bs(button_w, row_h - S(6.0f)), b1(right_x + list_w - 2 * button_w - S(8.0f), y),
+            b2(right_x + list_w - button_w, y);
+        if (kind == Offer::Open) {
             const bbcoop_lobby_open& team = lobby.open_teams[i];
+            const float ask_w = S(170.0f);
             const std::string count = std::to_string(team.members) + "/" + std::to_string(lobby.team_size);
             const char* state = team.started ? T("In the hunt", "На охоте") : "";
-            MenuArt::Nine(draw, MenuArt::Row, ImVec2(right_x - S(6.0f), y - S(2.0f)),
-                          ImVec2(right_x + list_w + S(4.0f), y + row_h - S(4.0f)), 10.0f, S(6.0f), 0.7f);
             const float count_x = right_x + list_w - ask_w - S(18.0f) - ImGui::CalcTextSize(count.c_str()).x;
             const float state_x = count_x - (state[0] ? ImGui::CalcTextSize(state).x + S(14.0f) : 0.0f);
-            const std::string name = std::string(team.name) + T("'s team", " — команда");
+            const std::string name = std::string(HunterName(team.name)) + T("'s team", " — команда");
             draw->AddText(ImVec2(right_x + S(8.0f), y + S(8.0f)), Plain(),
                           Fit(name.c_str(), state_x - right_x - S(20.0f)).c_str());
             if (state[0]) {
                 draw->AddText(ImVec2(state_x, y + S(8.0f)), Dim(), state);
             }
             draw->AddText(ImVec2(count_x, y + S(8.0f)), Gold(), count.c_str());
-            const std::string id = std::string("askjoin") + team.id;
-            // An open team is joined at once; one that asks waits on its leader.
-            const char* label = team.open    ? T("Join", "Вступить")
-                                : team.asked ? T("Asked", "Отправлено")
-                                             : T("Ask to join", "Попроситься");
-            if (Button(draw, id.c_str(), label, ImVec2(right_x + list_w - ask_w, y), ImVec2(ask_w, row_h - S(6.0f)),
-                       true, !team.asked)) {
-                bbcoop_lobby_request(team.asked && !team.open ? BBCOOP_TEAM_ASK_CANCEL : BBCOOP_TEAM_ASK_JOIN,
-                                     team.id);
+            // An open team is joined at once; one that asks waits on its leader (pressed again: the
+            // ask is taken back, so it says so and not only "Asked").
+            const bool waits = team.asked && !team.open;
+            const char* label = team.open ? T("Join", "Вступить")
+                                : waits   ? T("Cancel", "Отмена")
+                                          : T("Ask to join", "Попроситься");
+            if (waits) {
+                const char* asked = T("Asked", "Отправлено");
+                const float asked_x = state_x - ImGui::CalcTextSize(asked).x - S(14.0f);
+                draw->AddText(ImVec2(asked_x, y + S(8.0f)), Plain(0.7f), asked);
+            }
+            if (Button(draw, ids[0].id.c_str(), label, ImVec2(right_x + list_w - ask_w, y),
+                       ImVec2(ask_w, row_h - S(6.0f)), true, !team.asked)) {
+                Ask(waits ? BBCOOP_TEAM_ASK_CANCEL : BBCOOP_TEAM_ASK_JOIN, team.id);
+            }
+            continue;
+        }
+        const bbcoop_lobby_entry& who = kind == Offer::Invite ? lobby.invites[i]
+                                        : kind == Offer::Ask  ? lobby.asks[i]
+                                                              : discord_asks[i];
+        const char* says_what = kind == Offer::Invite ? T(" calls you to hunt", " зовёт на охоту")
+                                : kind == Offer::Ask  ? T(" asks to join", " просится в команду")
+                                                      : T(" asks to join on Discord", " просится в команду в Discord");
+        float text_x = right_x + S(8.0f);
+        if (kind == Offer::Invite && CoopArt::Has()) {
+            CoopArt::Centred(draw, CoopArt::Piece::MarkInvite, ImVec2(text_x + S(14.0f), y + row_h * 0.5f - S(3.0f)),
+                             S(26.0f), 0.95f);
+            text_x += S(36.0f);
+        }
+        // A long name is cut, never what its hunter wants.
+        const float room = b1.x - text_x - S(12.0f);
+        const std::string text =
+            Fit(HunterName(who.name), std::max(S(60.0f), room - ImGui::CalcTextSize(says_what).x)) + says_what;
+        draw->AddText(ImVec2(text_x, y + S(8.0f)), Plain(), Fit(text.c_str(), room).c_str());
+        if (Button(draw, ids[0].id.c_str(), kind == Offer::Invite ? T("Join", "Вступить") : T("Accept", "Принять"), b1, bs,
+                   ids[0].enabled, true,
+                   kind == Offer::Invite ? T("Leave your team first.", "Сначала покиньте свою команду.")
+                                         : T("The team is full.", "В команде нет мест."))) {
+            if (kind == Offer::Discord) {
+                bbcoop_discord_answer(who.id, 1);
+            } else if (kind == Offer::Ask) {
+                Ask(BBCOOP_TEAM_ASK_ACCEPT, who.id);
+            } else if (lobby.playing && !link_lost) {
+                bbcoop_team_join_hunt(who.id); // in game: into the team and its hunt at once
+            } else {
+                Ask(BBCOOP_TEAM_ACCEPT, who.id);
+            }
+        }
+        if (Button(draw, ids[1].id.c_str(), T("Decline", "Отклонить"), b2, bs, true, false, nullptr, BBCOOP_SOUND_NO)) {
+            if (kind == Offer::Discord) {
+                bbcoop_discord_answer(who.id, 0);
+            } else {
+                Ask(kind == Offer::Ask ? BBCOOP_TEAM_ASK_DECLINE : BBCOOP_TEAM_DECLINE, who.id);
             }
         }
     }
+    focus.list = 0;
     ImGui::PopFont();
 
     // The buttons: the team, Begin the hunt, the world.
@@ -4857,20 +5741,21 @@ void Screen() {
     if (!lobby.in_team) {
         if (Button(draw, "create", T("Create a team", "Создать команду"), ImVec2(bx, by), ImVec2(bw, bh),
                    lobby.signed_in != 0)) {
-            bbcoop_lobby_request(BBCOOP_TEAM_CREATE, "");
+            Ask(BBCOOP_TEAM_CREATE, "");
         }
-    } else if (Button(draw, "leave", T("Leave the team", "Покинуть команду"), ImVec2(bx, by), ImVec2(bw, bh),
-                      !leader_hosts)) {
-        bbcoop_lobby_request(BBCOOP_TEAM_LEAVE, "");
+    } else if (Button(draw, "leave", Asked("leave") ? T("Sure?", "Точно?") : T("Leave the team", "Покинуть команду"),
+                      ImVec2(bx, by), ImVec2(bw, bh), !leader_hosts, false,
+                      T("You host the hunt: remove the others before you leave, or quit to the title.",
+                        "Вы принимаете охоту: исключите остальных перед уходом или выйдите в меню.")) &&
+               // Sure? only with something to lose: others in the team, or its hunt.
+               ((lobby.member_count < 2 && !lobby.in_hunt) || PressedTwice("leave"))) {
+        Ask(BBCOOP_TEAM_LEAVE, "");
     }
     bx += bw + gap;
     if (lobby.menu) {
         // Kaniel 2026-10-16, the team menu in game: join the hunt from here (this save, where it
         // stands), and close back to the game's menu.
-        if (focus.fresh) {
-            focus.fresh = false;
-            focus.id = lobby.playing && lobby.in_team && !lobby.in_hunt ? "hunt" : "close";
-        }
+        PlaceFocus();
         // Invasions: a player in no team invades another team's world from here instead (a red
         // phantom), and leaves the search or the invasion the same way.
         bbcoop_invasion invasion{};
@@ -4879,13 +5764,15 @@ void Screen() {
         if (!lobby.in_team && lobby.playing) {
             const char* invade =
                 invading ? T("Leave the invasion", "Покинуть вторжение") : T("Invade a hunt", "Вторгнуться в охоту");
-            if (Button(draw, "invade", invade, ImVec2(bx, by), ImVec2(bw, bh), lobby.signed_in != 0)) {
+            if (Button(draw, "invade", invade, ImVec2(bx, by), ImVec2(bw, bh), lobby.signed_in != 0) &&
+                (!link_lost || Ask(0, ""))) {
                 bbcoop_invade(invading ? 0 : 1);
             }
         } else {
             const char* hunt = lobby.in_hunt ? T("In the hunt", "На охоте") : T("Join the hunt", "Вступить в охоту");
             if (Button(draw, "hunt", hunt, ImVec2(bx, by), ImVec2(bw, bh),
-                       lobby.playing && lobby.in_team && !lobby.in_hunt, true)) {
+                       lobby.playing && lobby.in_team && !lobby.in_hunt, true) &&
+                (!link_lost || Ask(0, ""))) {
                 bbcoop_team_join_hunt("");
             }
         }
@@ -4899,13 +5786,13 @@ void Screen() {
                 bbcoop_duel_cancel();
                 bbcoop_team_menu(0);
             }
-        } else if (Button(draw, "duel", T("Duel", "Дуэль"), ImVec2(bx, by), ImVec2(bw, bh),
-                          duel.may_propose != 0)) {
+        } else if (Button(draw, "duel", T("Duel", "Дуэль"), ImVec2(bx, by), ImVec2(bw, bh), duel.may_propose != 0,
+                          false, T("Nobody else of your team is here.", "Здесь нет никого из вашей команды."), -1)) {
             OpenDuelSetup(); // Amanises 2026-10-29: free for all or teams first
         }
         bx += bw + gap;
-        if (Button(draw, "close", T("Close", "Закрыть"), ImVec2(bx, by), ImVec2(bw, bh))) {
-            bbcoop_team_menu(0);
+        if (Button(draw, "close", T("Close", "Закрыть"), ImVec2(bx, by), ImVec2(bw, bh), true, false, nullptr, -1)) {
+            CloseMenu();
         }
         ImGui::PopFont();
         MenuHint(draw, win, size, by + bh + S(20.0f), leader_hosts);
@@ -4929,19 +5816,11 @@ void Screen() {
             }
         }
     }
-    // Into a team (an invitation accepted): the focus goes to Begin.
-    if (lobby.in_team && !focus.was_in_team) {
-        focus.fresh = true;
-    }
-    focus.was_in_team = lobby.in_team != 0;
-    if (focus.fresh && lobby.in_team) {
-        focus.fresh = false;
-        focus.id = "go";
-    } else if (focus.id.empty()) {
-        focus.id = "friends"; // in no team, as before the settings button came first
-    }
+    PlaceFocus();
     if (Button(draw, "go", T("Begin the hunt", "Начать охоту"), ImVec2(bx, by), ImVec2(bw, bh),
-               !lobby.in_team || lobby.leader, true)) {
+               !lobby.in_team || lobby.leader, true,
+               T("The leader begins the hunt; you join it at once.", "Лидер начинает охоту; вы сразу вступите в неё.")) &&
+        (!lobby.in_team || !link_lost || Ask(0, ""))) {
         bbcoop_team_choose(lobby.in_team ? BBCOOP_TEAM_GO_START : BBCOOP_TEAM_GO_ALONE);
     }
     bx += bw + gap;
@@ -4958,7 +5837,7 @@ void Screen() {
         const ImVec2 at(bx, by), end(bx + bw, by + bh);
         bool lit = false;
         if (pick) {
-            if (Button(draw, "world", "", at, ImVec2(bw, bh))) {
+            if (Button(draw, "world", "", at, ImVec2(bw, bh), true, false, nullptr, -1)) {
                 OpenWorldPicker();
             }
             lit = focus.id == "world";
@@ -4982,7 +5861,10 @@ void Screen() {
 
     // The server's last refusal, the hint and the controls.
     ImGui::PushFont(MenuArt::Font(), 18.0f);
-    const char* hint = lobby.leader && everyone_in
+    const char* hint = lobby.leader && lobby.member_count < 2
+                           ? T("Invite hunters or give them the team code, or begin alone.",
+                               "Пригласите охотников или дайте им код команды, либо начните в одиночку.")
+                       : lobby.leader && everyone_in
                            ? T("Everyone is in: begin the hunt together.", "Все на месте: начните охоту вместе.")
                        : lobby.leader ? T("Begin when you like: hunters still choosing join the hunt at once.",
                                           "Начинайте, когда захотите: кто ещё выбирает, сразу вступит в охоту.")
@@ -4990,10 +5872,7 @@ void Screen() {
                                            "Лидер начинает охоту; вы сразу вступите в неё.")
                                        : T("Your character plays its own world alone.",
                                            "Ваш персонаж играет в своём мире один.");
-    const char* line = lobby.notice[0] ? lobby.notice : hint;
-    ts = ImGui::CalcTextSize(line);
-    draw->AddText(ImVec2(win.x + (size.x - ts.x) * 0.5f, by + bh + S(20.0f)),
-                  lobby.notice[0] ? ImU32(IM_COL32(220, 150, 110, 255)) : Plain(0.8f), line);
+    Line(draw, win.x + size.x * 0.5f, by + bh + S(20.0f), size.x - S(48.0f), hint);
     ImGui::PopFont();
     {
         // As the game's own key guide: the buttons' icons, then what they do.
@@ -5051,9 +5930,11 @@ void PlainScreen() {
         const float y0 = display.y * 0.30f, y1 = display.y * 0.72f;
         draw->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(20, 17, 14, 255), 2.0f);
         draw->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), row.self ? gold : dim, 2.0f, 0, row.self ? 2.0f : 1.0f);
-        const ImVec2 name_size = font->CalcTextSizeA(unit * 1.1f, FLT_MAX, 0.0f, row.name);
-        draw->AddText(font, unit * 1.1f, ImVec2((x0 + x1 - name_size.x) * 0.5f, y0 + (y1 - y0) * 0.45f), gold,
-                      row.name);
+        const char* name = Team::HunterName(row.name);
+        const float whole = font->CalcTextSizeA(unit * 1.1f, FLT_MAX, 0.0f, name).x;
+        const float name_size = unit * 1.1f * std::min(1.0f, (x1 - x0 - unit) / std::max(whole, 1.0f));
+        const ImVec2 extent = font->CalcTextSizeA(name_size, FLT_MAX, 0.0f, name);
+        draw->AddText(font, name_size, ImVec2((x0 + x1 - extent.x) * 0.5f, y0 + (y1 - y0) * 0.45f), gold, name);
         const float bx0 = x0 + unit, bx1 = x1 - unit, by = y0 + (y1 - y0) * 0.84f;
         draw->AddRectFilled(ImVec2(bx0, by), ImVec2(bx1, by + unit * 0.45f), IM_COL32(40, 34, 28, 255));
         draw->AddRectFilled(ImVec2(bx0, by),
@@ -5132,7 +6013,11 @@ void Screen() {
             CoopArt::Centred(draw, CoopArt::Piece::MarkReady, ImVec2(x1 - 34.0f * u, y0 + 34.0f * u), 38.0f * u,
                              0.95f);
         }
-        text(row.name, 30.0f * u, ImVec2(cx, y0 + 180.0f * u), IM_COL32(222, 214, 196, 255), 0.5f);
+        // A long name smaller, never past its card.
+        const char* name = Team::HunterName(row.name);
+        const float name_w = font->CalcTextSizeA(30.0f * u, FLT_MAX, 0.0f, name).x;
+        text(name, 30.0f * u * std::min(1.0f, (card_w - 36.0f * u) / std::max(name_w, 1.0f)),
+             ImVec2(cx, y0 + 180.0f * u), IM_COL32(222, 214, 196, 255), 0.5f);
         text(StageText(row.stage), 22.0f * u, ImVec2(cx, y0 + 228.0f * u),
              ready ? Ui::Gold() : IM_COL32(150, 142, 128, 255), 0.5f);
         // Progress on the game's own HP bar (red fill in its framed track).
@@ -7965,8 +8850,29 @@ BbOverlayInput::Screens OpenScreens() {
 
 /// BB_MENU_KEYS_FILE=<file> (scripted tests): tokens toggle up down left right enter back l1 r1
 /// (map: M, the map screen; circle, square, triangle), consumed when the file appears (it is removed), one
-/// key press per frame.
+/// key press per frame. down*800 holds the direction that many milliseconds. pad-down, pad-cross...: the
+/// controller's own event, through the window's queue as a real one; type:text the same for typed text
+/// (only while the system's text input is on, as the system does).
 bool scripted_busy = false; // keys of the file still to press
+std::atomic<bool> text_input_on{false};
+void PushPadButton(int button, bool down) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+    event.gbutton.button = Uint8(button);
+    event.gbutton.down = down;
+    SDL_PushEvent(&event);
+}
+int PadButtonNamed(std::string_view name) {
+    static constexpr std::pair<std::string_view, int> names[] = {
+        {"up", SDL_GAMEPAD_BUTTON_DPAD_UP},     {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+        {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {"cross", SDL_GAMEPAD_BUTTON_SOUTH},    {"circle", SDL_GAMEPAD_BUTTON_EAST},
+        {"square", SDL_GAMEPAD_BUTTON_WEST},    {"triangle", SDL_GAMEPAD_BUTTON_NORTH},
+        {"options", SDL_GAMEPAD_BUTTON_START},  {"l1", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+        {"r1", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}};
+    const auto found = std::ranges::find(names, name, [](const auto& entry) { return entry.first; });
+    return found == std::end(names) ? -1 : found->second;
+}
 void ScriptedKeys() {
     static const char* path = std::getenv("BB_MENU_KEYS_FILE");
     static std::chrono::steady_clock::time_point last_check{};
@@ -7977,7 +8883,16 @@ void ScriptedKeys() {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
+    static std::chrono::steady_clock::time_point hold_until{};
+    static int pad_down = -1;
+    if (pad_down >= 0) {
+        PushPadButton(std::exchange(pad_down, -1), false);
+        return;
+    }
     if (release) {
+        if (std::chrono::steady_clock::now() < hold_until) {
+            return;
+        }
         io.AddKeyEvent(held, false);
         release = false;
         return;
@@ -7986,8 +8901,8 @@ void ScriptedKeys() {
     if (queue.empty() && now - last_check > std::chrono::milliseconds(100)) {
         last_check = now;
         if (FILE* f = std::fopen(path, "r")) {
-            char token[32];
-            while (std::fscanf(f, "%31s", token) == 1) {
+            char token[96];
+            while (std::fscanf(f, "%95s", token) == 1) {
                 queue.emplace_back(token);
             }
             std::fclose(f);
@@ -8002,6 +8917,23 @@ void ScriptedKeys() {
     queue.erase(queue.begin());
     if (token == "toggle") {
         SetOpen(!menu_open);
+        return;
+    }
+    if (token.starts_with("pad-")) {
+        pad_down = PadButtonNamed(std::string_view{token}.substr(4));
+        if (pad_down >= 0) {
+            PushPadButton(pad_down, true);
+        }
+        return;
+    }
+    if (token.starts_with("type:")) {
+        static std::list<std::string> typed; // an event only points at its text
+        if (text_input_on.load()) {
+            SDL_Event event{};
+            event.type = SDL_EVENT_TEXT_INPUT;
+            event.text.text = typed.emplace_back(token.substr(5)).c_str();
+            SDL_PushEvent(&event);
+        }
         return;
     }
     if (token == "map") {
@@ -8019,6 +8951,13 @@ void ScriptedKeys() {
     if (token == "back") {
         SetOpen(false);
         return;
+    }
+    if (const auto star = token.find('*'); star != std::string::npos) {
+        // down*800: held that many milliseconds.
+        const std::string name = token.substr(0, star);
+        held = name == "up" ? ImGuiKey_GamepadDpadUp : name == "down" ? ImGuiKey_GamepadDpadDown
+             : name == "left" ? ImGuiKey_GamepadDpadLeft : name == "right" ? ImGuiKey_GamepadDpadRight : ImGuiKey_None;
+        hold_until = now + std::chrono::milliseconds(std::atoi(token.c_str() + star + 1));
     }
     if (held != ImGuiKey_None) {
         io.AddKeyEvent(held, true);
@@ -8144,7 +9083,8 @@ void UpdateTextInput(SDL_Window* window) {
     {
         std::scoped_lock lock{imgui_mutex};
         // Kaniel 2026-11-05: the team screen's search boxes too, not only the Insert menu's.
-        want = initialized && BbOverlayInput::WantsTextInput(OpenScreens(), ImGui::GetIO().WantTextInput);
+        want = initialized && BbOverlayInput::WantsTextInput(OpenScreens(), ImGui::GetIO().WantTextInput ||
+                                                                               Team::TypingOpen());
     }
     if (want != SDL_TextInputActive(window)) {
         if (want) {
@@ -8153,6 +9093,7 @@ void UpdateTextInput(SDL_Window* window) {
             SDL_StopTextInput(window);
         }
     }
+    text_input_on = SDL_TextInputActive(window);
 }
 
 // The Controls tab waits for a press (capture.input): the next key, mouse button, wheel step or
@@ -8294,7 +9235,9 @@ bool HandleEvent(const SDL_Event& event) {
         if (down && !event.key.repeat && event.key.key == SDLK_F2 && !prompt_active && !quit_open) {
             if (bbcoop_lobby probe; bbcoop_lobby_view(&probe)) {
                 if (Team::open) {
-                    bbcoop_team_menu(0);
+                    if (Team::lobby.menu) { // not the title's: that one waits for its buttons
+                        Team::CloseMenu();
+                    }
                 } else if (!Map::open) {
                     SetOpen(false);
                     bbcoop_team_menu(2);
@@ -8468,10 +9411,11 @@ bool Visible() {
     }
     const bool was_team = Team::open;
     Team::open = initialized && bbcoop_team_screen() != 0 && bbcoop_lobby_view(&Team::lobby) != 0;
-    if (!Team::open) {
-        Team::friends.open = false; // the team screen opens on the team, not where it was left
-        Team::friends.online_typing = false;
-        Team::settings.open = false;
+    if (Team::open != was_team) {
+        Team::Reset(); // the team screen opens on the team, not where it was left
+        if (Team::open && Team::lobby.menu && !bbcoop_team_menu_page()) {
+            Team::Sound(BBCOOP_SOUND_OPEN); // opened with F2 or the port's menu: no page of the game's did
+        }
     }
     Joining::open = initialized && bbcoop_team_load_view(&Joining::load) != 0;
     loading_cover = Joining::open;
@@ -8490,7 +9434,6 @@ bool Visible() {
     }
     if (Team::open && !was_team) {
         SyncMousePos();
-        Team::focus.fresh = true;
     }
     return initialized && (menu_open || quit_open || prompt_active || BbGlitch::Message() != BbGlitch::Notice::None ||
                            BbSettings::Get().show_fps || party || compass ||
@@ -8645,6 +9588,14 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, v
         MenuArt::Load(); // the same: the game's menu art and font
     }
     MenuArt::LoadLanguage(); // the same: Japanese, Korean or Chinese glyphs once they are needed
+    if (Team::open) {
+        Team::LoadNames();
+    }
+    if (Joining::open) {
+        for (int i = 0; i < Joining::load.count; ++i) {
+            MenuArt::LoadLetters(Joining::load.rows[i].name);
+        }
+    }
     Map::Refresh(); // the same: the area's picture, the members' portraits
     if (Compass::shown) {
         Compass::RefreshPortraits(); // the same: the markers' portraits

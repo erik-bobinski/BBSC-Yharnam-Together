@@ -232,6 +232,9 @@ bool InstallCoopHook(void* address, std::span<const u8> bytes, u64 tag, GuestFun
 bool InstallCoopHook(void* address, std::span<const u8> bytes, u64 tag, GuestRegisterEditHook hook);
 // A check inside a guest region this thread already saw is one compare (MemoryWindows).
 bool HasMemoryAccess(u64 address, size_t size, MemoryProt required);
+// One of the game's system sounds (SystemSoundOffset) through its own function, so at the volume the
+// player set in the game. On the game's thread; whether it was asked for.
+bool PlayGameSystemSound(s32 sound);
 
 // The value at address + offset, or nothing when that memory is not readable (for reads where 0
 // means something, which ReadValue would give then).
@@ -1041,6 +1044,15 @@ void TeamChoose(TeamGate::Choice choice);
 void TeamMenu(bool open, bool from_page);
 bool TeamMenuOpen();
 bool TeamMenuBackPressed();
+// Whether the open team menu has a page of the game under it (the System menu's), which closes with
+// it by the game's own Circle, with the game's own sound.
+bool TeamMenuFromPage();
+// The team screen's sounds, the game's own (MenuSound, bloodborne_team.h): asked for on any thread,
+// played on the game's by TickTeamMenuSounds (each frame at the title's held load and in a world).
+void TeamMenuSound(MenuSound sound);
+void TickTeamMenuSounds();
+// The lobby's refusals so far (LobbyState.notice): the screen tells a new one from the last.
+u32 TeamLobbyRefusals();
 // The rig's team-worlds verb asked the team screen to open its world list (once).
 bool TeamWorldListAsked();
 bool TeamPlaying(bool* in_hunt);
