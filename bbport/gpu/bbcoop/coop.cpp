@@ -26,6 +26,7 @@
 #include "common/logging/log.h"
 #include "common/memory_patcher.h"
 #include "common/singleton.h"
+#include "coop/hunter_name.h"
 #include "coop/team_code.h"
 #include "core/bloodborne_compass.h"
 #include "core/bloodborne_crash_dump.h"
@@ -557,10 +558,17 @@ extern "C" int bbcoop_portrait_slot(int slot, uint8_t* rgba, size_t size, uint32
 
 namespace {
 
-void CopyName(char* out, size_t size, const std::string& text) {
-    const size_t n = std::min(size - 1, text.size());
-    std::memcpy(out, text.data(), n);
-    out[n] = '\0';
+// Never half a letter: a long name in a script of three bytes a letter ended in a broken one.
+void CopyName(char* out, size_t size, std::string_view text) {
+    const std::string_view cut = BloodborneCoop::CutText(text, size - 1);
+    std::memcpy(out, cut.data(), cut.size());
+    out[cut.size()] = '\0';
+}
+
+// A hunter's name from the lobby; an older server lists the friends who are away by the id their
+// launcher made.
+void CopyHunter(char (&out)[BBCOOP_NAME], std::string_view name) {
+    CopyName(out, sizeof(out), BloodborneCoop::ShownHunterName(name));
 }
 
 int LobbyStateOf(bbcoop::LobbyPlayer::State state) {
@@ -581,7 +589,7 @@ void CopyTeam(bbcoop_lobby_entry& entry, const bbcoop::LobbyPlayer& player, cons
     if (player.team().empty()) {
         return;
     }
-    CopyName(entry.team_leader, sizeof(entry.team_leader), player.team_leader());
+    CopyHunter(entry.team_leader, player.team_leader());
     entry.team_members = static_cast<int>(player.team_members());
     entry.team_open = player.team_join() == bbcoop::Team::OPEN ? 1 : 0;
     entry.team_started = player.team_started() ? 1 : 0;
@@ -596,10 +604,11 @@ void CopyPlayers(bbcoop_lobby_entry (&out)[N], int& count, const List& list,
             break;
         }
         bbcoop_lobby_entry& entry = out[count++];
-        CopyName(entry.name, sizeof(entry.name), player.name());
+        CopyHunter(entry.name, player.name());
         CopyName(entry.id, sizeof(entry.id), player.member());
         entry.state = LobbyStateOf(player.state());
         entry.relation = static_cast<int>(player.relation());
+        entry.invited = player.invited() ? 1 : 0;
         CopyTeam(entry, player, own_team);
     }
 }
@@ -674,6 +683,11 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
              Core::Bloodborne::TeamScreenNotice(state->notice(),
                                                 Libraries::Net::ServerLinkWarning(),
                                                 Core::Bloodborne::TheGameServerSignIn().Notice()));
+    // The game server's notice goes over the lobby's; both of the others stay as long as they are so.
+    if (!state->notice().empty() && Core::Bloodborne::TheGameServerSignIn().Notice().empty()) {
+        lobby->refused = Coop::TeamLobbyRefusals();
+    }
+    lobby->link_lost = Libraries::Net::ServerLinkWelcomed() ? 0 : 1;
     {
         // Kaniel 2026-10-25: the host rules the hunt plays by.
         const Core::Bloodborne::HostRules rules = Coop::ActiveHostRules();
@@ -721,7 +735,7 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
                 break;
             }
             bbcoop_lobby_entry& out = lobby->members[lobby->member_count++];
-            CopyName(out.name, sizeof(out.name), m->name());
+            CopyHunter(out.name, m->name());
             CopyName(out.id, sizeof(out.id), m->member());
             out.state = LobbyStateOf(m->state());
             out.ready = m->ready();
@@ -773,10 +787,11 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
             continue;
         }
         bbcoop_lobby_entry& out = lobby->players[lobby->player_count++];
-        CopyName(out.name, sizeof(out.name), player.name());
+        CopyHunter(out.name, player.name());
         CopyName(out.id, sizeof(out.id), player.member());
         out.state = LobbyStateOf(player.state());
         out.relation = static_cast<int>(player.relation());
+        out.invited = player.invited() ? 1 : 0;
         CopyTeam(out, player, own_team);
     }
     CopyPlayers(lobby->friends, lobby->friend_count, state->friends(), own_team);
@@ -792,7 +807,7 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
             break;
         }
         bbcoop_lobby_open& out = lobby->open_teams[lobby->open_count++];
-        CopyName(out.name, sizeof(out.name), open.leader_name());
+        CopyHunter(out.name, open.leader_name());
         CopyName(out.id, sizeof(out.id), open.team());
         out.members = static_cast<int>(open.members());
         out.started = open.started() ? 1 : 0;
@@ -804,7 +819,7 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
             break;
         }
         bbcoop_lobby_entry& out = lobby->asks[lobby->ask_count++];
-        CopyName(out.name, sizeof(out.name), ask.name());
+        CopyHunter(out.name, ask.name());
         CopyName(out.id, sizeof(out.id), ask.member());
     }
     for (const bbcoop::TeamInvite& invite : state->invites()) {
@@ -812,7 +827,7 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
             break;
         }
         bbcoop_lobby_entry& out = lobby->invites[lobby->invite_count++];
-        CopyName(out.name, sizeof(out.name), invite.from_name());
+        CopyHunter(out.name, invite.from_name());
         CopyName(out.id, sizeof(out.id), invite.team());
     }
     return 1;
@@ -836,7 +851,7 @@ extern "C" int bbcoop_team_load_view(bbcoop_team_load* view) {
             break;
         }
         bbcoop_team_load_row& out = view->rows[view->count++];
-        std::snprintf(out.name, sizeof(out.name), "%s", row.name.c_str());
+        CopyHunter(out.name, row.name);
         out.stage = static_cast<int>(row.stage);
         out.percent = static_cast<int>(row.percent);
         out.self = row.self ? 1 : 0;
@@ -876,6 +891,21 @@ extern "C" int bbcoop_cutscene_vote(int* want, int* watching) {
 
 extern "C" void bbcoop_team_menu(int open) {
     Core::Bloodborne::Coop::TeamMenu(open != 0, open == 1);
+}
+
+extern "C" int bbcoop_team_menu_page(void) {
+    return Core::Bloodborne::Coop::TeamMenuFromPage() ? 1 : 0;
+}
+
+static_assert(BBCOOP_SOUND_MOVE == int(Core::Bloodborne::MenuSound::Move) &&
+              BBCOOP_SOUND_CONFIRM == int(Core::Bloodborne::MenuSound::Confirm) &&
+              BBCOOP_SOUND_OPEN == int(Core::Bloodborne::MenuSound::Open) &&
+              BBCOOP_SOUND_CLOSE == int(Core::Bloodborne::MenuSound::Close) &&
+              BBCOOP_SOUND_NO == int(Core::Bloodborne::MenuSound::No) &&
+              BBCOOP_SOUND_REFUSED == int(Core::Bloodborne::MenuSound::Refused));
+
+extern "C" void bbcoop_menu_sound(int sound) {
+    Core::Bloodborne::Coop::TeamMenuSound(static_cast<Core::Bloodborne::MenuSound>(sound));
 }
 
 extern "C" int bbcoop_team_world_list_asked(void) {
@@ -957,9 +987,14 @@ extern "C" int bbcoop_invasion_view(bbcoop_invasion* view) {
     view->phase = static_cast<int>(now.phase); // the same order
     view->seconds = now.seconds;
     view->reason = static_cast<int>(now.reason);
-    // The hunted host is a board name: its character's name where the lobby knows it.
-    const std::string shown = Coop::CharacterNameOf(now.name);
-    CopyName(view->name, sizeof(view->name), shown.empty() ? now.name : shown);
+    // The hunted host is a board name (an online id in hex): its character's name where the lobby
+    // knows it, else a hunter. An invader's name is the server's word for it.
+    if (!now.name.empty()) {
+        CopyName(view->name, sizeof(view->name),
+                 BloodborneCoop::ShownHunterName(now.role == InvasionView::Role::Target
+                                                     ? now.name
+                                                     : Coop::CharacterNameOf(now.name)));
+    }
     return 1;
 }
 
@@ -1059,8 +1094,10 @@ extern "C" int bbcoop_team_travel_view(bbcoop_team_travel* travel) {
     travel->lamp_name_id = view->point == HuntersDreamWarpPoint ? -1 : LampNameId(view->point);
     const std::string& from = view->question == TeamTravelView::Question::Vote ? view->from
                                                                                : view->notice_from;
-    std::string name = Coop::CharacterNameOf(from);
-    CopyName(travel->from, sizeof(travel->from), name.empty() ? from : name);
+    // Never the board name (an online id in hex): a hunter until the lobby says who.
+    if (!from.empty()) {
+        CopyHunter(travel->from, Coop::CharacterNameOf(from));
+    }
     travel->seconds_left = view->seconds_left;
     travel->waiting = view->waiting ? 1 : 0;
     travel->notice = view->notice == TeamTravelNotice::SaidNo    ? 1

@@ -295,15 +295,16 @@ int bbcoop_report_freeze(char *text, size_t size);
 /* Phase 5, the team lobby (always on with co-op), for the game's own menu
  * (the team screen, bbport_overlay.cpp). Names are UTF-8; `id` is what a request names (a
  * player's lobby member, a team's id). */
-enum { BBCOOP_LOBBY_TEAM = 5, /* Amanises 2026-10-29: teams of five (was 4) */ BBCOOP_LOBBY_PLAYERS = 16, BBCOOP_LOBBY_INVITES = 8,
-       BBCOOP_LOBBY_WORLDS = 16, BBCOOP_LOBBY_FRIENDS = 32, BBCOOP_LOBBY_REQUESTS = 8,
+enum { BBCOOP_NAME = 64 /* a hunter's name: 16 letters of up to three bytes, and more */ };
+enum { BBCOOP_LOBBY_TEAM = 5, /* Amanises 2026-10-29: teams of five (was 4) */ BBCOOP_LOBBY_PLAYERS = 32, BBCOOP_LOBBY_INVITES = 8,
+       BBCOOP_LOBBY_WORLDS = 16, BBCOOP_LOBBY_FRIENDS = 32, BBCOOP_LOBBY_REQUESTS = 32,
        BBCOOP_LOBBY_SEARCH = 20, BBCOOP_LOBBY_OPEN = 12, BBCOOP_LOBBY_ASKS = 8 };
 enum { BBCOOP_LOBBY_OFFLINE, BBCOOP_LOBBY_TITLE, BBCOOP_LOBBY_PLAYING };
 /* Amanises 2026-10-25: what a listed player is to this one (LobbyPlayer.Relation). */
 enum { BBCOOP_FRIEND_NONE, BBCOOP_FRIEND_YES, BBCOOP_FRIEND_SENT, BBCOOP_FRIEND_RECEIVED,
        BBCOOP_FRIEND_SELF };
 typedef struct bbcoop_lobby_entry {
-    char name[40];
+    char name[BBCOOP_NAME];
     char id[40];
     int state;    /* BBCOOP_LOBBY_*: a player's or a member's */
     int ready;    /* a member's */
@@ -311,15 +312,16 @@ typedef struct bbcoop_lobby_entry {
     int in_my_team; /* a player's, a friend's or a search result's: in this player's team already */
     /* Amanises 2026-10-26: a player's, a friend's or a search result's team (empty name, 0 in
      * none): its leader's name, its size, open to anyone, its hunt begun. */
-    char team_leader[40];
+    char team_leader[BBCOOP_NAME];
     int team_members;
     int team_open;
     int team_started;
+    int invited; /* this player's team invited it and it has not answered (an older server: 0) */
 } bbcoop_lobby_entry;
 /* Amanises 2026-10-25: an open team as a player in no team sees it (`id` its team, `name` its
  * leader's). */
 typedef struct bbcoop_lobby_open {
-    char name[40];
+    char name[BBCOOP_NAME];
     char id[40];
     int members;
     int started; /* its hunt is on */
@@ -347,7 +349,11 @@ typedef struct bbcoop_lobby {
     bbcoop_lobby_entry members[BBCOOP_LOBBY_TEAM];       /* the leader first */
     bbcoop_lobby_entry players[BBCOOP_LOBBY_PLAYERS];    /* others signed in, not in this team */
     bbcoop_lobby_entry invites[BBCOOP_LOBBY_INVITES];    /* name: who invited, id: the team */
-    char notice[96];                                      /* the server's last refusal */
+    /* What the player should know: the server's last refusal (`refused`, which counts them: the
+     * screen shows each one for a while), or something that stays so (`refused` 0). */
+    char notice[96];
+    unsigned refused;
+    int link_lost; /* signed in, but the server does not answer now */
     char me[40];                                          /* this player's id */
     /* Kaniel 2026-10-16: the screen opened from the game's System menu (not the title's load),
      * a save playing, and playing in the team's world. */
@@ -381,7 +387,7 @@ typedef struct bbcoop_lobby {
     bbcoop_lobby_entry requests[BBCOOP_LOBBY_REQUESTS];
     bbcoop_lobby_entry sent[BBCOOP_LOBBY_REQUESTS];
     bbcoop_lobby_entry search[BBCOOP_LOBBY_SEARCH];
-    char search_query[40];
+    char search_query[BBCOOP_NAME];
     /* Amanises 2026-10-25, open teams: the most a team holds (the server's), the leader's team
      * listed to all, the open teams (to a player in no team), who asked to join (to a leader). */
     int team_size;
@@ -437,7 +443,7 @@ typedef struct bbcoop_team_travel {
     int question;
     int32_t point;
     int32_t lamp_name_id;
-    char from[40];
+    char from[BBCOOP_NAME];
     float seconds_left;
     int waiting;
     int notice;
@@ -510,6 +516,14 @@ int bbcoop_invasion_view(bbcoop_invasion *view);
  * it with 2: no page of the game under it, no Circle. "Join the hunt": this save
  * into its team's world where it stands (`team`: an invitation accepted first, or "" in a team). */
 void bbcoop_team_menu(int open);
+/* 1 while the open team menu has the game's own page under it: that page closes with it, with the
+ * game's own sound. */
+int bbcoop_team_menu_page(void);
+/* The team screen's sounds: the game's own menu sounds, played by the game (its volume), each for
+ * what the game's own menus play it for. */
+enum { BBCOOP_SOUND_MOVE, BBCOOP_SOUND_CONFIRM, BBCOOP_SOUND_OPEN, BBCOOP_SOUND_CLOSE, BBCOOP_SOUND_NO,
+       BBCOOP_SOUND_REFUSED };
+void bbcoop_menu_sound(int sound);
 int bbcoop_team_menu_back(void);
 /* Kaniel 2026-10-17: the rig's team-worlds verb asks the team screen to open its world list: 1
  * once. */
@@ -519,7 +533,7 @@ void bbcoop_team_join_hunt(const char *team);
  * up from the team's Start until every member is in the team's session. 0 when it is not up. */
 enum { BBCOOP_LOAD_WAITING, BBCOOP_LOAD_LOADING, BBCOOP_LOAD_JOINING, BBCOOP_LOAD_READY };
 typedef struct bbcoop_team_load_row {
-    char name[40];
+    char name[BBCOOP_NAME];
     int stage; /* BBCOOP_LOAD_* */
     int percent;
     int self;

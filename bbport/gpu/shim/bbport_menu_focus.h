@@ -16,6 +16,8 @@ namespace BbMenuFocus {
 struct Item {
     float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
     bool enabled = true;
+    int list = 0;      // the list on the screen it is in (0: none)
+    bool harm = false; // it takes something away: Remove, Decline, Leave
 };
 
 /// A move: the d-pad's four ways, Next (the next button as drawn), or none.
@@ -44,10 +46,11 @@ inline float Apart(const Item& a, const Item& b) {
 } // namespace Detail
 
 /// The button the focus goes to from `from` (an index into `items`) moving `dir`. Left and Right
-/// stay in the row (past its end, round to its other end); Up and Down go to the nearest row above
-/// or below, to its button nearest under or over this one (past the top or the bottom, round to
-/// the other end). A focus on no button goes to the first one that can be pressed.
-inline int Step(std::span<const Item> items, int from, Dir dir) {
+/// stay in the row (past its end to a list beside it, else round to its other end); Up and Down go to
+/// the nearest row above or below, to its button nearest under or over this one (past the top or the
+/// bottom, round to the other end). A focus on no button goes to the first one that can be pressed.
+/// Without `wrap` an end is an end: the focus stays there.
+inline int Step(std::span<const Item> items, int from, Dir dir, bool wrap = true) {
     using namespace Detail;
     const int n = static_cast<int>(items.size());
     if (n == 0) {
@@ -93,14 +96,33 @@ inline int Step(std::span<const Item> items, int from, Dir dir) {
                 far_d = d;
             }
         }
-        return best >= 0 ? best : far >= 0 ? far : from;
+        if (best >= 0) {
+            return best;
+        }
+        // Lists side by side: past a row's end to the nearest row of the list there, level with it or
+        // not (an invitation beside the search box was out of reach from the hunters under it).
+        float list_y = 0.0f, list_x = 0.0f;
+        for (int i = 0; i < n && here.list != 0; ++i) {
+            const bool beside = at(i).list != 0 && at(i).list != here.list && Apart(here, at(i)) > 0.0f;
+            const float x = (CentreX(at(i)) - CentreX(here)) * sign;
+            if (!at(i).enabled || !beside || x <= 0.0f) {
+                continue;
+            }
+            const float y = std::fabs(CentreY(at(i)) - CentreY(here));
+            if (best < 0 || y < list_y - 1.0f || (y < list_y + 1.0f && x < list_x)) {
+                best = i;
+                list_y = y;
+                list_x = x;
+            }
+        }
+        return best >= 0 ? best : wrap && far >= 0 ? far : from;
     }
     case Dir::Up:
     case Dir::Down: {
         const float sign = dir == Dir::Down ? 1.0f : -1.0f;
         // The nearest row that way, else (round) the farthest the other way.
-        int row = -1, wrap = -1;
-        float row_d = 0.0f, wrap_d = 0.0f;
+        int row = -1, round = -1;
+        float row_d = 0.0f, round_d = 0.0f;
         for (int i = 0; i < n; ++i) {
             if (i == from || !at(i).enabled || SameRow(here, at(i))) {
                 continue;
@@ -110,12 +132,12 @@ inline int Step(std::span<const Item> items, int from, Dir dir) {
                 row = i;
                 row_d = d;
             }
-            if (d < 0.0f && (wrap < 0 || d < wrap_d)) {
-                wrap = i;
-                wrap_d = d;
+            if (d < 0.0f && (round < 0 || d < round_d)) {
+                round = i;
+                round_d = d;
             }
         }
-        const int anchor = row >= 0 ? row : wrap;
+        const int anchor = row >= 0 ? row : wrap ? round : -1;
         if (anchor < 0) {
             return from;
         }
@@ -141,11 +163,126 @@ inline int Step(std::span<const Item> items, int from, Dir dir) {
 
 /// The focus at the end of a frame: the button the mouse moved onto or clicked (`pointed`, -1 for
 /// none) whatever its place in the order, else `current` moved `dir`.
-inline int Settle(std::span<const Item> items, int current, int pointed, Dir dir) {
+inline int Settle(std::span<const Item> items, int current, int pointed, Dir dir, bool wrap = true) {
     if (pointed >= 0 && pointed < static_cast<int>(items.size())) {
         return pointed;
     }
-    return Step(items, current, dir);
+    return Step(items, current, dir, wrap);
 }
+
+/// Where the focus goes when its button went (a row answered, a list that moved up): the one that can
+/// be pressed nearest to where it stood, its own row first; -1 when none can. One that takes something
+/// away only when there is no other: a press meant for the button that went must not remove a hunter.
+inline int Nearest(std::span<const Item> items, const Item& was) {
+    using namespace Detail;
+    int best = -1;
+    float best_d = 0.0f;
+    bool best_harm = false;
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        const Item& item = items[static_cast<size_t>(i)];
+        if (!item.enabled || (best >= 0 && item.harm && !best_harm)) {
+            continue;
+        }
+        const float dx = CentreX(item) - CentreX(was), dy = CentreY(item) - CentreY(was);
+        // A row away counts as much as four buttons to the side.
+        const float d = std::fabs(dx) + (SameRow(item, was) ? 0.0f : std::fabs(dy) * 4.0f);
+        if (best < 0 || (best_harm && !item.harm) || d < best_d) {
+            best = i;
+            best_d = d;
+            best_harm = item.harm;
+        }
+    }
+    return best;
+}
+
+/// The stick as the d-pad: past half its way it points (the longer way of the two), and it points on
+/// until it is back under a third, so a stick held near the edge, or one that never rests quite in
+/// the middle, does not run through the buttons. `was`: what this gave the last time.
+inline Dir StickDir(float x, float y, Dir was) {
+    const float ax = std::fabs(x), ay = std::fabs(y);
+    const float way = std::fmax(ax, ay);
+    if (way < (was == Dir::None ? 0.5f : 0.35f)) {
+        return Dir::None;
+    }
+    if (was != Dir::None && way < 0.5f) {
+        return was;
+    }
+    return ax > ay ? (x > 0.0f ? Dir::Right : Dir::Left) : (y > 0.0f ? Dir::Down : Dir::Up);
+}
+
+/// A direction held down: a move at once, the next after a rest, then steadily, at the pace of the
+/// game's own lists (measured by their ticks; ImGui's own repeat went twenty rows a second).
+struct Repeat {
+    static constexpr double First = 0.235, Every = 0.1;
+    struct Move {
+        Dir dir = Dir::None;
+        bool held = false; // not the press itself: it stops at an end instead of going round
+    };
+
+    Move Tick(Dir now_held, double now) {
+        if (swallowed) {
+            swallowed = now_held != Dir::None;
+            held = now_held;
+            return {};
+        }
+        if (now_held != held) {
+            held = now_held;
+            next = now + First;
+            return {held, false};
+        }
+        if (held == Dir::None || now < next) {
+            return {};
+        }
+        next = now + Every;
+        return {held, true};
+    }
+    /// Nothing until every direction is let go (a page opened while one was held).
+    void Swallow() {
+        swallowed = true;
+    }
+
+    Dir held = Dir::None;
+    double next = 0.0;
+    bool swallowed = false;
+};
+
+/// The value `by` steps from `at` among `count`, round the ends.
+constexpr int Cycle(int at, int count, int by) {
+    return ((at + by) % count + count) % count;
+}
+
+/// A list longer than its room: which row is the first shown, `rows` of `count` at a time.
+struct ListView {
+    int top = 0;
+
+    void Clamp(int count, int rows) {
+        top = top > count - rows ? count - rows : top;
+        top = top < 0 ? 0 : top;
+    }
+    /// Scrolls just far enough that row `row` shows.
+    void Reveal(int row, int count, int rows) {
+        if (row < top) {
+            top = row;
+        } else if (row >= top + rows) {
+            top = row - rows + 1;
+        }
+        Clamp(count, rows);
+    }
+    /// The row a move goes to from the shown row `row` when the list has to scroll for it, -1 when
+    /// it does not (the move is the screen's grid's). `can(i)`: row i has a button to stand on.
+    template <typename Can>
+    int Past(int row, Dir dir, int count, int rows, Can&& can) const {
+        if (row < top || row >= top + rows || (dir != Dir::Up && dir != Dir::Down)) {
+            return -1;
+        }
+        const int by = dir == Dir::Down ? 1 : -1;
+        for (int i = row + by; i >= 0 && i < count; i += by) {
+            if (can(i)) {
+                return i >= top && i < top + rows ? -1 : i;
+            }
+        }
+        return -1;
+    }
+};
 
 } // namespace BbMenuFocus
