@@ -930,6 +930,58 @@ int AMembersOwnWipeKeepsThePartysLog() {
   return 0;
 }
 
+// The Hunter's Dream's dice (VitalsBoard.dream_roll): every member's game rolls
+// the Doll's place from the server's number, so it stands while anyone is in
+// the Dream or may be loading into it, and a new one comes once all have left.
+int TheDreamsNumberStandsUntilThePartyLeavesIt() {
+  Service service{{}};
+  Game host{1000, "host", 11};
+  Game guest{1001, "guest", 12};
+  qint64 now = 1'000'000;
+  constexpr u32 Up = 1;
+  constexpr u32 Ward = 0x18000000;
+  constexpr u32 Dream = 0x15000000;
+  constexpr u32 Loading = 0;
+  const auto at = [&](u32 hosts, u32 guests) {
+    now += 500;
+    host.Vitals(hosts, Up, now);
+    guest.Vitals(guests, Up, now);
+    Pump(service, {&host, &guest}, now);
+    CHECK(host.vitals_board.dream_roll() == guest.vitals_board.dream_roll());
+    return 0;
+  };
+  host.Hello(now);
+  guest.Hello(now);
+  Pump(service, {&host, &guest}, now);
+  CHECK(host.vitals_board.dream_roll() == 0);
+  // Nobody was in the Dream yet, then both are.
+  CHECK(at(Ward, Ward) == 0 && host.vitals_board.dream_roll() == 0);
+  CHECK(at(Dream, Loading) == 0 && at(Dream, Dream) == 0);
+  CHECK(host.vitals_board.dream_roll() == 0);
+  // The host leaves; the guest there and one that loads keep the number.
+  CHECK(at(Loading, Dream) == 0 && at(Ward, Dream) == 0);
+  CHECK(at(Ward, Loading) == 0 && host.vitals_board.dream_roll() == 0);
+  // The load was back into the Dream: still that visit.
+  CHECK(at(Ward, Dream) == 0 && at(Loading, Dream) == 0);
+  CHECK(at(Dream, Loading) == 0 && host.vitals_board.dream_roll() == 0);
+  // Both out in the world: a new one, once.
+  CHECK(at(Loading, Loading) == 0 && host.vitals_board.dream_roll() == 0);
+  CHECK(at(Ward, Ward) == 0);
+  const u32 second = host.vitals_board.dream_roll();
+  CHECK(second != 0);
+  CHECK(at(Ward, Loading) == 0 && at(Ward, Ward) == 0);
+  CHECK(host.vitals_board.dream_roll() == second);
+  // The next visit has it, for a member that comes later too, and the one
+  // after another.
+  CHECK(at(Dream, Ward) == 0 && at(Dream, Loading) == 0 &&
+        at(Dream, Dream) == 0);
+  CHECK(guest.vitals_board.dream_roll() == second);
+  CHECK(at(Ward, Ward) == 0);
+  CHECK(host.vitals_board.dream_roll() != second);
+  CHECK(host.vitals_board.dream_roll() != 0);
+  return 0;
+}
+
 // Kaniel's play test 2026-10-19: Kaniel and Lisara died on Cathedral Ward
 // while krolebord stood in the Hunter's Dream, and the Ward came back half
 // respawned, different for each of them. Nobody stands on the Ward, so it
@@ -4591,6 +4643,8 @@ int CheatsAndEditedSavesAreNoted() {
 int main() {
   const std::vector<std::pair<const char *, std::function<int()>>> tests{
       {"AWipesReloadKeepsTheEnemyOwner", AWipesReloadKeepsTheEnemyOwner},
+      {"TheDreamsNumberStandsUntilThePartyLeavesIt",
+       TheDreamsNumberStandsUntilThePartyLeavesIt},
       {"FriendsAreFoundAskedAndAnsweredInTheLobby",
        FriendsAreFoundAskedAndAnsweredInTheLobby},
       {"MembersFollowTheServersLog", MembersFollowTheServersLog},

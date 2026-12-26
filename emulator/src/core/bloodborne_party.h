@@ -1217,6 +1217,38 @@ private:
 constexpr s32 DollGiveFlag = 12100122;
 constexpr u32 SmallHairOrnamentGoods = 4300;
 std::optional<bool> DollGiveFix(bool party_configured, bool flag_on, bool holds);
+// The Doll's state: one of 1000 (not met), 1001 (met), 1002 (the last nights, 9462 on) and 1003
+// (dead). The Dream's event 50 brings a dead Doll back at the next load as one who never met the
+// player: it clears 72100110-72100114 and her talk starts at "Hello, good hunter. I am a doll".
+// That is the game's own way, once for each time she is killed. With 1003 on and her alive her talk
+// does not start at all, and with 1003 on as m21_00 12100110 places her she lies there dead
+// (2004:37) though nobody hit her, which wrote 1003 again. In co-op a world saved while she lay
+// dead brought 1003 back at every load, so she forgot the player again and again (a playtest
+// 2026-12-23: 1003 on and her HP full; the reset greeting on 2026-12-25). In a party 1003 counts
+// only when this game saw her die since it last saw her alive (`killed`): else it goes off and the
+// state is what her other flags say. The state to set, or nothing when hers is right.
+constexpr s32 DollStateFirst = 1000;
+constexpr s32 DollStateMet = 1001;
+constexpr s32 DollStateLast = 1002;
+constexpr s32 DollStateDead = 1003;
+constexpr s32 DollMetFlag = 72100110;
+constexpr s32 DollLastNightsFlag = 9462;
+struct DollStateFlags {
+    bool dead = false;        // 1003
+    bool alive = false;       // one of 1000-1002
+    bool met = false;         // DollMetFlag
+    bool last_nights = false; // DollLastNightsFlag
+};
+std::optional<s32> DollStateToSet(bool party_configured, const DollStateFlags& flags, bool killed);
+// The Hunter's Dream rolls dice as it loads (event command 2003:17, one flag of a range on): where
+// the Doll stands (m21_00 12100110: 12100500-12100509, three of ten are special: asleep, at the
+// former hunter's grave, at the player's), what she does there and where Gehrman is. Each game
+// rolled its own, so two players in one Dream saw her at different places. The server gives the
+// party one number per visit (bbcoop::VitalsBoard.dream_roll), and every game takes its rolls from
+// it. The index within the range of `count` flags from `first`; nothing outside the Dream's own
+// flags or without the server's number: the game's own roll stays. 0 (nobody left the Dream since
+// the server started): the last of the range, which is the plain one in each of them.
+std::optional<u32> SharedDreamRoll(std::optional<u32> dream_roll, s32 first, u32 count);
 // The other player's "set this event flag" (0x017C0570) and "event ended" (0x017C0901) messages
 // leave these flags and events alone in a party: what one player received is not given to the
 // other (the Hunter's Dream messengers' gift events and flags, 12101020-12101029, and the
@@ -4237,6 +4269,8 @@ struct PartyWipe {
 struct VitalsBoard {
     std::vector<MemberVitals> members;
     std::vector<PartyWipe> wipes;
+    // The server's number for the Dream's dice (SharedDreamRoll); none before its first board.
+    std::optional<u32> dream_roll;
     bool operator==(const VitalsBoard&) const = default;
 };
 std::string EncodeVitalsUpdate(const MemberVitals& self, std::span<const ReviveHitTotal> hits);

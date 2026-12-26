@@ -1345,6 +1345,30 @@ bool IsBossFogEntryFlag(s32 flag) {
     return RuleFor(flag).Has(FlagBossFogEntry);
 }
 
+std::optional<s32> DollStateToSet(bool party_configured, const DollStateFlags& flags, bool killed) {
+    if (!party_configured || killed || (flags.alive && !flags.dead)) {
+        return std::nullopt;
+    }
+    return flags.last_nights ? DollStateLast : flags.met ? DollStateMet : DollStateFirst;
+}
+
+std::optional<u32> SharedDreamRoll(std::optional<u32> dream_roll, s32 first, u32 count) {
+    constexpr s32 DreamFirst = 12100000;
+    constexpr s32 DreamLast = 12109999;
+    if (!dream_roll || count == 0 || first < DreamFirst || first > DreamLast) {
+        return std::nullopt;
+    }
+    if (*dream_roll == 0) {
+        return count - 1;
+    }
+    // splitmix64: neighbouring ranges and visits roll apart.
+    u64 mixed = (u64{*dream_roll} << 32 | static_cast<u32>(first)) + 0x9E3779B97F4A7C15ULL;
+    mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBULL;
+    mixed ^= mixed >> 31;
+    return static_cast<u32>(mixed % count);
+}
+
 bool KeepsLocalFlag(bool party_configured, s32 flag) {
     // The messengers' gifts and pick, each boss's "found" flag (see FlagTable).
     return party_configured && RuleFor(flag).owner == FlagOwner::PerPlayer;
