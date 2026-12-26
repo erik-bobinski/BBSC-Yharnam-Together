@@ -1,0 +1,282 @@
+# The Windows release: every pull request is built and tested, with the setup to try as an artifact;
+# every change on main is then published as the next version (tools/release/next_release.py), which
+# the players' launchers offer (bbport_coop.py, "updates"). Nothing here has the game: what needs it
+# (the rig) is run on a PC before a merge.
+name: Windows release
+
+on:
+  push:
+    branches: [main, 'test/**'] # test/**: a build to try, without a pull request
+    paths-ignore: ['**.md', 'docs/**', 'website/**', 'deploy/**']
+  pull_request:
+    paths-ignore: ['**.md', 'website/**', 'deploy/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Several merges in a row are one release: the last one's.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BB_ROOT: C:\bb
+  MSYS2_ROOT: C:\msys64
+  MSYS2_PACKAGES: >-
+    git patch perl
+    mingw-w64-clang-x86_64-toolchain mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja
+    mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-python mingw-w64-clang-x86_64-ccache
+    mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
+    mingw-w64-clang-x86_64-vulkan-memory-allocator mingw-w64-clang-x86_64-glslang
+    mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-fmt mingw-w64-clang-x86_64-boost
+    mingw-w64-clang-x86_64-robin-map mingw-w64-clang-x86_64-xxhash mingw-w64-clang-x86_64-ffmpeg
+    mingw-w64-clang-x86_64-zydis mingw-w64-clang-x86_64-spirv-tools
+    mingw-w64-clang-x86_64-spirv-headers mingw-w64-clang-x86_64-spirv-cross
+    mingw-w64-clang-x86_64-protobuf mingw-w64-clang-x86_64-openssl mingw-w64-clang-x86_64-zlib
+    mingw-w64-clang-x86_64-nlohmann-json mingw-w64-clang-x86_64-gtest
+
+jobs:
+  checks:
+    name: Rules, launcher and tools
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        with:
+          release: false
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-fmt mingw-w64-clang-x86_64-gtest mingw-w64-clang-x86_64-protobuf
+            mingw-w64-clang-x86_64-boost
+      - name: Co-op rules
+        shell: msys2 {0}
+        run: bash tools/ci/coop-unit-tests.sh
+      - name: Launcher and scripts
+        if: always()
+        shell: pwsh
+        run: |
+          $env:TEMP = $env:TMP = $env:RUNNER_TEMP # the user's own is a short name (RUNNER~1)
+          python -m pip install --quiet --disable-pip-version-check pillow truststore
+          python -m unittest discover -s tools\release\tests
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Four test files at a time: one after another they take minutes.
+          $failed = Get-ChildItem bbport\tests\test_*.py | ForEach-Object -ThrottleLimit 4 -Parallel {
+            Set-Location $using:PWD\bbport
+            $out = python -m unittest discover -s tests -p $_.Name 2>&1 | Out-String
+            if ($LASTEXITCODE -notin 0, 5) { Write-Host "== $($_.Name)`n$out"; $_.Name }  # 5: no tests on Windows
+          }
+          if ($failed) { Write-Host "Failed: $failed"; exit 1 }
+
+  server:
+    name: Co-op server
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Submodules of the server
+        shell: bash
+        run: git submodule update --init --recursive --depth 1 server/externals/protobuf
+      - name: The last one, when nothing of it changed
+        id: built
+        uses: actions/cache@v6
+        with:
+          path: |
+            C:\bb\out\release-server\shadnet.exe
+            C:\bb\out\release-clientsample\shadnet-sample.exe
+          key: server-${{ hashFiles('server/**', 'tools/build-server.ps1', 'tools/env.ps1') }}
+      - uses: actions/setup-python@v7
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+      - name: Qt
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebsockets
+          dir: 'C:\'
+          cache: true
+          setup-python: false # it would put a newer one over ours
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: powershell
+        env:
+          BB_BUILD_LOCK_HELD: '1'
+        run: |
+          $ErrorActionPreference = 'Continue' # a tool's warning on stderr is no failure
+          .\tools\build-server.ps1 -Src "$PWD\server" -Out "$env:BB_ROOT\out\release-server"
+          if ($LASTEXITCODE -ne 0) { Get-Content "$env:BB_ROOT\out\release-server\build.log" -Tail 60; exit 1 }
+          $sample = "$env:BB_ROOT\out\release-clientsample"
+          cmake -S "$PWD\server\clientsample" -B $sample -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+          cmake --build $sample
+          exit $LASTEXITCODE
+      - name: Tests
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          $env:Path = "C:\Qt\6.8.3\msvc2022_64\bin;$env:Path"
+          ctest --test-dir "$env:BB_ROOT\out\release-server" --output-on-failure --parallel 4 --timeout 300
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: server
+          path: |
+            C:\bb\out\release-server\shadnet.exe
+            C:\bb\out\release-clientsample\shadnet-sample.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    name: Game, launcher and setup
+    runs-on: windows-2022
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read # the server from the job beside this one
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the versions so far and what changed since
+      - name: Submodules of the port
+        shell: bash
+        run: |
+          # MSYS2's own git (the game's revision) reads the files as Windows' git wrote them.
+          git config --local core.autocrlf "$(git config core.autocrlf || echo false)"
+          git submodule update --init --recursive --depth 1 --jobs 8 \
+            $(git config -f .gitmodules --get-regexp '\.path$' | awk '$2 ~ /^bbport\// {print $2}')
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        with:
+          release: false
+          msystem: CLANG64
+          update: true
+          install: ${{ env.MSYS2_PACKAGES }}
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebsockets
+          dir: 'C:\'
+          cache: true
+          setup-python: false # it would put a newer one over ours
+      - uses: actions/cache@v6
+        with:
+          path: C:\bb\ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+      - uses: actions/cache@v6
+        with:
+          path: C:\bb\cache\fsr4
+          key: fsr4-${{ hashFiles('bbport/tools/fetch_fsr4_assets.sh') }}
+      - name: Inno Setup and the DLSS SDK
+        shell: pwsh
+        run: |
+          choco upgrade innosetup --yes --no-progress
+          git clone --quiet --depth 1 --branch v310.9.16 --filter=blob:none --sparse https://github.com/NVIDIA/DLSS C:\bb\DLSS
+          git -C C:\bb\DLSS sparse-checkout set include lib/Windows_x86_64
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version=$(python tools/release/next_release.py version)
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then version=$version-pr${{ github.event.number }}.$GITHUB_RUN_NUMBER
+          elif [[ $GITHUB_REF != refs/heads/main ]]; then version=$version-test.$GITHUB_RUN_NUMBER; fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      - name: Build the game
+        shell: msys2 {0}
+        env:
+          CCACHE_DIR: C:\bb\ccache
+          CCACHE_MAXSIZE: 2G
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          cd bbport
+          git status --short --untracked-files=no --ignore-submodules=dirty | head # nothing: a clean build
+          BB_PRODUCTION=1 bash build.sh || { tail -60 out/gpu-build.log; exit 1; }
+      - name: Tests of the port
+        shell: msys2 {0}
+        run: |
+          cd bbport
+          tests="record-chunk-test coop-hooks-test guest-hooks-test log-production-test settings-test texture-gc-test"
+          ninja -C out/gpu $tests
+          for test in $tests; do echo "== $test"; out/gpu/$test.exe; done
+      - name: The server, from the job beside this one
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n server -D /c/bb/out 2>/dev/null; do
+            result=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json jobs \
+              -q '.jobs[] | select(.name == "Co-op server") | .conclusion')
+            if [[ -n $result && $result != success ]]; then echo "The server's job: $result"; exit 1; fi
+            sleep 20
+          done
+      - name: Pack
+        shell: powershell
+        env:
+          BB_BUILD_LOCK_HELD: '1'
+          CMAKE_EXE: C:/Program Files/CMake/bin/cmake.exe # the DLSS bridge is built with Visual Studio
+        run: |
+          Remove-Item aqtinstall.log -ErrorAction SilentlyContinue # the Qt step's own log
+          git status --porcelain --ignore-submodules=dirty
+          $env:WINPYTHON = (& C:\msys64\usr\bin\cygpath.exe -u (Get-Command python).Source).Trim()
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1 `
+            -Version ${{ steps.version.outputs.version }} -DlssSdk C:/bb/DLSS -SkipPortBuild -SkipServerBuild |
+            Tee-Object -FilePath C:\bb\pack.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A PC's release may go without these; a published one does not.
+          if (Select-String -Path C:\bb\pack.log -SimpleMatch 'could not be fetched') { Write-Host '::error::FSR 4 is missing'; exit 1 }
+          foreach ($need in 'fsr4_shaders', 'bin\bbport_dlss.dll', 'bin\nvngx_dlss.dll', 'bin\libxess.dll', 'server\shadnet.exe') {
+            if (-not (Test-Path "C:\bb\release\stage\BloodborneSeamlessCoop\$need")) { Write-Host "::error::$need is missing"; exit 1 }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YharnamTogether-${{ steps.version.outputs.version }}
+          path: |
+            C:\bb\release\*.exe
+            C:\bb\release\*.zip
+            C:\bb\release\*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [checks, server, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: YharnamTogether-${{ needs.windows.outputs.version }}
+          path: release
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum -c ./*.sha256)
+          python3 tools/release/next_release.py notes "$VERSION" notes.md
+          gh release create "v$VERSION" release/* --target "$GITHUB_SHA" \
+            --title "Yharnam Together (BBSC fork) v$VERSION" --notes-file notes.md

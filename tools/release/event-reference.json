@@ -1,0 +1,77 @@
+{
+  "patcher_sha256": "a0479657e1109756ef1d5198b995e54b022fc6bc9d44d87351de4ce9b9f1da43",
+  "files": {
+    "common.emevd.dcx": {
+      "input_sha256": "0cb9f4e5c18b394c4c50ae5642fd40e431fd84db617f4d57be8f65c34242f64f",
+      "output_sha256": "d25914fd1dc0cc289294722c8e00ad6ad469d93f053cc131c62757a06cb4082b"
+    },
+    "m21_00_00_00.emevd.dcx": {
+      "input_sha256": "1edbb9cd5035822e9dee5eb33075a3b096ab050e865d625c5f49d37c86014de8",
+      "output_sha256": "02bcb627830de1529dc055ae2c4a523bf75bb4dad9f0cec2b55da1d1ef50f7c9"
+    },
+    "m21_01_00_00.emevd.dcx": {
+      "input_sha256": "f2643f4e14e84cb338fe7edea9c38aeac98cdc4b84403536e6cb2a622a994a1c",
+      "output_sha256": "dae940e5e869332e077c6fee9edc98a597e5f3c6756dac7c50a8a67981e0e39d"
+    },
+    "m22_00_00_00.emevd.dcx": {
+      "input_sha256": "b5cba0dd7d049a5d469b6b8a99d328752d787052255f6ffe664462342ec45342",
+      "output_sha256": "ac89bc1366fe2215a34e89e3029d5003ed04fdc2d2e5cd1918c22899ab3f3ee7"
+    },
+    "m23_00_00_00.emevd.dcx": {
+      "input_sha256": "36fb8fad1ed8f6528ed31a9dad43bebfb1cb0cfa8d68d9479b717509ebc632a0",
+      "output_sha256": "2686303cba7d47b6b40331b97730339b40b199254bbcfa8585a804f6148ce956"
+    },
+    "m24_00_00_00.emevd.dcx": {
+      "input_sha256": "244594781d805bd79fe97aa5cc1e08eee0d7c36c41b7947b00617191074dc17d",
+      "output_sha256": "fcd9137f64fb5f7533bd368e83a6209eec2b53a2a2ab2d49549e1d029a0c3f28"
+    },
+    "m24_01_00_00.emevd.dcx": {
+      "input_sha256": "f6a580b0e827dd113393bd115fa0ce54f84b9f8f8ec1451ee62ba84d532fba17",
+      "output_sha256": "056a0bae62c9596c72dbdf4d553074ee20ec75c737fdf188b106a6c9cdeba2fe"
+    },
+    "m24_02_00_00.emevd.dcx": {
+      "input_sha256": "42f5de982b3bda5745aa7f495655c00946395ee61acb18ce2177fa472951d98f",
+      "output_sha256": "b5a137b4f494c95f71d532c5cd96a7660fe619c51970393240636e7974bacb09"
+    },
+    "m25_00_00_00.emevd.dcx": {
+      "input_sha256": "7bc431b417db7d9278ad95ff1230c26f1ee966d382e6f79c4d5e2cf5150c8bf8",
+      "output_sha256": "954a290c6ce68f6ff6da16288e5a43b302310e33b2b5c8a535d258e19b7eca0a"
+    },
+    "m26_00_00_00.emevd.dcx": {
+      "input_sha256": "ee9a92c839a643513824024cfe9929219e793706c3ba79b13ae8ee590ea79dcf",
+      "output_sha256": "d0061073a3bb2ab763b0269f40a1b0a450a6ec74ba139ee6ad3a4298ea2558a4"
+    },
+    "m27_00_00_00.emevd.dcx": {
+      "input_sha256": "4e2a45b313d8f05567098dfec72fff09db95db9cf08775e0b0775b541f3f0b6c",
+      "output_sha256": "132d04d4fd51cd5563a76fb15cd281649d71d79e0edc8ade22259952b21e85f9"
+    },
+    "m28_00_00_00.emevd.dcx": {
+      "input_sha256": "aa2a833f31be4fea84ec0b3765c634a4ec46712425526ef2596955a44f308b0e",
+      "output_sha256": "e016bb43a3259a8481b0a4aad0b37e75e7fb752232993e8f4e525fda6eed13f9"
+    },
+    "m29.emevd.dcx": {
+      "input_sha256": "60a25d71db0cad740c1c447bb880056e86a51ebf38d4a908d8242be51b15d41e",
+      "output_sha256": "1d8f7b22b6856189f6dbd7e5add3dbaec13200bb8e3ca661bf858ae5a80ff084"
+    },
+    "m32_00_00_00.emevd.dcx": {
+      "input_sha256": "4a09a4dd3a26ab8b56f4f9d426b88949d3fde336b84773a7ea7ba0fb86c93524",
+      "output_sha256": "19908ba342826e8c37e5e6cae7536848190f0eb06e0447c2fe505a68ca9e8141"
+    },
+    "m33_00_00_00.emevd.dcx": {
+      "input_sha256": "0d51a60f25464a23f516278c2982ec1ee7d53544b07534a66872e8937e2021ac",
+      "output_sha256": "70d22a5e58c98fefbb545b8770dc09cba8d8371797614dbec549e76f71fd3b02"
+    },
+    "m34_00_00_00.emevd.dcx": {
+      "input_sha256": "630e354e45a85665651e15e4a50d79fc1462d925e2dbdb07d02ceccff20ff1bb",
+      "output_sha256": "23dab9e25249f4b294f9b0d3cfd76066660c1f9d2b33d8cbf51d2a1b9e728ac5"
+    },
+    "m35_00_00_00.emevd.dcx": {
+      "input_sha256": "f9987e9fdd936cbda83c977e1a631b44c12abea7ed8cf3cc2d0bfd9ac77a8aae",
+      "output_sha256": "e601a0b4140bc1a160735f21b91c256cc5faec99766b9e2708f39b598d5d356e"
+    },
+    "m36_00_00_00.emevd.dcx": {
+      "input_sha256": "ecaf8aed5acc97f43a8394a375081977ae4a98c9f51fcb1ac56386c8801fad21",
+      "output_sha256": "9bd49f26ef210a37405d93c1c2fabf27d369ac4023c2900bcba249b88cb98c6f"
+    }
+  }
+}

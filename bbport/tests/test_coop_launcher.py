@@ -1239,7 +1239,7 @@ class UpdateTests(unittest.TestCase):
         self.assertNotIn('DefaultDirName={localappdata}', iss)
         self.assertIn("'D:\\Games\\{#ShortName}'", iss)
         self.assertIn("ExpandConstant('{sd}') + '\\Games\\{#ShortName}'", iss)
-        self.assertIn('#define ShortName "Yharnam Together"', iss)
+        self.assertIn('#define ShortName "Yharnam Together Fork"', iss)
         self.assertRegex(iss, r'(?m)^PrivilegesRequired=lowest$')  # no Program Files: updates run without admin
 
     def test_an_update_leaves_the_desktop_shortcut_where_it_is(self):
