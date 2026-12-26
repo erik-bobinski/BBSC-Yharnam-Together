@@ -2075,8 +2075,9 @@ def allow_through_firewall(install, host):
 # (everyone runs one build). A release carries YharnamTogether-v<version>-setup.exe (any -setup.exe counts) and its
 # .sha256; the update downloads both, checks the file against the sum, and runs the setup silently
 # into this install (it keeps user\), which starts the launcher again when it is done.
-# By repository id, not owner/name: the id survives a rename of the owner.
-RELEASES_API = 'https://api.github.com/repositories/1405692683/releases?per_page=100'  # every one: Home's notes
+# By repository id, not owner/name: the id survives a rename of the owner. This fork's
+# (erik-bobinski/BBSC-Yharnam-Together): the project's own releases (1405692683) do not play with it.
+RELEASES_API = 'https://api.github.com/repositories/1508134850/releases?per_page=100'  # every one: Home's notes
 SETUP_SUFFIX = '-setup.exe'
 
 
