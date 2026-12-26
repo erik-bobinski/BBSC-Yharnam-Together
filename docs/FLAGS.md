@@ -33,6 +33,7 @@ and the item flags) as the host's world reports reach it, between loads (`TeamSt
 | Flags | Owner | What else | Why |
 |---|---|---|---|
 | 0 and below | Session | | not an event flag |
+| 1003 | Session | off unless this game saw her die (`DollStateToSet`) | the Doll is dead (1000-1002 are her states alive). The Dream's event 50 brings a dead Doll back without her memory (72100110-72100114 off), her talk does not start while it is on, and m21_00 12100110 lays her out dead if it is on as it places her. Once for each time she is killed: the game's own way. As the host's, the team's world kept it, and she forgot the player at every load (a playtest 2026-12-25) |
 | 4000-4999 | Session | | death and multiplayer bookkeeping (4000 a boss fight on, 4047 a player on the way out) |
 | 5000-5299 | Per player | carried home | a chalice dungeon item lot's "taken" flag (ItemLotParam getItemFlagId): each player's own loot. The Bath shop sells an Uncanny or Lost weapon once its lot flag is on, so as the host's a guest's shop sold the host's weapons (Kaniel 2026-10-21) |
 | 5500-5521, 6680-6697 | Per player | carried home; on once the player holds the weapon, off once per save slot if not (`OwnedWeaponFlags`) | "had this weapon" (common events 5500 + slot, 6680-6697: Ludwig's Holy Blade, the DLC weapons and their Uncanny and Lost ones): the Bath shop sells the weapon once it is on. A phantom's events never run, so the co-op code sets it from the player's inventory |
@@ -85,5 +86,6 @@ fogs, the doors and the lamps' active flags); `RowsNestOrStayApart` checks that.
   of the whole range, each map's boss fog and lamp windows), is in `flag_rules_expected.txt`. The
   table must decide the same. A deliberate rule change rewrites that file with
   `BLOODBORNE_FLAG_RULES_WRITE=1` (and the diff shows exactly which flags changed).
+- `TheDollsDeathIsNoWorldProgress`, `TheDollIsDeadOnlyWhenSheWasKilled`: the Doll's death.
 - `PredicatesFollowTheTable`, `BossFoundFlagsArePerPlayer`, `ListsComeFromTheTable`,
   `SessionFlagsAreNeitherKeptNorShared`, `EveryRowDecidesSomeFlag`.

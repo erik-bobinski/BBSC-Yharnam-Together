@@ -774,6 +774,7 @@ void TakeBoard(const bbcoop::Envelope& envelope) {
                              .lamp_uses = vitals.lamp_uses(),
                              .bosses = {vitals.bosses().begin(), vitals.bosses().end()}});
         }
+        board.dream_roll = envelope.vitals_board().dream_roll();
         for (const auto& wipe : envelope.vitals_board().wipes()) {
             board.wipes.push_back(
                 {wipe.id(), wipe.map(), {wipe.members().begin(), wipe.members().end()}});

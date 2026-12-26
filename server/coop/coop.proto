@@ -239,6 +239,10 @@ message VitalsBoard {
     }
     repeated Member members = 1;
     repeated Wipe wipes = 2;
+    // The Hunter's Dream's dice: every member's game rolls them from this number as it loads the
+    // Dream (SharedDreamRoll), so the Doll stands at one place for the party. A new one each time
+    // the party has left the Dream; 0 until then.
+    uint32 dream_roll = 3;
 }
 
 // A member's portrait (bloodborne_portrait.h), RGB888, or none (no pixels); the server keeps each
