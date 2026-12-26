@@ -180,6 +180,28 @@ std::string TeamWorldName(const bbcoop::TeamWorldInfo& world);
 // picks it on the team screen and the server sends its pick to every member (Team.death_mode).
 // Down for a revive is the default, and what a game in no team plays.
 enum class DeathMode : u8 { GoDown = 0, Spectate = 1 };
+// The team screen's sounds (bbport_overlay.cpp), the game's own menu sounds as its own menus use them
+// (SystemSoundOffset): another button has the focus or a value changed, a button pressed, a page up,
+// a page gone, a no, a press that cannot be done.
+enum class MenuSound : u8 { Move, Confirm, Open, Close, No, Refused };
+// The game's id of a sound.
+s32 SystemSoundOf(MenuSound sound);
+// The screen is drawn on the present thread and the game plays its sounds on its own: at most one a
+// game frame, a press over a move, and none that waited past LateMs (the game was loading: they
+// would all come at its end).
+class MenuSounds {
+public:
+    static constexpr s64 LateMs = 150;
+    void Ask(MenuSound sound, s64 now_ms);
+    std::optional<MenuSound> Take(s64 now_ms);
+
+private:
+    struct Asked {
+        MenuSound sound;
+        s64 at_ms;
+    };
+    std::optional<Asked> asked;
+};
 DeathMode TeamDeathMode(const bbcoop::LobbyState& lobby);
 // Kaniel 2026-10-19: the team screen at the title called everyone Hunter until the save loaded.
 // The name the lobby hears while the title loads a slot: the character name last seen in that

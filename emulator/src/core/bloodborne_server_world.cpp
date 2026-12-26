@@ -103,6 +103,9 @@ TeamGate team_gate;
 std::string team_party;   // the team's party key once its Start let this game's load go
 std::string lobby_member; // this player in the lobby (its board name), once known
 std::string lobby_name;   // its character's name (phase 11), "" before one is known
+std::atomic<u32> lobby_refusals{0}; // LobbyStates with a notice so far
+std::mutex menu_sounds_mutex;
+MenuSounds menu_sounds;
 s64 lobby_name_read_ms = 0;
 s64 title_load_ms = 0; // the title's last save load (CharacterNameReadable)
 std::atomic<s64> save_opened_ms{0};
@@ -536,6 +539,7 @@ bool TakeLobbyMessage(const bbcoop::Envelope& envelope) {
         team_gate.TakeLobby(envelope.lobby_state());
         NoteTeamRules(envelope.lobby_state(), lobby_member);
         if (!envelope.lobby_state().notice().empty()) {
+            lobby_refusals.fetch_add(1, std::memory_order_relaxed);
             LOG_WARNING(Debug, "Co-op team lobby: the server refused: {}",
                         envelope.lobby_state().notice());
         }
@@ -1665,6 +1669,7 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
     if (!team_switch) {
         return false;
     }
+    TickTeamMenuSounds();
     TeamGate::Decision decision;
     std::string me;
     bool new_party = false;
@@ -2042,6 +2047,37 @@ void TeamMenu(bool open, bool from_page) {
 
 bool TeamMenuOpen() {
     return team_menu_open.load(std::memory_order_relaxed);
+}
+
+bool TeamMenuFromPage() {
+    std::scoped_lock lock{team_back_mutex};
+    return team_menu_open.load(std::memory_order_relaxed) && team_menu_from_page;
+}
+
+void TeamMenuSound(MenuSound sound) {
+    std::scoped_lock lock{menu_sounds_mutex};
+    menu_sounds.Ask(sound, SteadyMilliseconds());
+}
+
+void TickTeamMenuSounds() {
+    std::optional<MenuSound> sound;
+    {
+        std::scoped_lock lock{menu_sounds_mutex};
+        sound = menu_sounds.Take(SteadyMilliseconds());
+    }
+    if (!sound) {
+        return;
+    }
+    const s32 id = SystemSoundOf(*sound);
+    const bool played = PlayGameSystemSound(id);
+    if (CoopTraceOn()) {
+        LOG_INFO(Debug, "Co-op team menu: the game's menu sound {}{}", id,
+                 played ? "" : " not played (no sound object yet)");
+    }
+}
+
+u32 TeamLobbyRefusals() {
+    return lobby_refusals.load(std::memory_order_relaxed);
 }
 
 bool TeamWorldListAsked() {

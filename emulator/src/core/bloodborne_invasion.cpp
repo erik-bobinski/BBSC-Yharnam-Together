@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <charconv>
 
+#include "coop/hunter_name.h"
+
 namespace Core::Bloodborne {
 
 bool IsHostileMember(const MemberVitals& member) {
@@ -346,7 +348,7 @@ void InvadedTeam::TakeJoined(const bbcoop::InvaderJoined& joined, s64) {
     id = joined.id();
     member = joined.member();
     target = joined.target();
-    name = joined.name().empty() ? joined.member() : joined.name();
+    name = joined.name().empty() ? std::string{BloodborneCoop::UnknownHunter} : joined.name();
     end_reason = bbcoop::InvasionEnd::NONE;
 }
 

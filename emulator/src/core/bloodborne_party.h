@@ -4664,12 +4664,21 @@ constexpr std::array<u8, 6> HudLockCursorYStore{0x89, 0x88, 0x00, 0x15, 0x00, 0x
 // [0x05562FD8], esi: the sound) plays one of the ids of its table (60 of them at 0x04733830; any
 // other does nothing): 0 the cursor's tick (a list's selection moving, e.g. 0x015CA596), 100 and
 // 200 a page's confirm and cancel, 300 an item got (the item popup's push calls it, 0x016D8981),
-// 400 a number stepping. A ping coming in plays the cursor's tick: the quietest.
+// 400 a number stepping. A ping coming in plays the cursor's tick: the quietest. The newer menus'
+// own names for them (0x01B26E05: 決定, 0x01B26B5F: キャンセル, 0x01B1E9D9: エラー) say the same of 100 and
+// 200, and 1050 is an error's: something chosen that cannot be. What they play, logged at the
+// function in the System menu: a page or a dialog coming up 1000, going 1010 (Circle), a dialog's No
+// 200, another row, and a row's value changed with Left or Right, 0.
 constexpr u64 SystemSoundOffset = 0x01774690;
 constexpr std::array<u8, 8> SystemSoundPrologue{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56};
 constexpr u64 SystemSoundPointerOffset = 0x05562FD8;
 constexpr s32 SystemSoundCursor = 0;
+constexpr s32 SystemSoundConfirm = 100;
+constexpr s32 SystemSoundCancel = 200;
 constexpr s32 SystemSoundItemGot = 300;
+constexpr s32 SystemSoundPageOpens = 1000;
+constexpr s32 SystemSoundPageCloses = 1010;
+constexpr s32 SystemSoundError = 1050;
 constexpr s64 LockOnReleaseGapMs = 600;
 bool ReleasesLockOn(s32 cursor, s64 now_ms, std::optional<s64> last_press_ms);
 // R1 or R2 going down between two reads of the pad: an attack, which may be a revive hit.
