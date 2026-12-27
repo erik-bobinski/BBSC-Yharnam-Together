@@ -563,5 +563,10 @@
  "Enemy damage": "Düşman hasarı",
  "Enemy poise": "Düşman dengesi",
  "Friendly fire": "Dost ateşi",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Daha zorlu bir av için: takım arkadaşlarının saldırıları her zaman birbirine hasar verir. Bir takım arkadaşının öldürücü darbesi diğer ölümler gibi sayılır."
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "Daha zorlu bir av için: takım arkadaşlarının saldırıları her zaman birbirine hasar verir. Bir takım arkadaşının öldürücü darbesi diğer ölümler gibi sayılır.",
+ "Report a bug": "Hata bildir",
+ "Saving a bug report...": "Hata raporu kaydediliyor...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "Hata raporu kaydedildi. Başlatıcıdaki \"Destek paketi\" ile gönder.",
+ "Could not save the bug report. Is the disk full?": "Hata raporu kaydedilemedi. Disk dolu mu?",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Az önce bir şey ters gittiyse: son yarım dakikanın görüntülerini, tuşlarını, günlüğü ve oyunun durumunu kaydeder. Başlatıcıdaki \"Destek paketi\" ile gönder. F9 bunu hemen yapar; {L3} + {R3} basılıyken {Down} da öyle."
 }

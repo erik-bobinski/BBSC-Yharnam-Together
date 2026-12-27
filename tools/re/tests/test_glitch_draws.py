@@ -33,6 +33,31 @@ class GlitchDraws(unittest.TestCase):
             draws = tool.parse(folder / 'draws.txt')
             return tool.check(draws[0], tool.Memory(folder / 'draws.bin'))
 
+    def test_an_empty_buffer_many_draws_share(self):
+        draw = {'buf': [{'stage': 'a', 'slot': 1, 'at': 0x1000, 'size': 8}], 'vb': [], 'ib': None}
+        with tempfile.TemporaryDirectory() as folder:
+            (path := pathlib.Path(folder) / 'draws.bin').write_bytes(struct.pack('<QQ', 0x1000, 8) + bytes(8))
+            memory = tool.Memory(path)
+        self.assertEqual(tool.shared([draw] * 8), set())
+        self.assertEqual(tool.shared([draw] * 9), {0x1000})
+        self.assertEqual(len(tool.check(draw, memory)), 1)
+        self.assertEqual(tool.check(draw, memory, memory, {0x1000}), [])
+
+    def test_three_frames(self):
+        record = lambda at, *values: struct.pack('<QQ', at, len(values) * 4) + struct.pack(f'<{len(values)}f', *values)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            for name in ('draws.txt', 'draws-2.txt', 'draws-3.txt'):
+                (folder / name).write_text('')
+            (folder / 'draws.bin').write_bytes(record(0x1000, 1, 2) + record(0x2000, 3))
+            (folder / 'draws-2.bin').write_bytes(record(0x2000, 4))
+            (folder / 'draws-3.bin').write_bytes(b'')
+            (folder / 'gpu-3.bin').write_bytes(record(0x1000, 9, 9))
+            self.assertEqual(tool.frames(folder), [1, 2, 3])
+            seen = [[struct.unpack('<f', memory.read(at, 4))[0] for memory in tool.load(folder, frame) for at in (0x1000, 0x2000)]
+                    for frame in (1, 2, 3)]
+        self.assertEqual(seen, [[1, 3, 1, 3], [1, 4, 1, 4], [1, 4, 9, 4]])
+
     def test_a_sound_model(self):
         self.assertEqual(self.check(), [])
 

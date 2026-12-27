@@ -270,6 +270,17 @@ void bbcoop_trophy_unlocked(int32_t trophy_id);
 /* The map this game is on (packed, as the co-op log prints it; 0: none yet), for the port's
  * diagnostics lines. Reads the game's memory: not every frame. */
 uint32_t bbcoop_current_map(void);
+/* A bug report's (F9): the team's world as the server last sent it: `text` a line on what this
+ * game does with it, `on` its event flags that are on, at most `most`. The number of flags. */
+int bbcoop_report_team_world(char *text, size_t size, int32_t *on, int most);
+/* The same: where this player and its teammates stand (metres on their maps), the first one this
+ * player. The number of players. */
+typedef struct bbcoop_report_place {
+    uint32_t map; /* 0 when not known */
+    int known;
+    float x, y, z;
+} bbcoop_report_place;
+int bbcoop_report_places(bbcoop_report_place *places, int most);
 
 /* Phase 5, the team lobby (always on with co-op), for the game's own menu
  * (the team screen, bbport_overlay.cpp). Names are UTF-8; `id` is what a request names (a

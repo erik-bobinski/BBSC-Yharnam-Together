@@ -42,7 +42,8 @@ same shadNet server and backend.
   co-op time and spike warnings stay. For a bug report the player sets `coop_trace=1` in
   bbport.ini (`BB_COOP_TRACE=1`): the co-op trace and the info lines come back. Work done only
   for an info line (a position trail, a hand-out list, talk answers, HTTP request dumps) checks
-  `LOG_INFO_ON()` first. Dev and rig builds log as before.
+  `LOG_INFO_ON()` first. Dev and rig builds log as before. Every build keeps its newest 4 MiB of
+  lines, info ones too, in memory for a bug report (below).
 
 ## Build
 
@@ -128,7 +129,7 @@ the Insert menu (the launcher's Window card edits the same keys):
 ## The game's fixed heaps
 
 The 1.09 eboot sizes its heaps from a table at 0x04b36dc8 and never grows them. `ReportGxHeaps`
-prints the GX heaps' free space with the Perf line; the glitch report below records all four.
+prints the GX heaps' free space with the Perf line; the bug report below records all four.
 
 | Heap | Size in the table | Object (from the image base) | Free bytes |
 |---|---|---|---|
@@ -160,21 +161,41 @@ The log's Perf lines have `Readbacks: N met a copy of the game's not done yet`. 
 is the old rule; `BB_READBACK_CHECK=1` reads every readback again, in order, and counts the ones
 that brought old bytes (slow, for tests).
 
-## Glitch report (F9)
+## Bug reports (F9)
 
-F9 saves what the game was doing to `user\log\glitch-<time>`, in every build, for bugs that take
-hours to show and are gone after a restart. The game asks for one itself, once, when 500 draws a
-second have no tables or the GPU-visible GX heap is full. `BB_GLITCH_REPORT=0` turns both off.
+F9 saves what the game was doing to `user\log\glitch-<time>`, in every build: for any bug, also one
+that takes hours to show, is over by the time the player reacts or is gone after a restart. So do
+D-pad down with L3+R3 held, and "Report a bug" in the port's menu. The game asks for one itself,
+once, when 500 draws a second have no tables or the GPU-visible GX heap is full. Nothing is sent
+anywhere: the launcher's Support bundle takes the newest three along. `BB_GLITCH_REPORT=0` turns it
+all off.
 
-- `small.zip`: what to send. It holds the picture, `state.txt` (map, party, heaps), `flight.csv` (a
-  line a second for the last ten minutes: frame rate, worst frame, heaps, skipped draws, party),
-  `frame.txt` and `draws.txt` (every pass and draw of one frame), `console.txt` and `shad_log.txt`.
-- `draws.bin`: the game's memory that frame's draws read (vertices, indices, constants), which
-  `draws.txt` points into, and `gpu.bin`: the vertices and indices as the GPU had them (animated ones
+- `small.zip`: what to send, a few MB. Its texts name no player, id, address, password or user
+  folder (`<player 1a2b>` is the same player in every report of a session); its pictures show what
+  was on screen. It holds:
+  - `before\`: a picture every half second of the last 30 seconds; `after\`: the next 16 frames, for
+    what flickers; named by the seconds from the press. The game without the port's overlay.
+    `picture.jpg`: the screen, overlay and all;
+  - `state.txt`: build, place, team, rules, altars, heaps; `flags.bin`: every event flag (doors,
+    lamps, bosses, items); `team-flags.txt`: the ones the server's world has on;
+  - `detail.txt`: the log up to the press, seconds first, with the info lines a release's file
+    leaves out; `console.txt` and `shad_log.txt`;
+  - `flight.csv` (a line a second for the last ten minutes: frame rate, worst frame, heaps, skipped
+    draws, party); `moves.txt`: where everybody stood, ten times a second while anybody moves;
+    `input.txt`: the pad's last two minutes, which `BB_PAD_REPLAY` plays back;
+    `settings.ini`;
+  - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`.
+- `tools/re/glitch_state.py <report> [<a teammate's>]` reads all that from a folder, a small.zip or a
+  support bundle: the state, the log's troubles, the longest frames, what the server's world has
+  and this game has not, and the flags two players' games differ in. `--sheet out.jpg` puts the
+  pictures on one sheet.
+- `draws.bin`, `draws-2.bin`, `draws-3.bin`: the game's memory that three frames in a row read
+  (vertices, indices, constants; the later ones only what changed), which `draws.txt` points into.
+  `gpu.bin`, `gpu-2.bin`, `gpu-3.bin`: vertices, indices and bones as the GPU had them (animated ones
   never reach the game's memory). `tools/re/glitch_draws.py <folder> --than <a healthy report>` lists
-  the draws with bad data.
+  the draws with bad data, frame by frame. The newest three reports keep these.
 - `memory.bin`: the game's memory without its texture and model heaps, for the newest two reports
-  and with 8 GB of free disk space or more.
+  and with 8 GB of free disk space or more. The newest 20 reports are kept.
 
 ## Rig
 

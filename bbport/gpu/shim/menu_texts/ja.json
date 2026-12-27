@@ -563,5 +563,10 @@
  "Enemy damage": "敵のダメージ",
  "Enemy poise": "敵の強靭度",
  "Friendly fire": "フレンドリーファイア",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "より厳しい狩りのために：仲間の攻撃が常に互いにダメージを与えます。仲間によるとどめは通常の死と同じ扱いです。"
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "より厳しい狩りのために：仲間の攻撃が常に互いにダメージを与えます。仲間によるとどめは通常の死と同じ扱いです。",
+ "Report a bug": "不具合を報告",
+ "Saving a bug report...": "不具合の報告を保存中...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "不具合の報告を保存しました。ランチャーの 「サポート用パッケージ」 で送ってください。",
+ "Could not save the bug report. Is the disk full?": "不具合の報告を保存できませんでした。ディスクの空き容量を確認してください。",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "問題が起きた直後に：直前30秒間の画像、入力、ログ、ゲームの状態を保存します。ランチャーの 「サポート用パッケージ」 で送ってください。F9、または {L3} + {R3} を押したまま{Down} でもすぐに保存できます。"
 }

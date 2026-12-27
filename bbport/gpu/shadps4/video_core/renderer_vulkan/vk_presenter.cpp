@@ -18,6 +18,7 @@
 #include "bbport_timeline.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
+#include "video_core/renderer_vulkan/vk_report_pictures.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/texture_cache/image.h"
 
@@ -45,6 +46,7 @@
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include "bbport_glitch_report.h"
+#include "bbport_jpeg.h"
 #include <vk_mem_alloc.h>
 #ifdef MemoryBarrier
 #undef MemoryBarrier // bbport: winnt.h macro (through fmt), clashes with vk::MemoryBarrier
@@ -537,6 +539,17 @@ static void RecordShot(const Instance& instance, Scheduler& scheduler, vk::Comma
                 saved = std::fclose(file) == 0 && saved;
             }
             mz_free(png);
+        }
+        // A bug report's goes to its small zip too: a tenth of the PNG's size.
+        if (constexpr std::string_view report = "picture.png"; path.ends_with(report)) {
+            const std::string jpeg = BbJpeg::Encode(pixels, int(width), int(height), size_t(width) * 4, false, 92);
+            const std::string to = path.substr(0, path.size() - 3) + "jpg", part = to + ".tmp";
+            if (FILE* file = std::fopen(part.c_str(), "wb")) {
+                std::fwrite(jpeg.data(), 1, jpeg.size(), file);
+                std::fclose(file);
+                std::error_code ec;
+                std::filesystem::rename(part, to, ec);
+            }
         }
         vmaDestroyBuffer(allocator, buffer, allocation);
         if (saved) {
@@ -1383,6 +1396,9 @@ void Presenter::PresentFrame(Frame* frame, bool is_reusing_frame, bool is_game_f
                          vk::ImageLayout::eTransferDstOptimal,
                          MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
                          vk::Filter::eLinear);
+        // bbport: the bug report's small pictures of the last half minute (shim/bbport_glitch_report.h).
+        ReportPictures::Record(instance, scheduler, cmdbuf, frame->image, frame->width, frame->height,
+                               swapchain.GetSurfaceFormat().format);
         // bbport: the settings menu / FPS counter over the frame, at display resolution.
         BbGameMenu::Poll(); // the port's pages in the game's System menu
         const bool overlay = BbOverlay::Visible();

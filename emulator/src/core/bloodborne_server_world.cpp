@@ -3271,6 +3271,29 @@ std::vector<s32> TeamWorldFlagsOnForGuest() {
     return WorldFlagsOf(*team_world).on;
 }
 
+TeamWorldForReport DescribeTeamWorld() {
+    // A game that is stuck may hold the lock: the report goes on without this.
+    std::unique_lock lock{team_mutex, std::defer_lock};
+    for (int tries = 0; !lock.try_lock(); ++tries) {
+        if (tries == 50) {
+            return {.text = "team world: its lock is held\n"};
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    TeamWorldForReport report;
+    const bool known = team_world && team_world->exists();
+    report.text = fmt::format(
+        "team world: {}, this game {}, {}{}{}{}\n",
+        known ? fmt::format("version {} from the server", team_world->version()) : "none from the server",
+        team_host ? "leads it" : "follows it", team_world_taken ? "taken by this save" : "not taken by this save",
+        team_world_due ? ", due at the next load" : "", personal_world_due ? ", the save's own world due" : "",
+        team_host ? fmt::format(", {} flags last reported", team_world_reported.on.size()) : "");
+    if (known) {
+        report.on = WorldFlagsOf(*team_world).on;
+    }
+    return report;
+}
+
 void TickTeamWorld(s64 now_ms) {
     if (!team_switch) {
         return;

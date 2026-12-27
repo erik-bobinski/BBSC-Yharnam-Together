@@ -5,7 +5,8 @@
 // whatever BB_LOG_LEVEL asks, unless the player turned on the bug-report switch (bbport.ini
 // coop_trace=1, which run.py passes as BB_COOP_TRACE=1): then it keeps BB_LOG_LEVEL's lines from
 // info on, as a dev build does. Each case runs in a process of its own: the log reads its
-// settings once.
+// settings once. A bug report (F9, bbport_glitch_report.h) has the info lines all the same: the
+// newest are kept in memory, unless BB_GLITCH_REPORT=0.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#include "bbport_glitch_report.h"
 #include "common/logging/log.h"
 
 #if !BB_PRODUCTION
@@ -66,6 +68,7 @@ static int Game(const char* path, const char* coop_trace) {
     SetVariable("BB_LOG_LEVEL", "trace"); // the most a launcher could ask for
     SetVariable("BB_GPU_LOG", "critical");
     if (*coop_trace) SetVariable("BB_COOP_TRACE", coop_trace);
+    if (std::string{coop_trace} == "no-reports") SetVariable("BB_GLITCH_REPORT", "0");
     LOG_TRACE(Debug, "trace line {}", Count());
     LOG_DEBUG(Debug, "debug line {}", Count());
     LOG_INFO(Debug, "info line");
@@ -73,10 +76,15 @@ static int Game(const char* path, const char* coop_trace) {
     LOG_ERROR(Debug, "error line");
     LOG_CRITICAL(Debug, "critical line");
     LOG_NOTICE(Loader, "notice line");
-    const bool info_on = Common::Log::ShouldLog(Common::Log::Level::info);
     const std::string trace{coop_trace};
-    if (info_on != (trace == "1" || trace == "on")) return 4;
-    return evaluated == 0 ? 0 : 3;
+    if (LOG_INFO_ON() != (trace == "1" || trace == "on")) return 4;
+    if (evaluated != 0) return 3;
+    const bool reports = trace != "no-reports";
+    const std::string kept = BbGlitch::LogBefore(BbGlitch::NowMs());
+    if ((kept.find("info line") != std::string::npos) != reports) return 5;
+    if ((kept.find("critical line") != std::string::npos) != reports) return 6;
+    if (kept.find("debug line") != std::string::npos) return 7;
+    return Common::Log::ShouldLog(Common::Log::Level::info) == reports ? 0 : 8;
 }
 
 static std::vector<std::string> RunGame(const char* self, const std::filesystem::path& path,
@@ -127,6 +135,9 @@ int main(int argc, char** argv) {
     const auto other = RunGame(argv[0], folder / "zero" / "shad_log.txt", "0");
     CHECK(other.size() == 4);
     CHECK(!Has(other, "info line"));
+
+    // No bug reports: nothing is kept for one.
+    CHECK(RunGame(argv[0], folder / "no-reports" / "shad_log.txt", "no-reports").size() == 4);
 
     std::filesystem::remove_all(folder, ignored);
     if (failures != 0) {

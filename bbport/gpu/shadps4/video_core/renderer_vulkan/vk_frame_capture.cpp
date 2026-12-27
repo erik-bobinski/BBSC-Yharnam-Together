@@ -4,13 +4,16 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <mutex>
 #include <thread>
-#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
+
+#include <xxhash.h>
 
 #include "bbport_glitch_report.h"
 #include "video_core/renderer_vulkan/vk_common.h"
@@ -46,23 +49,35 @@ std::vector<std::string> pending_buffers;
 
 /// A glitch report's capture: a line per draw in draws.txt, its buffers' memory in draws.bin as
 /// records of address, size and bytes (memory.bin's format), each 4 KiB page once: a model's
-/// vertices are bound several times over, an attribute each.
+/// vertices are bound several times over, an attribute each. Of ReportFrames frames in a row, as a
+/// broken picture may flicker: draws-2.txt and draws-2.bin on, where the .bin has only the pages
+/// that are not as the frame before had them.
 struct FullCapture {
     std::string folder; ///< empty: none
+    u32 frame{1};
     std::string text, pending;
-    std::vector<u8> bytes;
-    std::unordered_set<u64> pages; ///< in `bytes`
+    std::deque<std::vector<u8>> chunks; ///< the .bin: hundreds of MiB, which one vector would copy as it grows
+    u64 size{};
+    std::unordered_set<u64> pages; ///< looked at for this frame
+    std::unordered_map<u64, u64> written; ///< each page's hash as last written, this frame or before
     u32 draws{};
     u64 own{1};
 };
 FullCapture full;
 constexpr u64 MaxFullBytes = 512ull << 20, MaxBufferBytes = 8ull << 20;
+constexpr u32 ReportFrames = 3;
 
 void Record(u64 address, const void* data, u64 size) {
+    constexpr u64 Chunk = 16ull << 20;
     const u64 head[2] = {address, size};
+    if (full.chunks.empty() || full.chunks.back().size() + sizeof(head) + size > Chunk) {
+        full.chunks.emplace_back().reserve(Chunk);
+    }
+    auto& bytes = full.chunks.back();
     const auto* from = static_cast<const u8*>(data);
-    full.bytes.insert(full.bytes.end(), reinterpret_cast<const u8*>(head), reinterpret_cast<const u8*>(head + 1) + 8);
-    full.bytes.insert(full.bytes.end(), from, from + size);
+    bytes.insert(bytes.end(), reinterpret_cast<const u8*>(head), reinterpret_cast<const u8*>(head) + sizeof(head));
+    bytes.insert(bytes.end(), from, from + size);
+    full.size += sizeof(head) + size;
 }
 
 /// Keeps `size` bytes of the game's memory at `address`; what draws.txt says of it: nothing, or
@@ -77,31 +92,45 @@ const char* Keep(VAddr address, u64 size) {
         if (full.pages.contains(page)) {
             continue;
         }
-        if (full.bytes.size() + Page > MaxFullBytes) {
+        if (full.size + Page > MaxFullBytes) {
             return " full";
         }
         full.pages.insert(page);
-        Record(page * Page, reinterpret_cast<const void*>(page * Page), Page);
+        const auto* data = reinterpret_cast<const char*>(page * Page);
+        const u64 hash = XXH3_64bits(data, Page);
+        const auto [known, fresh] = full.written.try_emplace(page, hash);
+        if (fresh || std::exchange(known->second, hash) != hash) {
+            Record(page * Page, data, Page);
+        }
     }
     return kept < size ? " cut" : "";
 }
 
+/// "draws.txt" of the first frame, "draws-2.txt" of the second.
+std::string FrameName(const char* name, u32 frame, const char* end) {
+    return frame == 1 ? std::format("{}{}", name, end) : std::format("{}-{}{}", name, frame, end);
+}
+
 void WriteFull() {
-    // Hundreds of MiB: not on the GPU thread.
-    std::thread([capture = std::exchange(full, {})] {
-        for (const auto& [name, data, size] :
-             {std::tuple<const char*, const void*, size_t>{"draws.bin", capture.bytes.data(), capture.bytes.size()},
-              {"draws.tmp", capture.text.data(), capture.text.size()}}) {
-            if (FILE* f = std::fopen((capture.folder + name).c_str(), "wb")) {
-                std::fwrite(data, 1, size, f);
-                std::fclose(f);
+    // Hundreds of MiB: not on the GPU thread. The next frame's starts from this one's pages.
+    FullCapture next{.folder = full.folder, .frame = full.frame + 1, .written = std::move(full.written)};
+    std::thread([capture = std::exchange(full, std::move(next))] {
+        const std::string text = FrameName("draws", capture.frame, ".txt"), part = text + ".tmp";
+        if (FILE* f = std::fopen((capture.folder + FrameName("draws", capture.frame, ".bin")).c_str(), "wb")) {
+            for (const auto& bytes : capture.chunks) {
+                std::fwrite(bytes.data(), 1, bytes.size(), f);
             }
+            std::fclose(f);
+        }
+        if (FILE* f = std::fopen((capture.folder + part).c_str(), "wb")) {
+            std::fwrite(capture.text.data(), 1, capture.text.size(), f);
+            std::fclose(f);
         }
         // Whole under its name: the report waits for it.
         std::error_code ec;
-        std::filesystem::rename(capture.folder + "draws.tmp", capture.folder + "draws.txt", ec);
-        std::printf("Frame capture: %u draws, %zu MiB of their buffers\n", capture.draws,
-                    capture.bytes.size() >> 20);
+        std::filesystem::rename(capture.folder + part, capture.folder + text, ec);
+        std::printf("Frame capture: frame %u, %u draws, %zu MiB of their buffers\n", capture.frame, capture.draws,
+                    size_t(capture.size >> 20));
     }).detach();
 }
 
@@ -155,7 +184,7 @@ void Write(VAddr presented) {
     const char* dir = std::getenv("BB_CAPTURE_DIR");
     const std::string path =
         !full.folder.empty()
-            ? full.folder + "frame.txt"
+            ? full.folder + FrameName("frame", full.frame, ".txt")
             : std::format("{}/frame_{}.txt", dir ? dir : ".", static_cast<long long>(std::time(nullptr)));
     FILE* f = std::fopen(path.c_str(), "w");
     if (!f) {
@@ -264,20 +293,26 @@ void FrameCapture::BeginPass(const VideoCore::ImageInfo* const* colors, u32 num_
     if (display && new_pass) {
         if (state.load(std::memory_order_relaxed) == Recording) {
             Write(last_presented.load(std::memory_order_relaxed));
+            bool more = false;
             if (!full.folder.empty()) {
                 WriteFull();
+                more = full.frame <= ReportFrames;
             }
-            entries.clear();
-            pending_sampled.clear();
-            pending_buffers.clear();
-            state.store(Idle, std::memory_order_release);
-            return;
+            if (!more) {
+                full = {};
+                entries.clear();
+                pending_sampled.clear();
+                pending_buffers.clear();
+                state.store(Idle, std::memory_order_release);
+                return;
+            }
+            pass_open = false; // this pass starts the next frame
         }
         entries.clear();
         pending_sampled.clear();
         pending_buffers.clear();
         pass_open = false;
-        {
+        if (full.folder.empty()) {
             std::scoped_lock lk{full_mutex};
             full = {.folder = std::exchange(full_wanted, {})};
         }
@@ -372,8 +407,8 @@ bool FrameCapture::Full() {
     return Active() && !full.folder.empty();
 }
 
-std::string FrameCapture::Folder() {
-    return full.folder;
+std::string FrameCapture::GpuFile() {
+    return full.folder + FrameName("gpu", full.frame, ".bin");
 }
 
 void FrameCapture::Vertices(u32 slot, VAddr address, u32 stride, u32 records, u64 size) {

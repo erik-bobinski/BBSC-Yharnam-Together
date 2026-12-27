@@ -563,5 +563,10 @@
  "Enemy damage": "적의 대미지",
  "Enemy poise": "적의 강인도",
  "Friendly fire": "아군 공격",
- "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "더 어려운 사냥을 위해: 팀원의 공격이 항상 서로에게 피해를 줍니다. 팀원의 마지막 일격은 다른 죽음과 똑같이 처리됩니다."
+ "For a harder hunt: teammates' attacks hurt each other at all times. A teammate's killing blow counts as any other death.": "더 어려운 사냥을 위해: 팀원의 공격이 항상 서로에게 피해를 줍니다. 팀원의 마지막 일격은 다른 죽음과 똑같이 처리됩니다.",
+ "Report a bug": "버그 신고",
+ "Saving a bug report...": "버그 보고서를 저장하는 중...",
+ "Bug report saved. Send it with the launcher's Support bundle.": "버그 보고서를 저장했습니다. 런처의 ‘지원 패키지’로 보내 주세요.",
+ "Could not save the bug report. Is the disk full?": "버그 보고서를 저장하지 못했습니다. 디스크가 가득 찼나요?",
+ "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "방금 문제가 생겼을 때: 최근 30초의 화면, 입력, 로그, 게임 상태를 저장합니다. 런처의 ‘지원 패키지’로 보내 주세요. F9를 누르거나 {L3} + {R3}를 누른 채 {Down}을 눌러도 바로 저장됩니다."
 }

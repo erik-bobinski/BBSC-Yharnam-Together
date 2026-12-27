@@ -35,6 +35,9 @@ int bbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8);
 int bbgpu_text_input_poll(char *out_utf8, uint64_t size);
 /* From the game's pad reads (its own thread): runs the save editor page's queued changes. */
 void bbgpu_game_thread_tick(void);
+/* The pad as the game gets it, for a bug report's last two minutes of input: the four axes are the
+ * left stick's x and y, then the right one's. */
+void bbgpu_note_pad(uint32_t buttons, const uint8_t axes[4], uint8_t l2, uint8_t r2);
 /* 1 while the in-game settings menu is open: the game's pad input is held neutral. */
 int bbgpu_overlay_captures_input(void);
 /* 1 while the game should be silent: bbport.ini mute_unfocused is on and the window does not

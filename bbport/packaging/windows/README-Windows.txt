@@ -92,7 +92,10 @@ Cheats
 Problems
 - Black screen at start: Advanced -> "Clear shader cache", then start again (the first minutes
   stutter while the cache is rebuilt).
-- Send user\last_run.log with any bug report.
+- Something looks or works wrong: press F9 in the game right away (controller: hold L3+R3 and press
+  D-pad down, or L3+R3 -> Report a bug). It saves the last half minute, so it is not too late once
+  it is over. Then send the launcher's Support bundle, which has it, and say what happened.
+  The files name nobody, but the pictures show what was on your screen.
 
 Upscaling
 - DLSS: NVIDIA GeForce RTX 20 series or newer with a current driver (Graphics -> Upscaler ->

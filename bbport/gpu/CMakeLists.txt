@@ -490,7 +490,8 @@ target_include_directories(motion-shader-test PRIVATE shim shadps4 third_party/g
 target_link_libraries(motion-shader-test PRIVATE bbgpu)
 # bbport co-op: the shim's log (its file names the thread) for the tests below, with shadPS4's
 # thread helpers built apart from the tests' -Werror.
-add_library(test-log OBJECT EXCLUDE_FROM_ALL shim/common/logging/log.cpp shadps4/common/thread.cpp
+add_library(test-log OBJECT EXCLUDE_FROM_ALL shim/common/logging/log.cpp shim/bbport_report_history.cpp
+    shadps4/common/thread.cpp
     shadps4/common/error.cpp shadps4/common/string_util.cpp)
 target_include_directories(test-log PUBLIC shim shadps4)
 target_link_libraries(test-log PUBLIC fmt::fmt)
@@ -520,7 +521,7 @@ target_link_libraries(log-file-test PRIVATE test-log)
 # The same log as a production build has it (BB_PRODUCTION=1, make-release): no trace or debug
 # lines, and the file keeps warnings and worse unless coop_trace=1. Built with BB_PRODUCTION=1
 # whatever this build's mode is (-U first: no redefinition).
-add_library(test-log-production OBJECT EXCLUDE_FROM_ALL shim/common/logging/log.cpp
+add_library(test-log-production OBJECT EXCLUDE_FROM_ALL shim/common/logging/log.cpp shim/bbport_report_history.cpp
     shadps4/common/thread.cpp shadps4/common/error.cpp shadps4/common/string_util.cpp)
 target_include_directories(test-log-production PUBLIC shim shadps4)
 target_link_libraries(test-log-production PUBLIC fmt::fmt)
@@ -784,3 +785,8 @@ if (WIN32)
     target_compile_options(file-positions-test PRIVATE -UNDEBUG)
     target_link_libraries(file-positions-test PRIVATE bcrypt -pthread)
 endif()
+# The bug report's parts that need no game: its small pictures, what it leaves out, what it kept
+# from before the press, the event flags (shim/bbport_jpeg.h, shim/bbport_report_*.h).
+add_executable(bug-report-test EXCLUDE_FROM_ALL ../tests/test_bug_report.cpp)
+target_compile_options(bug-report-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(bug-report-test PRIVATE shim)

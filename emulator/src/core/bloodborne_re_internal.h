@@ -595,6 +595,10 @@ void LogJoinTaskChanges();
 void TickPlayersOnThisMap();
 // Kaniel 2026-10-17: the port's map screen's reads and trips (bloodborne_map_screen.cpp).
 void TickMapScreen();
+// A bug report's (F9): this player's map and place on it (none while loading), read by the game
+// thread every 50 ms for whoever asks.
+void TickReportPlace();
+std::pair<u32, std::optional<LampPosition>> ReportPlace();
 // Kaniel 2026-10-25: the co-op cameras (bloodborne_camera.cpp): the frame step's hook after its
 // camera manager's update, installed by InstallCoopCamera. The spectator's camera follows the
 // character with `handle` (0: the game's own camera), `name` the teammate's, for the log; the
@@ -1053,6 +1057,13 @@ void TakeTeamWorldOnArrival();
 // A team guest's copy of the team's world: its flags on (none for the team's host, or with no
 // world yet).
 std::vector<s32> TeamWorldFlagsOnForGuest();
+// A bug report's (F9): the team's world as the server last sent it (its flags on, sorted) and what
+// this game does with it, in a line. Any thread.
+struct TeamWorldForReport {
+    std::string text;
+    std::vector<s32> on;
+};
+TeamWorldForReport DescribeTeamWorld();
 // Players 2026-11-12 (Prohorov's friend, 1.4.0): a team guest's own world kept aside while it
 // plays another's (its save slot's personal_world file): its flags on, sorted (none without one,
 // or outside a team). Its own lamps stay lit for it in the session (KeepGuestLampsLit): the

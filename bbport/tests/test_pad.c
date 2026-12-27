@@ -6,6 +6,9 @@
 static int capture;
 int bbgpu_overlay_captures_input(void) { return capture; }
 void bbgpu_game_thread_tick(void) {}
+void bbgpu_note_pad(uint32_t buttons, const uint8_t axes[4], uint8_t l2, uint8_t r2) {
+    (void)buttons; (void)axes; (void)l2; (void)r2;
+}
 /* Co-op autoplay (gpu/bbcoop): what the rig's script holds now. */
 static int autoplay;
 static uint32_t autoplay_buttons;

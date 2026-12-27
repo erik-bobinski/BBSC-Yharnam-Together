@@ -1011,6 +1011,8 @@ static void sample(PadData *d) {
     /* Kaniel 2026-10-16: the team screen over the game closed: the game's page under it too. */
     if (bbcoop_team_menu_back()) d->buttons|=BTN_CIRCLE;
     touch_ids(d);
+    const uint8_t final_axes[4]={d->left_x,d->left_y,d->right_x,d->right_y};
+    bbgpu_note_pad(d->buttons,final_axes,d->l2,d->r2);
 }
 
 static ABI int32_t pad_init(void) { pthread_mutex_lock(&lock); initialized=1; pthread_mutex_unlock(&lock); return 0; }

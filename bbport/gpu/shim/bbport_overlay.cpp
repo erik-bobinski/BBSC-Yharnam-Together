@@ -2696,6 +2696,19 @@ void Menu() {
         SetOpen(false);
         bbcoop_map_menu(2);
     }
+    // F9's bug report, for a player who does not know the key or plays with a controller.
+    if (BbGlitch::Enabled() &&
+        Row("bug_report", T("Report a bug", "Сообщить об ошибке"), nullptr,
+            T("For something that just went wrong: saves pictures of the last half minute, your input, the log and "
+              "the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does "
+              "{Down} while {L3} + {R3} are held.",
+              "Если что-то пошло не так: сохраняет снимки последних тридцати секунд, ваши нажатия, журнал и "
+              "состояние игры. Отправьте это пакетом для поддержки из лаунчера. Сразу это делает F9 или {Down} "
+              "с зажатыми {L3} + {R3}."),
+            true) != 0) {
+        SetOpen(false);
+        BbGlitch::Press("the player (menu)");
+    }
     if (Row("quit", T("Quit to desktop", "Выйти на рабочий стол"), nullptr,
             T("Asks first: progress since the last autosave is lost. Holding {L3} + {R3} asks too.",
               "Сначала спросит: прогресс после последнего автосохранения теряется. Удержание {L3} + {R3} "
@@ -8308,6 +8321,12 @@ bool HandleEvent(const SDL_Event& event) {
         } else if (button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
             r3_down = down;
         }
+        // L3+R3 held and D-pad down: F9 for a controller. The menu stays as it was.
+        if (down && combo_held && button == SDL_GAMEPAD_BUTTON_DPAD_DOWN) {
+            combo_fired = true;
+            BbGlitch::Press("the player (controller)");
+            return true;
+        }
         if (down && l3_down && r3_down) {
             combo_held = true;
             combo_fired = false;
@@ -8460,7 +8479,7 @@ bool Visible() {
         SyncMousePos();
         Team::focus.fresh = true;
     }
-    return initialized && (menu_open || quit_open || prompt_active || BbGlitch::Message() ||
+    return initialized && (menu_open || quit_open || prompt_active || BbGlitch::Message() != BbGlitch::Notice::None ||
                            BbSettings::Get().show_fps || party || compass ||
                            pings || skip_vote || invasion || rot || team_travel || Team::open ||
                            Joining::open || Map::open || FreeCamera::flying || ScriptedKeysWaiting());
@@ -8489,10 +8508,15 @@ void Tick() {
 }
 
 void TestTick() {
-    // BB_TEST_L3R3=<seconds>:<held seconds>[,...]: presses L3+R3 through the SDL event queue, so
-    // a harness run exercises the tap (settings menu) and the hold (quit box) without a pad.
-    static std::vector<std::pair<double, bool>> presses = [] {
-        std::vector<std::pair<double, bool>> parsed;
+    // BB_TEST_L3R3=<seconds>:<held seconds>[d][,...]: presses L3+R3 through the SDL event queue, so
+    // a harness run exercises the tap (settings menu) and the hold (quit box) without a pad; with d,
+    // D-pad down halfway through it (a bug report).
+    struct TestPress {
+        double at;
+        bool down, dpad;
+    };
+    static std::vector<TestPress> presses = [] {
+        std::vector<TestPress> parsed;
         const char* env = std::getenv("BB_TEST_L3R3");
         for (const char* at = env; at && *at;) {
             char* end = nullptr;
@@ -8501,8 +8525,13 @@ void TestTick() {
                 break;
             }
             const double held = std::strtod(end + 1, &end);
-            parsed.emplace_back(start, true);
-            parsed.emplace_back(start + held, false);
+            parsed.push_back({start, true, false});
+            if (*end == 'd') {
+                parsed.push_back({start + held * 0.4, true, true});
+                parsed.push_back({start + held * 0.6, false, true});
+                ++end;
+            }
+            parsed.push_back({start + held, false, false});
             at = *end == ',' ? end + 1 : end;
         }
         return parsed;
@@ -8510,17 +8539,19 @@ void TestTick() {
     static const auto test_start = std::chrono::steady_clock::now();
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - test_start).count();
-    while (initialized && !presses.empty() && elapsed >= presses.front().first) {
-        const bool down = presses.front().second;
+    while (initialized && !presses.empty() && elapsed >= presses.front().at) {
+        const auto [at, down, dpad] = presses.front();
         presses.erase(presses.begin());
-        for (const u8 button : {SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK}) {
+        const std::vector<u8> buttons = dpad ? std::vector<u8>{SDL_GAMEPAD_BUTTON_DPAD_DOWN}
+                                             : std::vector<u8>{SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK};
+        for (const u8 button : buttons) {
             SDL_Event event{};
             event.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
             event.gbutton.button = button;
             event.gbutton.down = down;
             SDL_PushEvent(&event);
         }
-        std::printf("Overlay: test L3+R3 %s at %.1f s\n", down ? "down" : "up", elapsed);
+        std::printf("Overlay: test %s %s at %.1f s\n", dpad ? "D-pad down" : "L3+R3", down ? "down" : "up", elapsed);
     }
 
     static std::vector<double> times = [] {
@@ -8658,7 +8689,15 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, v
     if (TeamTravel::shown && !menu_open && !quit_open && !Team::open && !Joining::open && !Map::open) {
         TeamTravel::Draw(ImGui::GetIO().DisplaySize);
     }
-    if (const char* line = BbGlitch::Message()) {
+    if (const auto notice = BbGlitch::Message(); notice != BbGlitch::Notice::None) {
+        using Ui::T;
+        const char* line =
+            notice == BbGlitch::Notice::Saving ? T("Saving a bug report...", "Сохраняем отчёт об ошибке...")
+            : notice == BbGlitch::Notice::Saved
+                ? T("Bug report saved. Send it with the launcher's Support bundle.",
+                    "Отчёт об ошибке сохранён. Отправьте его пакетом для поддержки из лаунчера.")
+                : T("Could not save the bug report. Is the disk full?",
+                    "Не удалось сохранить отчёт об ошибке. Возможно, диск заполнен.");
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         const float size = display.y / 45.0f;
         ImFont* font = MenuArt::Font();

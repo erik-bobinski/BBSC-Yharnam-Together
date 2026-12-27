@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// bbport: a glitch report. F9 (or the game itself, once what comes before a broken picture shows up)
-// saves what is needed to find the cause of what is on screen, in user/log/glitch-<time>:
-//   picture.png   the frame as shown
-//   frame.txt     its passes; draws.txt and draws.bin: every draw with its vertices, indices, constants
-//                 and bones as the game gave them
-//   state.txt     map, party, heaps, counters; flight.csv: the same each second for ten minutes back
-//   console.txt, shad_log.txt
+// bbport: a bug report. F9 (or the game itself, once what comes before a broken picture shows up)
+// saves what is needed to find the cause of what just went wrong, in user/log/glitch-<time>:
+//   before/       a picture every half second of the last half minute; after/: the next 16 frames
+//   picture.png   the screen as shown
+//   detail.txt    the log's last lines, the ones a release's file leaves out too
+//   input.txt     the pad's last two minutes, as BB_PAD_REPLAY plays them back
+//   moves.txt     where this player and its teammates stood, ten times a second while anybody moves
+//   state.txt     build, place, team, rules, altars, heaps, counters; flags.bin: every event flag;
+//                 team-flags.txt: the ones the server's world has on
+//   flight.csv    frame rate, heaps and party each second for ten minutes back
+//   frame.txt     a frame's passes; draws.txt, draws.bin and gpu.bin: every draw with its vertices,
+//                 indices, constants and bones as the game and the GPU had them; -2 and -3 the two
+//                 frames after it
+//   console.txt, shad_log.txt, settings.ini
 //   memory.bin    the game's memory but for textures and models (big; stays on this PC)
-//   small.zip     all but draws.bin and memory.bin, to send
+//   small.zip     what to send: no names, ids, addresses or passwords in its texts, and without the
+//                 .bin files but flags.bin
 // Nothing is sent anywhere. BB_GLITCH_REPORT=0 turns it off.
 #pragma once
 
@@ -40,6 +48,14 @@ private:
     bool told_skips_ = false, told_heap_ = false;
 };
 
+bool Enabled();
+/// The steady clock's milliseconds: every time in a report counts from the press.
+int64_t NowMs();
+/// What went on before a report (bbport_report_history.h): the log's lines, then as text.
+void NoteLine(std::string line);
+std::string LogBefore(int64_t now);
+std::string PadBefore(int64_t now);
+
 /// Each presented frame: frame times for the flight recorder (starts it).
 void OnFlip();
 /// Starts a report unless one is being written. Any thread.
@@ -48,7 +64,8 @@ void Press(const char* why);
 std::string TakeCapture();
 /// The path of a picture wanted of the next presented frame, once per report: the presenter.
 std::string TakePicture();
-/// The overlay's line while there is something to say, else nullptr.
-const char* Message();
+/// What the overlay says of a report for a moment.
+enum class Notice { None, Saving, Saved, Failed };
+Notice Message();
 
 } // namespace BbGlitch

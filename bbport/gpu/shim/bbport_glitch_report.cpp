@@ -12,6 +12,8 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <future>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -19,8 +21,13 @@
 #include <sys/uio.h>
 #include <unistd.h>
 #include "../bbcoop.h"
+#include "bbcoop_revision.h"
 #include "bbport_guest_hooks.h"
 #include "bbport_null_tables.h"
+#include "bbport_report_flags.h"
+#include "bbport_report_history.h"
+#include "bbport_report_scrub.h"
+#include "video_core/renderer_vulkan/vk_report_pictures.h"
 
 extern "C" int runtime_memory_vma_info(uintptr_t address, int* prot, int* type, uintptr_t* end);
 
@@ -30,32 +37,23 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
 std::atomic<uint32_t> frames{0}, worst_us{0};
-std::atomic<int64_t> message_until{0};
-std::atomic<const char*> message{nullptr};
+std::atomic<int64_t> message_from{0}, message_until{0};
+std::atomic<Notice> message{Notice::None};
 std::atomic<bool> busy{false};
 std::mutex wanted_mutex;
 std::string wanted_capture, wanted_picture;
 std::mutex flight_mutex;
 std::deque<std::string> flight; ///< the last ten minutes, a line a second
 constexpr size_t FlightSeconds = 600;
+constexpr size_t KeptReports = 20, KeptDraws = 3, KeptMemories = 2; ///< the newest ones (Tidy)
+BbReport::Lines moves{512u << 10}; ///< who stood where, ten times a second while anybody moves
 constexpr char FlightHeader[] = "time,map,fps,worst_ms,gx_gpu_free_kib,gx_gpu_blocks,gx_cpu_free_kib,texture_"
                                 "free_mib,model_free_mib,null_walks,draws_skipped,null_pointers,party\n";
 
-bool Enabled() {
-    static const bool on = [] {
-        const char* env = std::getenv("BB_GLITCH_REPORT");
-        return !(env && env[0] == '0');
-    }();
-    return on;
-}
-
-int64_t Ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-}
-
-void Say(const char* text, int seconds) {
-    message.store(text);
-    message_until.store(Ms() + seconds * 1000);
+void Say(Notice what, int seconds) {
+    message.store(what);
+    message_from.store(NowMs() + (what == Notice::Saving ? 200 : 0)); // not over what picture.png is of
+    message_until.store(NowMs() + seconds * 1000);
 }
 
 /// A copy of the process's own memory that does not fault on what is not there.
@@ -117,12 +115,93 @@ std::string Party() {
     return out;
 }
 
+std::mutex scrub_mutex;
+BbReport::Scrub scrub; ///< everybody this session has shown, noted as it goes: a stuck game may not say
+
+/// The players, teams and worlds the game knows of: none of them is named in what a player sends.
+void NoteNames() {
+    const auto lobby = std::make_unique<bbcoop_lobby>();
+    const bool known = bbcoop_lobby_view(lobby.get()) != 0;
+    bbcoop_panel panel{};
+    const bool party = bbcoop_party_panel(&panel) != 0;
+    std::scoped_lock lock{scrub_mutex};
+    if (party) {
+        for (int i = 0; i < std::min<int>(panel.member_count, BBCOOP_PANEL_MEMBERS); ++i) {
+            scrub.Player(panel.members[i].name);
+        }
+    }
+    if (!known) {
+        return;
+    }
+    scrub.Player(lobby->me);
+    scrub.Player(lobby->team);
+    scrub.Player(lobby->code);
+    const auto entries = [](const auto& list, int count) {
+        for (int i = 0; i < std::min<int>(count, int(std::size(list))); ++i) {
+            scrub.Player(list[i].name);
+            scrub.Player(list[i].id);
+        }
+    };
+    entries(lobby->members, lobby->member_count);
+    entries(lobby->players, lobby->player_count);
+    entries(lobby->invites, lobby->invite_count);
+    entries(lobby->friends, lobby->friend_count);
+    entries(lobby->requests, lobby->request_count);
+    entries(lobby->sent, lobby->sent_count);
+    entries(lobby->search, lobby->search_count);
+    entries(lobby->asks, lobby->ask_count);
+    entries(lobby->open_teams, lobby->open_count);
+    entries(lobby->worlds, lobby->world_count);
+    for (int i = 0; i < std::min<int>(lobby->world_count, BBCOOP_LOBBY_WORLDS); ++i) {
+        const std::string_view who = lobby->worlds[i].characters; // "Kaniel, Ada"
+        for (size_t at = 0; at < who.size();) {
+            const size_t end = std::min(who.find(", ", at), who.size());
+            scrub.Player(who.substr(at, end - at));
+            at = end + 2;
+        }
+    }
+}
+
+/// This player and its teammates: "0x23000000 -454.88 1595.57 -824.44; 0x23000000 ...".
+std::string Places() {
+    std::array<bbcoop_report_place, 1 + BBCOOP_PANEL_MEMBERS> places{};
+    const int count = bbcoop_report_places(places.data(), int(places.size()));
+    std::string out;
+    for (int i = 0; i < count; ++i) {
+        const auto& p = places[i];
+        out += (i == 0 ? "" : "; ") + Format("%#010x", p.map) + (p.known ? Format(" %.2f %.2f %.2f", p.x, p.y, p.z) : " -");
+    }
+    return out;
+}
+
 void Recorder() {
+    {
+        const auto env = [](const char* name) {
+            const char* value = std::getenv(name);
+            return std::string{value ? value : ""};
+        };
+        std::scoped_lock lock{scrub_mutex};
+        scrub.Folder(env("USERPROFILE"));
+        scrub.Folder(env("HOME"));
+        scrub.Player(env("BB_SHADNET_NPID"));
+        scrub.Secret(env("BB_SHADNET_PASSWORD"));
+        scrub.Secret(env("BB_SHADNET_SERVER_KEY"));
+    }
     Alarm alarm;
     auto last = Clock::now();
     const char* trigger = std::getenv("BB_GLITCH_TRIGGER"); // the rig: a report once this file is there
-    for (;;) {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
+    std::string stood;
+    int64_t stood_ms = 0;
+    for (int tenths = 1;; ++tenths) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (std::string places = Places(); places != stood || NowMs() - stood_ms >= 10'000) {
+            stood_ms = NowMs();
+            stood = places;
+            moves.Add(stood_ms, std::move(places));
+        }
+        if (tenths % 10 != 0) {
+            continue;
+        }
         const auto now = Clock::now();
         const double seconds = std::chrono::duration<double>(now - last).count();
         last = now;
@@ -142,6 +221,11 @@ void Recorder() {
             if (flight.size() > FlightSeconds) {
                 flight.pop_front();
             }
+        }
+        static int until_names = 0;
+        if (--until_names < 0) {
+            until_names = 15;
+            NoteNames();
         }
         if (alarm.Take(null.vertex_skips, h.gpu_free, h.gpu_blocks != 0)) {
             Press("the game: draws without their tables, or no room left in the GX heap");
@@ -206,67 +290,181 @@ uint64_t SaveMemory(const fs::path& path) {
     return written;
 }
 
+std::string Load(const fs::path& path) {
+    std::string text;
+    if (FILE* f = std::fopen(path.string().c_str(), "rb")) {
+        std::array<char, 1 << 16> part;
+        while (const size_t n = std::fread(part.data(), 1, part.size(), f)) {
+            text.append(part.data(), n);
+        }
+        std::fclose(f);
+    }
+    return text;
+}
+
+/// small.zip: what a player sends. Nobody is named in its texts (bbport_report_scrub.h), and the
+/// game's memory and the draws' data stay out of it.
 void Pack(const fs::path& folder) {
     mz_zip_archive zip{};
     if (!mz_zip_writer_init_heap(&zip, 0, 1 << 20)) {
         return;
     }
-    for (const char* name : {"picture.png", "state.txt", "flight.csv", "frame.txt", "draws.txt", "console.txt",
-                             "shad_log.txt"}) {
-        std::string text;
-        if (FILE* f = std::fopen((folder / name).string().c_str(), "rb")) {
-            std::array<char, 1 << 16> part;
-            while (const size_t n = std::fread(part.data(), 1, part.size(), f)) {
-                text.append(part.data(), n);
-            }
-            std::fclose(f);
-            mz_zip_writer_add_mem(&zip, name, text.data(), text.size(), 6);
+    const auto add = [&](const std::string& name, const std::string& data, int level) {
+        if (!data.empty()) {
+            mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), mz_uint(level));
+        }
+    };
+    for (const char* name : {"state.txt", "flight.csv", "detail.txt", "console.txt", "shad_log.txt", "settings.ini"}) {
+        std::string text = Load(folder / name);
+        std::scoped_lock lock{scrub_mutex};
+        add(name, scrub(std::move(text)), 6);
+    }
+    for (const char* name : {"picture.jpg", "input.txt", "moves.txt", "flags.bin", "team-flags.txt", "frame.txt", "frame-2.txt",
+                             "frame-3.txt", "draws.txt"}) {
+        add(name, Load(folder / name), name == std::string_view{"picture.jpg"} ? 0 : 6);
+    }
+    std::error_code ec;
+    for (const char* pictures : {"before", "after"}) {
+        for (const auto& entry : fs::directory_iterator(folder / pictures, ec)) {
+            add(std::string{pictures} + "/" + entry.path().filename().string(), Load(entry.path()), 0);
         }
     }
     void* data = nullptr;
     size_t size = 0;
     if (mz_zip_writer_finalize_heap_archive(&zip, &data, &size)) {
-        Save(folder / "small.zip", {static_cast<const char*>(data), size});
+        Save(folder / "small.tmp", {static_cast<const char*>(data), size});
         mz_free(data);
+        fs::rename(folder / "small.tmp", folder / "small.zip", ec); // whole under its name
     }
     mz_zip_writer_end(&zip);
 }
 
-void Write(std::string why) {
+/// The big files of the newest few reports only, and no more reports than anybody looks at.
+void Tidy(const fs::path& logs) {
+    std::error_code ec;
+    std::vector<fs::path> reports;
+    for (const auto& entry : fs::directory_iterator(logs, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (entry.is_directory(ec) && name.size() == 22 && name.starts_with("glitch-") && name[15] == '-') {
+            reports.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(reports, std::greater{});
+    for (size_t i = 0; i < reports.size(); ++i) {
+        if (i >= KeptReports) {
+            fs::remove_all(reports[i], ec);
+            continue;
+        }
+        for (const char* name : {"draws.bin", "draws-2.bin", "draws-3.bin", "gpu.bin", "gpu-2.bin", "gpu-3.bin"}) {
+            if (i >= KeptDraws) {
+                fs::remove(reports[i] / name, ec);
+            }
+        }
+        if (i >= KeptMemories) {
+            fs::remove(reports[i] / "memory.bin", ec);
+        }
+    }
+}
+
+/// What `make` gives, or `instead` after three seconds: a stuck game may hold a lock it waits for.
+template <typename Make>
+std::string Within(Make make, const char* instead) {
+    auto result = std::make_shared<std::promise<std::string>>();
+    auto answer = result->get_future();
+    std::thread([result, make] { result->set_value(make()); }).detach();
+    return answer.wait_for(std::chrono::seconds(3)) == std::future_status::ready ? answer.get() : instead;
+}
+
+/// Where the player stands, the team and its rules, the lit lamps.
+std::string Session() {
+    std::string out;
+    const auto map = std::make_unique<bbcoop_map>();
+    // The game thread reads the lamps while the map screen is up, every 0.4 s: asked for a moment.
+    bool seen = false;
+    for (int i = 0; i < 12 && !(seen && map->has_me); ++i) {
+        seen = bbcoop_map_view(map.get(), 1) != 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    bbcoop_map_view(std::make_unique<bbcoop_map>().get(), 0);
+    if (seen) {
+        out += "places, this player's first: " + Places() + Format(", the camera facing %.2f\n", map->heading);
+        out += "lit lamps:";
+        for (int i = 0; i < std::min<int>(map->lamp_count, BBCOOP_MAP_LAMPS); ++i) {
+            out += map->lamps[i].lit ? " " + std::to_string(map->lamps[i].warp_point) : "";
+        }
+        out += "\nareas with their boss down:";
+        for (int i = 0; i < std::min<int>(map->cleared_count, int(std::size(map->cleared))); ++i) {
+            out += Format(" %#010x", map->cleared[i]);
+        }
+        out += "\n";
+    }
+    const auto lobby = std::make_unique<bbcoop_lobby>();
+    if (!bbcoop_lobby_view(lobby.get())) {
+        return out + "co-op: off\n";
+    }
+    out += Format("co-op: %s, %s, team of %d, %s%s\n", lobby->signed_in ? "signed in" : "not signed in",
+                  !lobby->in_team ? "in no team" : lobby->leader ? "leads the team" : "in a team", lobby->member_count,
+                  lobby->started ? "started" : "not started", lobby->in_hunt ? ", in the team's world" : "");
+    for (int i = 0; i < std::min<int>(lobby->member_count, BBCOOP_LOBBY_TEAM); ++i) {
+        const auto& m = lobby->members[i];
+        out += Format("team member %d: %s%s\n", i + 1,
+                      m.state == BBCOOP_LOBBY_PLAYING ? "playing" : m.state == BBCOOP_LOBBY_TITLE ? "at the title" : "offline",
+                      m.ready ? ", ready" : "");
+    }
+    out += Format("rules: rot %d travel %d vote %d scale %d tempo %d friendly fire %d hp %.2f damage %.2f poise %.2f "
+                  "death %d invaders %d\n",
+                  lobby->rule_rot, lobby->rule_travel, lobby->rule_vote, lobby->rule_scale, lobby->rule_tempo,
+                  lobby->rule_friendly_fire, lobby->rule_hp, lobby->rule_damage, lobby->rule_poise, lobby->death_mode,
+                  lobby->allow_invaders);
+    if (lobby->notice[0]) {
+        out += Format("the server's last refusal: %s\n", lobby->notice);
+    }
+    return out;
+}
+
+/// The altars and the flags as this game has them, and where the server's copy differs.
+std::string World(const fs::path& folder) {
+    const auto flags = BbReport::Flags::Take(
+        [](uint64_t at, void* to, size_t size) { return Copy(at, to, size); });
+    if (flags.blocks.empty()) {
+        return "event flags: none (no save loaded)\n";
+    }
+    Save(folder / "flags.bin", flags.File());
+    std::string out = Format("event flags: %zu on in %zu blocks\n", flags.Count(), flags.blocks.size()) + flags.Altars();
+    std::vector<int32_t> team(200'000);
+    char line[512] = "";
+    team.resize(size_t(bbcoop_report_team_world(line, sizeof(line), team.data(), int(team.size()))));
+    out += line;
+    if (!team.empty()) {
+        std::string list;
+        size_t missing = 0;
+        for (const int flag : team) {
+            list += std::to_string(flag) + "\n";
+            missing += !flags.On(flag);
+        }
+        Save(folder / "team-flags.txt", list);
+        out += Format("the server's world has %zu flags on, %zu of them off here (tools/re/glitch_state.py lists them)\n",
+                      team.size(), missing);
+    }
+    return out;
+}
+
+void Write(std::string why, int64_t pressed) {
     const fs::path logs = LogFolder(), folder = logs / ("glitch-" + Stamp("%Y%m%d-%H%M%S"));
     std::error_code ec;
     fs::create_directories(folder, ec);
+    const auto space = fs::space(logs, ec);
+    const uint64_t room = ec ? 0 : space.available;
+    const bool draws = room > (2ull << 30);
     {
         std::scoped_lock lock{wanted_mutex};
-        wanted_capture = wanted_picture = (folder / "").string();
-        wanted_picture += "picture.png";
+        wanted_picture = (folder / "").string() + "picture.png";
+        wanted_capture = draws ? (folder / "").string() : "";
     }
-    const Heaps h = ReadHeaps();
-    const auto null = BbNullTables::Total();
-    Save(folder / "state.txt",
-         Format("Glitch report %s\nasked for by %s\nmap %#010x\nparty: %s\n", Stamp("%Y-%m-%d %H:%M:%S").c_str(),
-                why.c_str(), bbcoop_current_map(), Party().c_str()) +
-             Format("GX heap GPU-visible %llu bytes free, %llu blocks; CPU %llu bytes free\ntexture heap %llu "
-                    "bytes free, model heap %llu bytes free\n",
-                    (unsigned long long)h.gpu_free, (unsigned long long)h.gpu_blocks, (unsigned long long)h.cpu_free,
-                    (unsigned long long)h.textures_free, (unsigned long long)h.models_free) +
-             Format("table walks with a null root %llu, draws skipped %llu, null pointers from the game %llu\n",
-                    (unsigned long long)null.null_root_walks, (unsigned long long)null.vertex_skips,
-                    (unsigned long long)null.game_pointers));
-    // The newest two keep their memory: it is most of a report's size.
-    std::vector<fs::path> old;
-    for (const auto& entry : fs::directory_iterator(logs, ec)) {
-        if (entry.path().filename().string().starts_with("glitch-") && fs::exists(entry.path() / "memory.bin", ec)) {
-            old.push_back(entry.path() / "memory.bin");
-        }
-    }
-    std::ranges::sort(old);
-    for (size_t i = 0; i + 1 < old.size(); ++i) {
-        fs::remove(old[i], ec);
-    }
-    const auto begin = Clock::now();
-    const auto space = fs::space(logs, ec);
-    const uint64_t memory = !ec && space.available > (8ull << 30) ? SaveMemory(folder / "memory.bin") : 0;
+    // First what a stuck game cannot keep from the report.
+    Save(folder / "detail.txt", LogBefore(pressed));
+    Save(folder / "input.txt", PadBefore(pressed));
+    Save(folder / "moves.txt", moves.Text(pressed));
     std::string recorded = FlightHeader;
     {
         std::scoped_lock lock{flight_mutex};
@@ -275,21 +473,47 @@ void Write(std::string why) {
         }
     }
     Save(folder / "flight.csv", recorded);
-    std::printf("Glitch report (%s): %llu MiB of memory in %.1f s, in %s\n", why.c_str(),
-                (unsigned long long)(memory >> 20), std::chrono::duration<double>(Clock::now() - begin).count(),
-                folder.string().c_str());
+    const char* config = std::getenv("BB_CONFIG");
+    fs::copy_file(config && config[0] ? config : "bbport.ini", folder / "settings.ini",
+                  fs::copy_options::overwrite_existing, ec);
+    const Heaps h = ReadHeaps();
+    const auto null = BbNullTables::Total();
+    std::string state =
+        Format("Bug report %s, build %s\nasked for by %s\n", Stamp("%Y-%m-%d %H:%M:%S").c_str(), BB_SCM_REV, why.c_str()) +
+        Within([] { return Format("map %#010x\nparty: %s\n", bbcoop_current_map(), Party().c_str()); },
+               "party: no answer\n") +
+        Format("GX heap GPU-visible %llu bytes free, %llu blocks; CPU %llu bytes free\ntexture heap %llu "
+               "bytes free, model heap %llu bytes free\n",
+               (unsigned long long)h.gpu_free, (unsigned long long)h.gpu_blocks, (unsigned long long)h.cpu_free,
+               (unsigned long long)h.textures_free, (unsigned long long)h.models_free) +
+        Format("table walks with a null root %llu, draws skipped %llu, null pointers from the game %llu\n",
+               (unsigned long long)null.null_root_walks, (unsigned long long)null.vertex_skips,
+               (unsigned long long)null.game_pointers);
+    Save(folder / "state.txt", state);
+    state += Within(Session, "session: no answer\n");
+    state += Within([folder] { return World(folder); }, "world: no answer\n");
+    Save(folder / "state.txt", state);
+    const auto begin = Clock::now();
+    const uint64_t memory = room > (8ull << 30) ? SaveMemory(folder / "memory.bin") : 0;
+    std::printf("Bug report (%s): %llu MiB of memory in %.1f s, in %s\n", why.c_str(), (unsigned long long)(memory >> 20),
+                std::chrono::duration<double>(Clock::now() - begin).count(), folder.string().c_str());
     std::fflush(stdout);
     // The picture and the draws come from the next frames, on their own threads.
     const auto there = [&](const char* name) { return fs::exists(folder / name, ec); };
-    for (int i = 0; i < 80 && !(there("picture.png") && there("draws.txt") && there("gpu.bin")); ++i) {
+    for (int i = 0; i < 80 && !(there("picture.jpg") && (!draws || (there("draws-3.txt") && there("gpu-3.bin")))); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const int pictures = Vulkan::ReportPictures::Save((folder / "").string(), pressed, 3000);
     for (const char* name : {"console.txt", "shad_log.txt"}) {
         fs::copy_file(logs / name, folder / name, fs::copy_options::overwrite_existing, ec);
     }
+    Within([] { return NoteNames(), std::string{}; }, "");
     Pack(folder);
-    Say("Glitch report saved (user/log)", 5);
+    Tidy(logs);
+    std::printf("Bug report: %d small pictures, %llu KiB to send in %s\n", pictures,
+                (unsigned long long)(fs::file_size(folder / "small.zip", ec) >> 10), (folder / "small.zip").string().c_str());
+    std::fflush(stdout);
+    Say(there("small.zip") ? Notice::Saved : Notice::Failed, 8);
     busy.store(false);
 }
 } // namespace
@@ -317,8 +541,9 @@ void Press(const char* why) {
     if (!Enabled() || busy.exchange(true)) {
         return;
     }
-    Say("Saving a glitch report...", 30);
-    std::thread(Write, std::string(why)).detach();
+    Vulkan::ReportPictures::Start();
+    Say(Notice::Saving, 30);
+    std::thread(Write, std::string(why), NowMs()).detach();
 }
 
 std::string TakeCapture() {
@@ -331,8 +556,9 @@ std::string TakePicture() {
     return std::exchange(wanted_picture, {});
 }
 
-const char* Message() {
-    return Ms() < message_until.load() ? message.load() : nullptr;
+Notice Message() {
+    const auto now = NowMs();
+    return now >= message_from.load() && now < message_until.load() ? message.load() : Notice::None;
 }
 
 } // namespace BbGlitch

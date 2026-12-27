@@ -153,6 +153,32 @@ extern "C" void bbcoop_window_closing(void) {
     Core::Bloodborne::ReportFreezeOnClose();
 }
 
+extern "C" int bbcoop_report_team_world(char* text, size_t size, int32_t* on, int most) {
+    const auto world = Core::Bloodborne::Coop::DescribeTeamWorld();
+    std::snprintf(text, size, "%s", world.text.c_str());
+    const auto count = std::min<std::size_t>(world.on.size(), static_cast<std::size_t>(std::max(most, 0)));
+    std::copy_n(world.on.begin(), count, on);
+    return static_cast<int>(count);
+}
+
+extern "C" int bbcoop_report_places(bbcoop_report_place* places, int most) {
+    int count = 0;
+    const auto add = [&](std::uint32_t map, const auto& at) {
+        if (count < most) {
+            places[count++] = at ? bbcoop_report_place{map, 1, (*at)[0], (*at)[1], (*at)[2]}
+                                 : bbcoop_report_place{map, 0, 0.0f, 0.0f, 0.0f};
+        }
+    };
+    const auto [map, at] = Core::Bloodborne::Coop::ReportPlace();
+    add(map, at);
+    Core::Bloodborne::PartyPanel party;
+    Core::Bloodborne::ReadPartyPanel(party);
+    for (const auto& member : party.members) {
+        add(member.map, member.at);
+    }
+    return count;
+}
+
 extern "C" int bbcoop_autoplay_pad(uint32_t* buttons, uint8_t sticks[4]) {
     std::uint32_t held = 0;
     std::array<std::uint8_t, 4> moved{128, 128, 128, 128};
