@@ -95,8 +95,8 @@ New code. Join by code puts the player straight into that team (the leader handi
 its invite, the typing the accept, so the leader has nothing more to answer). Invite by name sends
 the usual invite to the one signed-in player of that name as the lobby shows it (case aside;
 several of that name: refused), who is then listed to the inviter. Wrong codes and names count
-per player: past 5 in a minute every lookup waits (`TeamLobby::LookupTries`). Both are typed in
-the window's text entry (the game's name dialog's) and need this build on both sides
+per player: past 5 in a minute every lookup waits (`TeamLobby::LookupTries`). Both are typed on the
+screen's own keys, by controller or mouse, or on a keyboard, and need this build on both sides
 (`TeamRequest` actions 12-14, `Team.code`).
 
 Friends and open teams (from #412, Amanises), on every server. The team screen's Friends page lists
@@ -104,7 +104,11 @@ the player's friends (online first), the requests waiting for its answer and the
 a search by name; friends are shadNet's own friend table (`lobby_friends_db.cpp`), the one the
 game's friend list reads, so a lobby friend is a friend there too and a block made there refuses a
 request. The lobby keeps each player's friends in memory (`RelationsOf`) until a request changes
-them or the player signs in to the lobby again. The leader picks how the team is joined
+them or the player signs in to the lobby again. The server keeps the name of each player's hunter
+(`hunter_name`, migration 6), so a friend who is away has its name after a restart too. A player whose
+name it never heard is "Hunter", never the id the launcher made for it (`coop/hunter_name.h`). On a
+server without sign-ins the search finds these names first, then the accounts players named
+themselves; it never finds anybody by such an id. The leader picks how the team is joined
 (`TeamRequest.OPEN`, `Team.join`): Invite only (the default: not listed, as before), Ask to join
 (listed; the leader accepts or declines) or Open to all (listed; anyone joins at once, a started
 hunt too, as by its code). Players in no team see the listed teams with room (12 at most) under

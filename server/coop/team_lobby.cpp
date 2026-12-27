@@ -11,6 +11,7 @@
 #include <set>
 #include <vector>
 
+#include "coop/hunter_name.h"
 #include "coop/team_code.h"
 
 namespace BloodborneCoop {
@@ -39,23 +40,6 @@ bool AddCharacter(bbcoop::TeamWorldInfo& world, const std::string& name) {
     }
     world.add_characters(name);
     return true;
-}
-
-// A name as a player types it: ASCII letters in lower case, without the spaces around it.
-std::string Folded(std::string_view name) {
-    while (!name.empty() && name.front() == ' ') {
-        name.remove_prefix(1);
-    }
-    while (!name.empty() && name.back() == ' ') {
-        name.remove_suffix(1);
-    }
-    std::string out{name};
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
 }
 
 std::string RandomCode() {
@@ -337,6 +321,13 @@ void TeamLobby::Describe(const std::string& member, bbcoop::LobbyPlayer& out) co
     out.set_team_started(team->started());
 }
 
+bool TeamLobby::Invited(const std::string& team, const std::string& member) const {
+    const auto list = invites.find(member);
+    return !team.empty() && list != invites.end() &&
+           std::ranges::any_of(list->second,
+                               [&](const bbcoop::TeamInvite& i) { return i.team() == team; });
+}
+
 bbcoop::TeamWorldInfo* TeamLobby::FindWorld(const std::string& id) {
     const auto found =
         std::ranges::find_if(worlds, [&](const bbcoop::TeamWorldInfo& w) { return w.id() == id; });
@@ -599,7 +590,7 @@ TeamLobby::Outcome TeamLobby::Arrive(const std::string& member, const std::strin
     if (!name.empty()) {
         known = name;
     } else if (known.empty()) {
-        known = "Hunter";
+        known = UnknownHunter;
     }
     const bool changed = arrived || player.name != known || player.playing != playing;
     const bool was_playing = player.playing;
@@ -871,10 +862,10 @@ TeamLobby::Outcome TeamLobby::Request(const std::string& member, const bbcoop::T
         if (!MayLookUp(member, now_ms)) {
             return refuse("too many wrong codes or names: try again in a minute");
         }
-        const std::string wanted = Folded(request.name());
+        const std::string wanted = FoldName(request.name());
         std::vector<std::string> found;
         for (const auto& [other, player] : players) {
-            if (other != member && !wanted.empty() && Folded(player.name) == wanted) {
+            if (other != member && !wanted.empty() && FoldName(player.name) == wanted) {
                 found.push_back(other);
             }
         }
@@ -1304,7 +1295,7 @@ std::vector<std::string> TeamLobby::Codes() const {
 }
 
 std::string TeamLobby::Fold(std::string_view name) {
-    return Folded(name);
+    return FoldName(name);
 }
 
 bbcoop::LobbyState TeamLobby::StateFor(const std::string& member) const {
@@ -1333,6 +1324,7 @@ bbcoop::LobbyState TeamLobby::StateFor(const std::string& member) const {
         out.set_member(other);
         out.set_name(player.name);
         Describe(other, out);
+        out.set_invited(mine && Invited(mine->id(), other));
     };
     if (!hosted) {
         for (const auto& [other, player] : players) {

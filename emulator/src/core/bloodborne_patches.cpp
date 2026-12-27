@@ -937,11 +937,18 @@ void PS4_SYSV_ABI SetEnemyHitState(u64, GuestRegisterSnapshot* registers) {
 
 // Phase 5 (bloodborne_team.h): the title's load waits for the team's Start (state 6 skipped while
 // HoldTitleLoadForTeam says so), and the title menu tells the lobby the player is back.
-bool PS4_SYSV_ABI HoldTitleLoad(u64, const GuestRegisterSnapshot*) {
+bool PS4_SYSV_ABI HoldTitleLoad(u64, const GuestRegisterSnapshot* registers) {
     const u64 game = GetGlobalState();
     const s32 slot = game >= 0x10000 ? ReadValue<s32>(game, TitleLoadSlotOffset) : -1;
     const bool fresh = ReadValue<u32>(image_base + TitleResultOffset, 0) == 1;
-    return HoldTitleLoadForTeam(slot < 0 ? 0u : static_cast<u32>(slot), fresh);
+    const bool held = HoldTitleLoadForTeam(slot < 0 ? 0u : static_cast<u32>(slot), fresh);
+    if (held && TakeTeamScreenBack()) {
+        // Back from the team screen: the title menu runs again, as after the title's idle movie. Nothing of the
+        // save was loaded yet (this state's function did not run).
+        WriteValue(image_base, TitleResultOffset, u32{0});
+        WriteValue(registers->rdi, TitleStepStateOffset, TitleMenuState);
+    }
+    return held;
 }
 
 void PS4_SYSV_ABI NoteTitleMenu(u64, const GuestRegisterSnapshot*) {

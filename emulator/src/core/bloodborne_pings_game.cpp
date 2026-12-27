@@ -118,15 +118,7 @@ std::optional<PingPoint> EnemyAt(u32 handle) {
 
 // The menus' quiet tick (SystemSoundCursor), on the game thread.
 void PlayPingSound() {
-    static const bool known =
-        std::memcmp(reinterpret_cast<const void*>(image_base + SystemSoundOffset),
-                    SystemSoundPrologue.data(), SystemSoundPrologue.size()) == 0;
-    const u64 sounds = ReadValue<u64>(image_base + SystemSoundPointerOffset, 0);
-    if (!known || sounds < 0x10000) {
-        return;
-    }
-    using PlaySystemSound = void PS4_SYSV_ABI (*)(u64 sounds, s32 sound);
-    reinterpret_cast<PlaySystemSound>(image_base + SystemSoundOffset)(sounds, SystemSoundCursor);
+    PlayGameSystemSound(SystemSoundCursor);
 }
 
 std::string Where(const PingPoint& at) {

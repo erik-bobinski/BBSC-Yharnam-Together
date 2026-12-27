@@ -240,6 +240,13 @@ bool Database::Migrate() {
          "  hash      TEXT NOT NULL,"
          "  recovery  TEXT NOT NULL,"
          "  created   INTEGER NOT NULL)");
+    // Migration 6: the hunter each account last played, by name. Without accounts (a server at
+    // home) a username is an id the launcher made, and the lobby's friends who are away showed it
+    // after every restart of the server.
+    Exec("CREATE TABLE IF NOT EXISTS hunter_name("
+         "  user_id INTEGER PRIMARY KEY REFERENCES account(user_id) ON DELETE CASCADE,"
+         "  name    TEXT NOT NULL,"
+         "  folded  TEXT NOT NULL)");
     qInfo() << "Database migrations complete";
 
     RunMaintenance();
@@ -689,21 +696,82 @@ QList<QPair<int64_t, QString>> Database::GetUsernamesFromIds(const QSet<int64_t>
     return result;
 }
 
-QList<QPair<int64_t, QString>> Database::SearchUsernames(const QString& text, int limit) {
-    QList<QPair<int64_t, QString>> result;
-    if (text.isEmpty() || limit <= 0)
-        return result;
-    // The text as it is: LIKE's own characters (% _ and the escape) stand for themselves.
+namespace {
+// `text` for a LIKE ... ESCAPE '\\': LIKE's own characters (% _ and the escape) stand for
+// themselves.
+QString LikeText(const QString& text) {
     QString escaped;
     for (const QChar c : text) {
         if (c == '%' || c == '_' || c == '\\')
             escaped += '\\';
         escaped += c;
     }
+    return escaped;
+}
+} // namespace
+
+QList<QPair<int64_t, QString>> Database::SearchUsernames(const QString& text, int limit,
+                                                         bool chosen) {
+    QList<QPair<int64_t, QString>> result;
+    if (text.isEmpty() || limit <= 0)
+        return result;
+    const QString escaped = LikeText(text);
     QSqlQuery q(m_db);
-    q.prepare("SELECT user_id, username FROM account "
-              "WHERE banned=0 AND username LIKE ? ESCAPE '\\' "
-              "ORDER BY (username LIKE ? ESCAPE '\\') DESC, username COLLATE NOCASE ASC LIMIT ?");
+    q.prepare(QStringLiteral("SELECT user_id, username FROM account "
+                             "WHERE banned=0 AND username LIKE ? ESCAPE '\\' %1"
+                             "ORDER BY (username LIKE ? ESCAPE '\\') DESC, "
+                             "username COLLATE NOCASE ASC LIMIT ?")
+                  .arg(chosen ? QStringLiteral("AND NOT (length(username)=15 AND username GLOB 'p*' "
+                                               "AND substr(username, 2) NOT GLOB '*[^0-9a-f]*') ")
+                              : QString()));
+    q.addBindValue(QStringLiteral("%") + escaped + QStringLiteral("%"));
+    q.addBindValue(escaped + QStringLiteral("%"));
+    q.addBindValue(limit);
+    if (!Exec(q))
+        return result;
+    while (q.next())
+        result << qMakePair(q.value(0).toLongLong(), q.value(1).toString());
+    return result;
+}
+
+bool Database::SetHunterName(int64_t userId, const QString& name, const QString& folded) {
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO hunter_name(user_id, name, folded) VALUES(?,?,?) "
+              "ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, folded=excluded.folded");
+    q.addBindValue(static_cast<qlonglong>(userId));
+    q.addBindValue(name);
+    q.addBindValue(folded);
+    return Exec(q);
+}
+
+QHash<int64_t, QString> Database::HunterNames(const QSet<int64_t>& ids) {
+    QHash<int64_t, QString> result;
+    if (ids.isEmpty())
+        return result;
+    QStringList placeholders;
+    for (int i = 0; i < ids.size(); ++i)
+        placeholders << "?";
+    QSqlQuery q(m_db);
+    q.prepare(QString("SELECT user_id, name FROM hunter_name WHERE user_id IN (%1)")
+                  .arg(placeholders.join(',')));
+    for (int64_t id : ids)
+        q.addBindValue(static_cast<qlonglong>(id));
+    if (!Exec(q))
+        return result;
+    while (q.next())
+        result.insert(q.value(0).toLongLong(), q.value(1).toString());
+    return result;
+}
+
+QList<QPair<int64_t, QString>> Database::SearchHunterNames(const QString& folded, int limit) {
+    QList<QPair<int64_t, QString>> result;
+    if (folded.isEmpty() || limit <= 0)
+        return result;
+    const QString escaped = LikeText(folded);
+    QSqlQuery q(m_db);
+    q.prepare("SELECT a.user_id, a.username FROM hunter_name h JOIN account a USING(user_id) "
+              "WHERE a.banned=0 AND h.folded LIKE ? ESCAPE '\\' "
+              "ORDER BY (h.folded LIKE ? ESCAPE '\\') DESC, h.folded ASC LIMIT ?");
     q.addBindValue(QStringLiteral("%") + escaped + QStringLiteral("%"));
     q.addBindValue(escaped + QStringLiteral("%"));
     q.addBindValue(limit);

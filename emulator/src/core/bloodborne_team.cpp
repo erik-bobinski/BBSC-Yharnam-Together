@@ -50,6 +50,40 @@ std::string TeamScreenNotice(std::string_view lobby_notice, std::string_view lin
     return notice;
 }
 
+s32 SystemSoundOf(MenuSound sound) {
+    switch (sound) {
+    case MenuSound::Confirm:
+        return SystemSoundConfirm;
+    case MenuSound::Open:
+        return SystemSoundPageOpens;
+    case MenuSound::Close:
+        return SystemSoundPageCloses;
+    case MenuSound::No:
+        return SystemSoundCancel;
+    case MenuSound::Refused:
+        return SystemSoundError;
+    case MenuSound::Move:
+        break;
+    }
+    return SystemSoundCursor;
+}
+
+void MenuSounds::Ask(MenuSound sound, s64 now_ms) {
+    if (asked && now_ms - asked->at_ms <= LateMs && sound == MenuSound::Move &&
+        asked->sound != MenuSound::Move) {
+        return; // a press waits: it is the one to hear
+    }
+    asked = Asked{sound, now_ms};
+}
+
+std::optional<MenuSound> MenuSounds::Take(s64 now_ms) {
+    const auto next = std::exchange(asked, std::nullopt);
+    if (!next || now_ms - next->at_ms > LateMs) {
+        return std::nullopt;
+    }
+    return next->sound;
+}
+
 u32 TeamGuestSign(const bbcoop::LobbyState& lobby, const std::string& me,
                   const std::string& session_host) {
     constexpr u32 FirstGuestSign = 7;
@@ -128,6 +162,11 @@ TeamGate::Decision TeamGate::Tick(const std::string& me, u32 slot_now, s64 now_m
         return decision;
     }
     decision.step = Step::Hold; // the team screen is up: the leader begins
+    if (back) {
+        back = false;
+        decision.back = true;
+        return decision; // not ready again on the way out
+    }
     // Kaniel 2026-10-20: a member is ready by itself, with the save its screen is up for.
     if (lobby && lobby->has_team()) {
         const auto& members = lobby->team().members();
@@ -148,6 +187,12 @@ std::vector<bbcoop::TeamRequest> TeamGate::Choose(Choice choice, const std::stri
     case Choice::Alone:
         alone = true;
         break;
+    case Choice::Back:
+        back = true;
+        if (lobby && lobby->has_team()) {
+            requests.emplace_back().set_action(bbcoop::TeamRequest::UNREADY);
+        }
+        break;
     case Choice::Ready:
     case Choice::Start: {
         bbcoop::TeamRequest& ready = requests.emplace_back();
@@ -167,6 +212,7 @@ void TeamGate::Reset() {
     holding_since.reset();
     ready_said.reset();
     alone = false;
+    back = false;
 }
 
 TeamPlayStep TeamPlayStepOf(const bbcoop::LobbyState* lobby, std::string_view party,

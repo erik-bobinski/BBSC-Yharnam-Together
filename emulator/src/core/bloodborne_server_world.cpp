@@ -103,6 +103,9 @@ TeamGate team_gate;
 std::string team_party;   // the team's party key once its Start let this game's load go
 std::string lobby_member; // this player in the lobby (its board name), once known
 std::string lobby_name;   // its character's name (phase 11), "" before one is known
+std::atomic<u32> lobby_refusals{0}; // LobbyStates with a notice so far
+std::mutex menu_sounds_mutex;
+MenuSounds menu_sounds;
 s64 lobby_name_read_ms = 0;
 s64 title_load_ms = 0; // the title's last save load (CharacterNameReadable)
 std::atomic<s64> save_opened_ms{0};
@@ -179,6 +182,7 @@ u64 team_sessions_opened = 0;
 // default world for this hold yet.
 std::string team_world_hint;
 bool title_fresh = false;
+std::atomic<bool> team_screen_back{false}; // TakeTeamScreenBack
 bool team_world_default_sent = false;
 // Kaniel 2026-10-16: this save left its team while playing (removed, or left from the menu): it
 // still clears the leaving flag and its phantom (TickTeamJoin) until the title or a team again.
@@ -536,6 +540,7 @@ bool TakeLobbyMessage(const bbcoop::Envelope& envelope) {
         team_gate.TakeLobby(envelope.lobby_state());
         NoteTeamRules(envelope.lobby_state(), lobby_member);
         if (!envelope.lobby_state().notice().empty()) {
+            lobby_refusals.fetch_add(1, std::memory_order_relaxed);
             LOG_WARNING(Debug, "Co-op team lobby: the server refused: {}",
                         envelope.lobby_state().notice());
         }
@@ -1661,10 +1666,15 @@ void NoteSaveOpenedForName() {
     save_opened_ms.store(SteadyMilliseconds());
 }
 
+bool TakeTeamScreenBack() {
+    return team_screen_back.exchange(false, std::memory_order_relaxed);
+}
+
 bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
     if (!team_switch) {
         return false;
     }
+    TickTeamMenuSounds();
     TeamGate::Decision decision;
     std::string me;
     bool new_party = false;
@@ -1719,6 +1729,10 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
                 *envelope.mutable_team_request() = std::move(request);
                 lobby_outbox.push_back(std::move(envelope));
             }
+        }
+        if (decision.back) {
+            LOG_INFO(Debug, "Co-op team lobby: back to the title menu");
+            team_screen_back.store(true, std::memory_order_relaxed);
         }
         if (decision.step == TeamGate::Step::Hold) {
             return true;
@@ -2044,6 +2058,37 @@ bool TeamMenuOpen() {
     return team_menu_open.load(std::memory_order_relaxed);
 }
 
+bool TeamMenuFromPage() {
+    std::scoped_lock lock{team_back_mutex};
+    return team_menu_open.load(std::memory_order_relaxed) && team_menu_from_page;
+}
+
+void TeamMenuSound(MenuSound sound) {
+    std::scoped_lock lock{menu_sounds_mutex};
+    menu_sounds.Ask(sound, SteadyMilliseconds());
+}
+
+void TickTeamMenuSounds() {
+    std::optional<MenuSound> sound;
+    {
+        std::scoped_lock lock{menu_sounds_mutex};
+        sound = menu_sounds.Take(SteadyMilliseconds());
+    }
+    if (!sound) {
+        return;
+    }
+    const s32 id = SystemSoundOf(*sound);
+    const bool played = PlayGameSystemSound(id);
+    if (CoopTraceOn()) {
+        LOG_INFO(Debug, "Co-op team menu: the game's menu sound {}{}", id,
+                 played ? "" : " not played (no sound object yet)");
+    }
+}
+
+u32 TeamLobbyRefusals() {
+    return lobby_refusals.load(std::memory_order_relaxed);
+}
+
 bool TeamWorldListAsked() {
     return team_worlds_asked.exchange(false, std::memory_order_relaxed);
 }
@@ -2360,7 +2405,7 @@ void TeamChoose(TeamGate::Choice choice) {
     if (!team_gate.Holding() || lobby_playing) {
         return;
     }
-    static constexpr std::array<const char*, 3> Names{"ready", "start", "alone"};
+    static constexpr std::array<const char*, 4> Names{"ready", "start", "alone", "back"};
     LOG_INFO(Debug, "Co-op team lobby: the team screen chose {}",
              Names[static_cast<size_t>(choice)]);
     for (bbcoop::TeamRequest& request : team_gate.Choose(choice, lobby_member)) {
