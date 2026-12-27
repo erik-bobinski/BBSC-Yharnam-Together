@@ -4450,6 +4450,26 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
     runtime.FillBuffer(buffer, offset, num_bytes, value);
 }
 
+void Rasterizer::WriteCounters(VAddr address, u32 pairs, u64 value) {
+    const u32 num_bytes = (pairs - 1) * 16 + sizeof(u64);
+    // Where FillBuffer writes on the CPU, so does this; else the GPU fills them
+    // in stream order.
+    if (!buffer_cache.IsAnyInPlace(address, num_bytes) &&
+        !buffer_cache.IsRegionGpuModified(address, num_bytes) &&
+        !VideoCore::BufferCache::LayerMirrored(address, num_bytes)) {
+        for (u32 i = 0; i < pairs; ++i) {
+            const VAddr counter = address + i * 16;
+            __atomic_store_n(std::bit_cast<u64*>(counter), value, __ATOMIC_RELEASE);
+            NoteLateCommandWrite(counter, &value, sizeof(value));
+        }
+        return;
+    }
+    for (u32 i = 0; i < pairs; ++i) {
+        FillBuffer(address + i * 16, sizeof(u32), u32(value), false);
+        FillBuffer(address + i * 16 + sizeof(u32), sizeof(u32), u32(value >> 32), false);
+    }
+}
+
 bool Rasterizer::DmaMayWriteOnCpu(VAddr dst, u32 num_bytes) {
     // The first condition of both: false only where they record a GPU fill or copy. The model
     // of 0.3 keeps its waits (the new memory and translation model only).

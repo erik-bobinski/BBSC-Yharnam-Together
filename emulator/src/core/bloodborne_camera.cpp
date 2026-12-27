@@ -44,6 +44,7 @@ std::string spectate_name;
 bool free_allowed = false;
 bool free_on = false;
 PadInput free_pad;
+std::optional<Coop::PlacedCamera> placed_camera;
 u32 free_pad_before = 0;
 // Both cameras' turn: the right stick's tilt (the pad's latest) and the mouse's counts since the
 // last frame.
@@ -97,8 +98,10 @@ std::optional<PingCamera> CoopCameraFor(const PingCamera& game, StepState& state
     bool flying = false;
     PadInput pad;
     float tx = 0.0f, ty = 0.0f, mx = 0.0f, my = 0.0f;
+    std::optional<Coop::PlacedCamera> placed;
     {
         std::scoped_lock lock{camera_mutex};
+        placed = placed_camera;
         handle = spectate_handle;
         name = spectate_name;
         flying = free_on;
@@ -107,6 +110,15 @@ std::optional<PingCamera> CoopCameraFor(const PingCamera& game, StepState& state
         ty = turn_y;
         mx = std::exchange(mouse_x, 0.0f);
         my = std::exchange(mouse_y, 0.0f);
+    }
+    if (placed) {
+        PingCamera camera =
+            LookingCamera(game, PingPoint{placed->at[0], placed->at[1], placed->at[2]},
+                          placed->heading, placed->pitch);
+        if (placed->fov > 0.0f) {
+            camera.fov = placed->fov;
+        }
+        return camera;
     }
     if (!flying) {
         FreeCameraEnded(state);
@@ -196,6 +208,11 @@ bool ToggleFreeCameraNow(bool forced) {
     free_on = !free_on;
     free_pad = {};
     return free_on;
+}
+
+void PlaceCamera(const std::optional<PlacedCamera>& camera) {
+    std::scoped_lock lock{camera_mutex};
+    placed_camera = camera;
 }
 
 bool FreeCameraOn() {

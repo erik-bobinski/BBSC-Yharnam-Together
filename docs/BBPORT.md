@@ -66,7 +66,8 @@ folder: `SeamlessCoopPort\` and the "... Port Co-op" launchers beside it.
   `WINPYTHON=<python.org 3.10+ python.exe>`: it otherwise takes the last Python it finds, which
   may be too old), then `tools\make-port-kit.ps1 [-Package <bbport>\out\stage\bbport-windows]
   [-Servers <shadPS4 kit>]`. It writes `C:\bb\port-kit` and `C:\bb\port-kit.zip`: the port's
-  package (the launcher frozen as `BLauncher.exe`, so players need no Python or MSYS2), the kit's scripts from
+  package (the launcher: its window `BLauncher.exe`, built with cargo from `launcher-ui`, and its logic,
+  frozen as `_internal\BLauncherCore.exe`, so players need no Python or MSYS2), the kit's scripts from
   `tools\port-kit` (CRLF added), and the servers, backend and map event files of a shadPS4 kit.
 - `tools\port-kit\tools\setup.ps1` takes the shadPS4 kit's answers when it sits beside it, copies
   the saves once (from that kit, else the install) to `user\savedata\1`, and makes
@@ -220,6 +221,9 @@ Two switches in the port's menu, both off until the player turns them on:
   - `flight.csv` (a line a second for the last ten minutes: frame rate, worst frame, heaps, skipped
     draws, party); `moves.txt`: where everybody stood, ten times a second while anybody moves;
     `input.txt`: the pad's last two minutes, which `BB_PAD_REPLAY` plays back;
+  - `sound.wav`: the game's own sound of the last 40 seconds (no microphone, no other program; the one in
+    `small.zip` is packed to a quarter); `sounds.txt`: every sound the game started, with TWICE at one
+    that started again within 60 ms, and when the sound output ran dry;
     `settings.ini`;
   - `freeze.txt`, when the game was stuck: where its thread was (`user\log\freeze-*.dmp` has them all);
   - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`.

@@ -28,6 +28,7 @@
 #include "bbport_report_flags.h"
 #include "bbport_report_history.h"
 #include "bbport_report_scrub.h"
+#include "bbport_report_sound.h"
 #include "bbport_settings.h"
 #include "video_core/renderer_vulkan/vk_report_pictures.h"
 
@@ -50,6 +51,7 @@ std::deque<std::string> flight; ///< the last ten minutes, a line a second
 constexpr size_t FlightSeconds = 600;
 constexpr size_t KeptReports = 20, KeptDraws = 3, KeptMemories = 2; ///< the newest ones (Tidy)
 BbReport::Lines moves{512u << 10}; ///< who stood where, ten times a second while anybody moves
+BbReport::Sound sound{40};         ///< what the game played
 constexpr char FlightHeader[] = "time,map,fps,worst_ms,gx_gpu_free_kib,gx_gpu_blocks,gx_cpu_free_kib,texture_"
                                 "free_mib,model_free_mib,null_walks,draws_skipped,null_pointers,party\n";
 
@@ -307,7 +309,7 @@ std::string Load(const fs::path& path) {
 
 /// small.zip: what a player sends. Nobody is named in its texts (bbport_report_scrub.h), and the
 /// game's memory and the draws' data stay out of it.
-void Pack(const fs::path& folder) {
+void Pack(const fs::path& folder, const std::string& sound_wav) {
     mz_zip_archive zip{};
     if (!mz_zip_writer_init_heap(&zip, 0, 1 << 20)) {
         return;
@@ -323,10 +325,12 @@ void Pack(const fs::path& folder) {
         std::scoped_lock lock{scrub_mutex};
         add(name, scrub(std::move(text)), 6);
     }
-    for (const char* name : {"picture.jpg", "input.txt", "moves.txt", "flags.bin", "team-flags.txt", "frame.txt", "frame-2.txt",
-                             "frame-3.txt", "draws.txt"}) {
+    for (const char* name :
+         {"picture.jpg", "input.txt", "moves.txt", "sounds.txt", "flags.bin", "team-flags.txt",
+          "frame.txt", "frame-2.txt", "frame-3.txt", "draws.txt"}) {
         add(name, Load(folder / name), name == std::string_view{"picture.jpg"} ? 0 : 6);
     }
+    add("sound.wav", sound_wav, 0);
     std::error_code ec;
     for (const char* pictures : {"before", "after"}) {
         for (const auto& entry : fs::directory_iterator(folder / pictures, ec)) {
@@ -508,6 +512,18 @@ void Write(std::string why, uint32_t id, int64_t pressed) {
     Save(folder / "detail.txt", LogBefore(pressed));
     Save(folder / "input.txt", PadBefore(pressed));
     Save(folder / "moves.txt", moves.Text(pressed));
+    const std::vector<int16_t> played = sound.Take();
+    Save(folder / "sound.wav", BbReport::PlainWav(played));
+    Save(folder / "sounds.txt",
+         sound.DryText(pressed) +
+             Within(
+                 [pressed] {
+                     std::string text(512u << 10, '\0');
+                     text.resize(std::min(bbcoop_report_sounds(text.data(), text.size(), pressed),
+                                          text.size() - 1));
+                     return text;
+                 },
+                 "no answer\n"));
     std::string recorded = FlightHeader;
     {
         std::scoped_lock lock{flight_mutex};
@@ -562,7 +578,7 @@ void Write(std::string why, uint32_t id, int64_t pressed) {
         fs::copy_file(logs / name, folder / name, fs::copy_options::overwrite_existing, ec);
     }
     Within([] { return NoteNames(), std::string{}; }, "");
-    Pack(folder);
+    Pack(folder, BbReport::SmallWav(played));
     Tidy(logs);
     std::printf("Bug report: %d small pictures, %llu KiB to send in %s\n", pictures,
                 (unsigned long long)(fs::file_size(folder / "small.zip", ec) >> 10), (folder / "small.zip").string().c_str());
@@ -667,3 +683,11 @@ Notice Message() {
 }
 
 } // namespace BbGlitch
+
+extern "C" void bbgpu_note_sound(const float* stereo, uint32_t frames) {
+    BbGlitch::sound.Add({stereo, size_t(frames) * 2});
+}
+
+extern "C" void bbgpu_note_sound_dry(void) {
+    BbGlitch::sound.Dry(BbGlitch::NowMs());
+}

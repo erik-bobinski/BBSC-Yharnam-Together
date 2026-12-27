@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Bloodborne launcher for Windows (Tkinter; launcher/bbport_launcher.py is the Linux one).
+"""Bloodborne launcher for Windows (launcher/bbport_launcher.py is the Linux one).
+
+This is everything the launcher knows and does. Its window is another program, launcher-ui (Rust, GPUI): the
+pages below say what is on it (bbport_window.py), and it draws that and sends back what the player does.
 
 Every setting of the port in one window: the game folder and saves, bbport.ini (upscaler,
 preset, output, effects), start-up options passed to run.py as environment variables
 (frame rate, presentation, HDR, ...), mods, third-party patches and the FSR 4 assets.
-Launcher options live in %APPDATA%/bbport-launcher/settings.json. The window has a Simple view
-(Play and the few settings a player needs) and an Advanced one (every tab); BB_LAUNCHER_ANIMATIONS=0
-turns the motion off.
+Launcher options live in %APPDATA%/bbport-launcher/settings.json. BB_LAUNCHER_ANIMATIONS=0 turns the
+motion off.
 
-Frozen with PyInstaller (packaging/windows/package.sh) the same BLauncher.exe also runs the
-game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
-so a packaged port needs no Python installation.
+In a release BLauncher.exe is the window, and this is _internal\\BLauncherCore.exe (PyInstaller,
+packaging/windows/package.sh), which the window starts. It also runs the game without the window (`--play`),
+run.py (`--run`) and the preparation scripts (`--script`), so a packaged port needs no Python installation;
+BLauncher.exe passes those on.
+
+From a source tree: `cargo build --release` in launcher-ui, then start this file with Python.
 """
 import collections
 import ctypes
@@ -20,7 +25,6 @@ import math
 import os
 from pathlib import Path
 import queue
-import random
 import re
 import runpy
 import shutil
@@ -31,6 +35,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -38,7 +43,8 @@ import zipfile
 
 FROZEN = getattr(sys, 'frozen', False)
 EXE = '.exe' if sys.platform == 'win32' else ''  # the port's own programs; Linux: no suffix
-PORT_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+# In a release this is _internal\BLauncherCore.exe, two folders into the install (packaging/windows/package.sh).
+PORT_DIR = Path(sys.executable).resolve().parent.parent if FROZEN else Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PORT_DIR / 'scripts'))
 sys.path.insert(0, str(PORT_DIR / 'tools'))  # fetch_fsr4vk.py in a source tree; the frozen launcher bundles it
 try:
@@ -209,6 +215,10 @@ def stop_servers_command():
 # languages are in bbport_lang.py, keyed by the English text.
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bbport_window  # noqa: E402
+from bbport_window import (  # noqa: E402
+    Banner, Bar, BooleanVar, Button, Combobox, DoubleVar, Entry, Frame, Gem, Label, Listbox, Log, PlayButton, Rule, Scroll,
+    Side, Slider, Spinner, StatusIcon, StatusLine, StringVar, Switch, Tabs, TclError, Toplevel)
 import bbport_lang  # noqa: E402
 import bbport_controls  # noqa: E402
 import bbport_steam  # noqa: E402
@@ -236,9 +246,8 @@ def production_build(port_dir=PORT_DIR):
 PRODUCTION = production_build()
 DEV_TOOL_EXTRAS = ('debug_camera', 'debug_menu')
 COOP_INSTALL = os.environ.get('BB_COOP_INSTALL') == '1' or (PORT_DIR / 'event-reference.json').is_file()
-# The co-op release's name in the launcher: the repository's (Kaniel 2026-11-04,
-# Amanises-Yharnam-Together/BBSC-Yharnam-Together). The setup, its folder and shortcuts keep theirs.
-COOP_NAME, COOP_SHORT_NAME = 'BBSC: Yharnam Together', 'BBSC: Yharnam Together'
+# This fork's own name, not that of the project it comes from (credited in CREDITS.txt).
+COOP_NAME = "syan's Better Co-op"
 
 
 def coop_release_version():
@@ -387,7 +396,8 @@ APP_DEFAULTS = {'ui_language': '', 'game_dir': str(PORT_DIR.parent / 'CUSA03173'
                 'experimental': False, 'object_motion_amd': False, 'monitor': '',  # monitor: a name from --displays; '' is the primary
                 'gamepad': '', 'gamepad_name': ''}  # gamepad: a GUID from --gamepads (BB_GAMEPAD); '' takes the first one
 
-SIDE_BUTTONS = [(0x05, 'Mouse X1'), (0x06, 'Mouse X2')]  # virtual keys of the mouse's side buttons
+SIDE_BUTTONS = {0x05: 'Mouse X1', 0x06: 'Mouse X2'}  # virtual keys of the mouse's side buttons
+MOUSE_BUTTONS = {0x02: 3, 0x04: 2}  # and of the right and the middle one: their numbers as the click events have them
 
 UPSCALERS = [('dlss', ('DLSS (NVIDIA GeForce RTX)',)),
              ('xess', ('XeSS (Intel, any recent GPU)', 'XeSS (Intel, любая современная видеокарта)')),
@@ -412,7 +422,6 @@ def aspect_name(width, height):
     """'21:9' for 2560x1080, 3440x1440 and 3840x1600 alike; '' for a shape far from all of these."""
     if width <= 0 or height <= 0:
         return ''
-    import math
     names = [(4 / 3, '4:3'), (5 / 4, '5:4'), (16 / 10, '16:10'), (16 / 9, '16:9'), (64 / 27, '21:9'), (32 / 9, '32:9')]
     ratio = width / height
     best = min(names, key=lambda n: abs(math.log(ratio / n[0])))
@@ -506,7 +515,7 @@ def display_modes():
 LIVE = [('auto', ('Auto (by graphics card)', 'Авто (по видеокарте)')), ('0', ('Off (faster)', 'Выключена (быстрее)')),
         ('1', ('On (change without restarting)', 'Включена (без перезапуска)'))]
 LODS = [('0', ('As in the game', 'Как в игре')), ('-2', ('Highest (−2)', 'Максимальная (−2)')),
-        ('1', ('Lower (1)', 'Ниже (1)')), ('2', ('Lowest (2)', 'Минимальная (2)'))]
+        ('1', ('Lower (1)', 'Ниже (1)'))]
 FPS_MODES = [('uncap', ('Unlocked (frame-time patch)', 'Без ограничения (патч)')), ('60', ('60 FPS',)),
              ('90', ('90 FPS',)), ('30', ('30 FPS (as on PS4)', '30 FPS (как на PS4)'))]
 # bbport.ini window_mode; the game's System menu and the Insert menu change it too.
@@ -579,39 +588,6 @@ def display_refresh():
         except (AttributeError, OSError, ImportError):
             pass
     return _refresh_hz
-
-
-def work_area(screen=(1280, 720)):
-    """(left, top, right, bottom) of the primary monitor's work area: the screen without the taskbar."""
-    try:
-        from ctypes import wintypes
-        rect = wintypes.RECT()
-        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
-            return rect.left, rect.top, rect.right, rect.bottom
-    except (AttributeError, OSError, ImportError):
-        pass
-    return 0, 0, screen[0], screen[1]
-
-
-def work_area_of(hwnd, screen=(1280, 720)):
-    """(left, top, right, bottom) of the work area of the monitor a window is on (the primary one's when
-    Windows cannot say)."""
-    try:
-        from ctypes import wintypes
-
-        class MonitorInfo(ctypes.Structure):
-            _fields_ = [('size', wintypes.DWORD), ('monitor', wintypes.RECT), ('work', wintypes.RECT),
-                        ('flags', wintypes.DWORD)]
-        user32 = ctypes.windll.user32
-        user32.MonitorFromWindow.restype = ctypes.c_void_p
-        user32.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
-        user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
-        if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info)):  # MONITOR_DEFAULTTONEAREST
-            return info.work.left, info.work.top, info.work.right, info.work.bottom
-    except (AttributeError, OSError, ImportError):
-        pass
-    return work_area(screen)
 
 
 def auto_cap(refresh):
@@ -1084,6 +1060,8 @@ def launcher_ini(app):
     differs from it)."""
     ini, lines = load_ini()
     saved = ini_values(ini)
+    if ini.get('model_lod') == '2':  # "Lowest", which left floors out (scripts/patches.py)
+        ini['model_lod'] = '1'
     migrate_display_settings(ini, lines, app)
     migrate_old_output(ini, lines, display_modes()[1])
     return ini, saved
@@ -1174,7 +1152,7 @@ def webapi_setting(s):
 
 
 def server_check(server, webapi, community):
-    """A line about each online address: reachable, or why not (runs off the Tk thread)."""
+    """A line about each online address: reachable, or why not (runs off the window's thread)."""
     import socket
     lines = []
     try:
@@ -1577,66 +1555,29 @@ def console_encoding():
         return 'utf-8'
 
 
-# The home page's banner (Kaniel 2026-10-16): news and patch notes from the website, a file the site
-# serves as it is (website/public/launcher/news.json). The last copy read is kept for a start offline.
-NEWS_URL = 'https://bloodborne.seamlesscoop.dev/launcher/news.json'
+# The home page's banner. Its news are this fork's own releases (fetch_patch_notes), never those of the
+# project it comes from.
+RELEASES_WEB = 'https://github.com/erik-bobinski/syans-Better-Co-op/releases'
 # The co-op connection help's links: the website's Radmin VPN guide and Radmin's own download page.
 RADMIN_GUIDE = 'https://bloodborne.seamlesscoop.dev/docs/radmin'
 RADMIN_DOWNLOAD = 'https://www.radmin-vpn.com'
-NEWS_FALLBACK = {
+NEWS = {
     'kicker': 'Seamless Co-op',
-    'title': 'Hunt Yharnam together',
+    'title': 'Hunt together',
+    'version': '',
+    'date': '',
     'intro': 'Up to five hunters share one world: no bells, no signs, no peer-to-peer. Set the co-op up once, '
              'press PLAY, then make or join a team on the screen after Continue.',
     'notes': [],
-    'link': {'text': 'Open the website', 'url': 'https://bloodborne.seamlesscoop.dev'},
-    'info': [],
+    'link': {'text': 'All releases', 'url': RELEASES_WEB},
 }
-
-
-def parse_news(data):
-    """The banner from news.json's data, every field checked and cut to a sane length; None when it is not
-    the file the launcher knows."""
-    if not isinstance(data, dict) or not isinstance(data.get('title'), str) or not data['title'].strip():
-        return None
-
-    def text(value, limit):
-        return value.strip()[:limit] if isinstance(value, str) else ''
-
-    news = {'kicker': text(data.get('kicker'), 60), 'title': text(data.get('title'), 90),
-            'date': text(data.get('date'), 30), 'version': text(data.get('version'), 30),
-            'intro': text(data.get('intro'), 600),
-            'notes': [text(n, 240) for n in data.get('notes', []) if isinstance(n, str) and n.strip()][:8]
-            if isinstance(data.get('notes'), list) else [],
-            'link': None, 'info': []}
-    link = data.get('link')
-    if isinstance(link, dict) and text(link.get('url'), 300).startswith('https://'):
-        news['link'] = {'text': text(link.get('text'), 40) or 'Read more', 'url': text(link.get('url'), 300)}
-    for item in data.get('info', []) if isinstance(data.get('info'), list) else []:
-        if isinstance(item, dict) and text(item.get('title'), 60):
-            news['info'].append({'title': text(item.get('title'), 60), 'text': text(item.get('text'), 300)})
-    news['info'] = news['info'][:3]
-    return news
-
-
-def fetch_news(url=NEWS_URL, timeout=6):
-    """news.json from the website, parsed; None when it cannot be read."""
-    try:
-        request = urllib.request.Request(url, headers={'User-Agent': f'bbport-launcher/{VERSION}'})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return parse_news(json.loads(response.read(200_000).decode('utf-8')))
-    except (OSError, ValueError):
-        return None
-
-
-def cached_news():
-    return parse_news(load_json(CONFIG_DIR / 'news.json', None)) or parse_news(NEWS_FALLBACK)
 
 
 # Under the banner, every release's patch notes from the latest back to the first (Kaniel 2026-10-20,
 # in place of the website's info cards): the releases' own (bbport_coop.release_notes), the last list
 # read kept for a start offline.
 PATCH_NOTES_FILE = 'patch-notes.json'
+OWN_SINCE = (1, 6, 0)  # the fork's first release; a kept list may still hold the project's older ones
 
 
 def valid_patch_notes(data):
@@ -1644,8 +1585,10 @@ def valid_patch_notes(data):
     def texts(value):
         return [t for t in value if isinstance(t, str) and t.strip()] if isinstance(value, list) else []
     return [{'version': r['version'], 'date': r.get('date') if isinstance(r.get('date'), str) else '',
-             'notes': texts(r.get('notes')), 'known': texts(r.get('known'))}
-            for r in data if isinstance(r, dict) and isinstance(r.get('version'), str)] if isinstance(data, list) else []
+             'notes': texts(r.get('notes')), 'known': texts(r.get('known')),
+             'leads': [n if isinstance(n, int) else 0 for n in r['leads']] if isinstance(r.get('leads'), list) else []}
+            for r in data if isinstance(r, dict) and isinstance(r.get('version'), str) and
+            (bbport_coop.version_key(r['version'])[0] or (0,)) >= OWN_SINCE] if isinstance(data, list) else []
 
 
 def cached_patch_notes():
@@ -1655,45 +1598,19 @@ def cached_patch_notes():
 def fetch_patch_notes():
     """Every release's notes as GitHub lists them now; None when they cannot be read."""
     try:
-        return bbport_coop.release_notes(bbport_coop.fetch_releases(timeout=10)) or None
+        return valid_patch_notes(bbport_coop.release_notes(bbport_coop.fetch_releases(timeout=10))) or None
     except (OSError, ValueError):
         return None
 
 
 # ---------------------------------------------------------------------------------------------
-# The window, in the colours of the game's team screen and team loading screen: dark slate stone,
-# parchment text, gold frames and ornaments (Kaniel 2026-10-16). Everything that
-# moves goes through Motion; BB_LAUNCHER_ANIMATIONS=0 (or the Animations switch) turns it off.
+# What is in the window. BB_LAUNCHER_ANIMATIONS=0 (or the Animations switch) turns off all that moves there.
 
-BG, PANEL, CARD, FIELD = '#0d0f13', '#12151a', '#191c22', '#0b0d11'
-LINE, LINE_HI = '#2b3038', '#4a505a'
-TEXT, MUTED, DIM, GOLD, GOLD_DIM = '#f0e2c2', '#aea590', '#6e6a60', '#d9b878', '#7d6b48'
-ACCENT, ACCENT_HI, ACCENT_DEEP = '#6e5a36', '#c9a86a', '#2a2620'
-OK, CAUTION, BAD = '#8fae7e', '#d9a441', '#d9695c'
-GLYPH_COLORS = {'✓': OK, '⚠': CAUTION, '✗': BAD, '•': DIM}
+# Names of its colours (launcher-ui/src/theme.rs has them).
+TEXT, MUTED, DIM, GOLD = 'text', 'muted', 'dim', 'gold'
+OK, BAD, CAUTION = 'ok', 'bad', 'caution'
 
 
-ART_DIR = PORT_DIR / 'launcher' / 'art'  # Kaniel's painted pictures (2026-10-17), shipped beside the launcher
-
-
-def load_art(name):
-    """A picture of launcher/art as a Pillow image (RGBA), or None without Pillow or the file."""
-    try:
-        from PIL import Image
-        with Image.open(ART_DIR / name) as image:
-            return image.convert('RGBA')
-    except (ImportError, OSError, ValueError):
-        return None
-
-
-def spaced(text):
-    """A heading set the way game menus set them: capitals with a thin space between the letters."""
-    return ' '.join(text.upper())
-
-
-def diamond(x, y, r):
-    """Points of a small diamond (the ornament of headings and of the menu) centred on (x, y)."""
-    return [x, y - r, x + r, y, x, y + r, x - r, y]
 
 
 def short_path(path, limit=44):
@@ -1710,1246 +1627,15 @@ def short_path(path, limit=44):
     return text
 
 
-def mix(a, b, t):
-    """Colour a moved a fraction t towards colour b ('#rrggbb')."""
-    t = max(0.0, min(1.0, t))
-    return '#%02x%02x%02x' % tuple(round(int(a[i:i + 2], 16) + (int(b[i:i + 2], 16) - int(a[i:i + 2], 16)) * t)
-                                   for i in (1, 3, 5))
-
-
-def ease_out(t):
-    return 1 - (1 - t) ** 3
-
-
-def ease_in_out(t):
-    return t * t * (3 - 2 * t)
-
-
-def linear(t):
-    return t
-
-
-class Motion:
-    """after()-driven tweens and loops on one ticker: time based (60 fps target, any speed of
-    machine plays the same 150-400 ms), cancelable by key, never blocking. Disabled, a tween
-    jumps to its end value and a loop never starts."""
-
-    def __init__(self, root, tcl_error, enabled):
-        self.root, self.tcl_error, self.enabled = root, tcl_error, enabled
-        self.tweens, self.loops, self.job = {}, {}, None
-        self.fine_timer = False
-        if enabled:  # 1 ms timer resolution for this process: Tk's after() is 15.6 ms otherwise
-            try:
-                ctypes.windll.winmm.timeBeginPeriod(1)
-                self.fine_timer = True
-            except (AttributeError, OSError):
-                pass
-
-    def tween(self, key, ms, start, end, step, done=None, ease=ease_out):
-        self.tweens.pop(key, None)
-        if not self.enabled or ms <= 0:
-            step(end)
-            if done:
-                done()
-            return
-        step(start)
-        self.tweens[key] = (time.perf_counter(), ms / 1000, start, end, step, done, ease)
-        self.kick()
-
-    def cancel(self, key):
-        self.tweens.pop(key, None)
-
-    def loop(self, key, ms, fn):
-        if self.enabled:
-            self.loops[key] = [ms / 1000, 0.0, fn]
-            self.kick()
-
-    def stop(self, key):
-        self.loops.pop(key, None)
-
-    def set_enabled(self, enabled):
-        if not enabled:
-            for key, (_t0, _d, _a, end, step, done, _e) in list(self.tweens.items()):
-                self.tweens.pop(key, None)
-                try:
-                    step(end)
-                    if done:
-                        done()
-                except self.tcl_error:
-                    pass
-            self.loops.clear()
-        self.enabled = enabled
-
-    def kick(self):
-        if self.job is None:
-            self.job = self.root.after(1, self.tick)
-
-    def tick(self):
-        self.job = None
-        began = time.perf_counter()
-        for key, entry in list(self.tweens.items()):
-            if self.tweens.get(key) is not entry:
-                continue
-            t0, duration, start, end, step, done, ease = entry
-            progress = min(1.0, (began - t0) / duration)
-            try:
-                step(start + (end - start) * ease(progress))
-                if progress >= 1.0:
-                    if self.tweens.get(key) is entry:
-                        del self.tweens[key]
-                    if done:
-                        done()
-            except self.tcl_error:  # the widget was destroyed under the tween
-                self.tweens.pop(key, None)
-        if self.visible():
-            for key, entry in list(self.loops.items()):
-                if began - entry[1] >= entry[0]:
-                    entry[1] = began
-                    try:
-                        entry[2](began)
-                    except self.tcl_error:
-                        self.loops.pop(key, None)
-        if self.tweens:
-            delay = max(1, 16 - int((time.perf_counter() - began) * 1000))
-        elif self.loops:
-            delay = 24 if self.visible() else 300  # paused while minimised or hidden
-        else:
-            return
-        self.job = self.root.after(delay, self.tick)
-
-    def visible(self):
-        """Shown and in front: loops rest while minimised, hidden or behind another window (the game
-        or anything else the player is at: no redrawing the banner 30 times a second behind it)."""
-        try:
-            return (bool(self.root.winfo_viewable()) and self.root.state() != 'iconic'
-                    and bool(self.root.tk.call('focus')))
-        except self.tcl_error:
-            return False
-
-    def close(self):
-        if self.fine_timer:
-            try:
-                ctypes.windll.winmm.timeEndPeriod(1)
-            except (AttributeError, OSError):
-                pass
-            self.fine_timer = False
-
-
-class Widget:
-    """A hand-drawn Canvas control. Geometry and binding methods (pack, grid, place, bind,
-    destroy ...) go straight to the canvas."""
-
-    def __init__(self, ui, parent, width, height, bg, cursor='hand2', takefocus=False):
-        self.ui = ui
-        self.hover = 0.0
-        self.canvas = ui.tk.Canvas(parent, width=width, height=height, bg=bg, highlightthickness=0, bd=0,
-                                   cursor=cursor, takefocus=takefocus)
-
-    def __getattr__(self, name):
-        if name == 'canvas':
-            raise AttributeError(name)
-        return getattr(self.canvas, name)
-
-    def fade_hover(self, target, ms=140):
-        self.ui.motion.tween((id(self), 'hover'), ms, self.hover, target, self.set_hover)
-
-    def set_hover(self, value):
-        self.hover = value
-        self.paint()
-
-    def paint(self):
-        pass
-
-
-def chamfer(w, h, cut):
-    """Points of a w x h box with its corners cut off (the buttons' shape)."""
-    x1, y1 = w - 1, h - 1
-    return [cut, 0, x1 - cut, 0, x1, cut, x1, y1 - cut, x1 - cut, y1, cut, y1, 0, y1 - cut, 0, cut]
-
-
-class FlatButton(Widget):
-    """A flat button with cut corners: kind 'ghost' (quiet) or 'primary' (accent)."""
-
-    def __init__(self, ui, parent, text, command, kind='ghost', bg=CARD, width=None, font='body'):
-        px = ui.px
-        self.text, self.command, self.kind, self.bg, self.state = text, command, kind, bg, 'normal'
-        self.font, self.pressed, self.focused = ui.fonts[font], False, False
-        self.fixed_width = width
-        w = width or ui.measure(self.font, text) + px(32)
-        super().__init__(ui, parent, w, px(34), bg, takefocus=True)
-        c = self.canvas
-        self.rect = c.create_polygon(chamfer(w, px(34), px(5)), width=1)
-        self.label = c.create_text(w // 2, px(34) // 2, text=text, font=self.font)
-        c.bind('<Enter>', lambda _e: self.state == 'normal' and self.fade_hover(1.0))
-        c.bind('<Leave>', lambda _e: self.leave())
-        c.bind('<ButtonPress-1>', self.press)
-        c.bind('<ButtonRelease-1>', self.release)
-        c.bind('<FocusIn>', lambda _e: self.focus(True))
-        c.bind('<FocusOut>', lambda _e: self.focus(False))
-        c.bind('<Return>', lambda _e: self.invoke())
-        c.bind('<space>', lambda _e: self.invoke())
-        self.paint()
-
-    def leave(self):
-        self.pressed = False
-        self.fade_hover(0.0, 200)
-
-    def focus(self, on):
-        self.focused = on
-        self.paint()
-
-    def press(self, _event):
-        if self.state == 'normal':
-            self.pressed = True
-            self.canvas.focus_set()
-            self.paint()
-
-    def release(self, event):
-        was, self.pressed = self.pressed, False
-        self.paint()
-        if was and 0 <= event.x < self.canvas.winfo_width() and 0 <= event.y < self.canvas.winfo_height():
-            self.invoke()
-
-    def invoke(self):
-        if self.state == 'normal':
-            self.command()
-
-    def configure(self, **options):
-        if 'text' in options:
-            self.text = options['text']
-            self.canvas.itemconfigure(self.label, text=self.text)
-            if not self.fixed_width:
-                w = self.ui.measure(self.font, self.text) + self.ui.px(32)
-                self.canvas.configure(width=w)
-                self.canvas.coords(self.rect, *chamfer(w, self.ui.px(34), self.ui.px(5)))
-                self.canvas.coords(self.label, w // 2, self.ui.px(34) // 2)
-        if 'state' in options:
-            self.state = options['state']
-            self.canvas.configure(cursor='hand2' if self.state == 'normal' else 'arrow')
-            if self.state != 'normal':
-                self.hover = 0.0
-        self.paint()
-
-    def paint(self):
-        c, t, bg = self.canvas, self.hover, self.bg
-        if self.state != 'normal':
-            fill, line, ink = bg, mix(bg, TEXT, .08), DIM
-        elif self.kind == 'primary':
-            fill, line, ink = mix(ACCENT_DEEP, ACCENT, t), mix(ACCENT, ACCENT_HI, t), TEXT
-        else:
-            fill = mix(mix(bg, TEXT, .05), mix(bg, TEXT, .13), t)
-            line, ink = mix(mix(bg, TEXT, .14), mix(bg, TEXT, .34), t), TEXT
-        if self.pressed:
-            fill = mix(fill, BG, .35)
-        c.itemconfigure(self.rect, fill=fill, outline=MUTED if self.focused else line)
-        c.itemconfigure(self.label, fill=ink)
-
-
-class PlayButton(Widget):
-    """The big primary button: dark stone with cut corners in a gold frame, a thin inner gold line, lighter
-    under the pointer, pressed state (Kaniel 2026-10-16: no glow around it, no sheen across it)."""
-
-    def __init__(self, ui, parent, text, command):
-        px = ui.px
-        self.pad, self.w, self.h = px(3), px(228), px(58)
-        self.text, self.command, self.state, self.pressed, self.pulse = text, command, 'normal', False, 0.5
-        super().__init__(ui, parent, self.w + 2 * self.pad, self.h + 2 * self.pad, BG, takefocus=True)
-        c, pad, cut = self.canvas, self.pad, px(10)
-        self.cut = cut
-        self.body = c.create_polygon(self.outline(pad, cut), width=max(1, px(1.5)))
-        self.inner = c.create_polygon(self.outline(pad + px(4), cut - px(2)), fill='', width=1)
-        self.label = c.create_text(pad + self.w // 2, pad + self.h // 2, text=text, font=ui.fonts['play'])
-        c.bind('<Enter>', lambda _e: self.state == 'normal' and self.fade_hover(1.0, 200))
-        c.bind('<Leave>', lambda _e: self.leave())
-        c.bind('<ButtonPress-1>', self.press)
-        c.bind('<ButtonRelease-1>', self.release)
-        c.bind('<Return>', lambda _e: self.invoke())
-        c.bind('<space>', lambda _e: self.invoke())
-        self.animate(True)
-        self.paint()
-
-    def outline(self, inset_x0, cut):
-        """The chamfered rectangle grown to start at x = inset_x0 (the same margin on all sides)."""
-        grow = self.pad - inset_x0
-        x0, y0, x1, y1 = self.pad - grow, self.pad - grow, self.pad + self.w + grow, self.pad + self.h + grow
-        return [x0 + cut, y0, x1 - cut, y0, x1, y0 + cut, x1, y1 - cut, x1 - cut, y1, x0 + cut, y1, x0, y1 - cut,
-                x0, y0 + cut]
-
-    def animate(self, on):
-        if on:
-            self.ui.motion.loop((id(self), 'pulse'), 40, self.beat)
-        else:
-            self.ui.motion.stop((id(self), 'pulse'))
-            self.pulse = 0.5
-            self.paint()
-
-    def beat(self, now):
-        if self.state == 'normal' and self.hover < 0.99:
-            self.pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi / 2.8)
-            self.paint()
-
-    def leave(self):
-        self.pressed = False
-        self.fade_hover(0.0, 260)
-
-    def press(self, _event):
-        if self.state == 'normal':
-            self.pressed = True
-            self.canvas.focus_set()
-            self.paint()
-
-    def release(self, event):
-        was, self.pressed = self.pressed, False
-        self.paint()
-        if was and 0 <= event.x < self.canvas.winfo_width() and 0 <= event.y < self.canvas.winfo_height():
-            self.invoke()
-
-    def invoke(self):
-        if self.state == 'normal':
-            self.command()
-
-    def configure(self, **options):
-        if 'text' in options:
-            self.text = options['text']
-            self.canvas.itemconfigure(self.label, text=self.text)
-        if 'state' in options:
-            self.state = options['state']
-            self.canvas.configure(cursor='hand2' if self.state == 'normal' else 'arrow')
-            if self.state != 'normal':
-                self.hover = 0.0
-        self.paint()
-
-    def paint(self):
-        c, t = self.canvas, self.hover
-        if self.state != 'normal':
-            glow, base, edge, ink = 0.0, '#1c1f24', '#2c3038', DIM
-        else:
-            # The team screen's chosen button: dark stone, a gold frame, a faint gold wash.
-            glow = 0.9 * t + (1 - t) * (0.12 + 0.34 * self.pulse)
-            base = mix('#1d2027', '#3a3428', 0.25 + 0.55 * t)
-            edge, ink = mix(GOLD_DIM, GOLD, 0.45 + 0.55 * t), TEXT
-            if self.pressed:
-                base, glow = mix(base, BG, .35), 0.35
-        c.itemconfigure(self.body, fill=base, outline=edge)
-        c.itemconfigure(self.inner, outline=mix(base, edge, 0.35 + 0.25 * glow if self.state == 'normal' else 0.2))
-        c.itemconfigure(self.label, fill=ink)
-        shift = self.ui.px(1) if self.pressed else 0
-        c.coords(self.label, self.pad + self.w // 2, self.pad + self.h // 2 + shift)
-
-
-class SubTabs(Widget):
-    """The Settings page's own tabs: plain names, a gold rule sliding under the chosen one (as the
-    team screen marks its choice)."""
-
-    def __init__(self, ui, parent, tabs, command):
-        px = ui.px
-        self.tabs, self.command, self.active = tabs, command, None
-        self.h = px(44)
-        super().__init__(ui, parent, 10, self.h, PANEL, cursor='arrow')
-        c = self.canvas
-        self.font = ui.fonts['tab']
-        self.base_line = c.create_line(0, self.h - 1, 10, self.h - 1, fill=LINE)
-        self.slots, self.hv, self.items, self.aim, x = {}, {}, {}, {}, px(32)
-        for name, title in tabs:
-            w = ui.measure(self.font, title) + px(24)
-            self.slots[name] = (x, w)
-            self.hv[name] = 0.0
-            self.items[name] = c.create_text(x + w // 2, self.h // 2, text=title, font=self.font, fill=MUTED)
-            x += w
-        self.mark = c.create_rectangle(0, 0, 0, 0, fill=GOLD, outline='')
-        self.mark_x = self.mark_w = 0.0
-        c.bind('<Configure>', lambda e: c.coords(self.base_line, px(32), self.h - 1, e.width - px(32), self.h - 1))
-        c.bind('<Motion>', lambda e: self.hot(self.at(e.x)))
-        c.bind('<Leave>', lambda _e: self.hot(None))
-        c.bind('<Button-1>', lambda e: self.at(e.x) and self.command(self.at(e.x)))
-
-    def at(self, x):
-        return next((name for name, (x0, w) in self.slots.items() if x0 <= x < x0 + w), None)
-
-    def hot(self, name):
-        for tab in self.slots:
-            target = 1.0 if tab == name else 0.0
-            if self.aim.get(tab, 0.0) != target:
-                self.aim[tab] = target
-                self.ui.motion.tween((id(self), tab), 140, self.hv[tab], target, lambda v, t=tab: self.shade(t, v))
-        self.canvas.configure(cursor='hand2' if name else 'arrow')
-
-    def shade(self, tab, value):
-        self.hv[tab] = value
-        self.colour(tab)
-
-    def colour(self, tab):
-        self.canvas.itemconfigure(self.items[tab], fill=TEXT if tab == self.active else mix(MUTED, TEXT, self.hv[tab]))
-
-    def select(self, name, animate=True):
-        old, self.active = self.active, name
-        x1, w1 = self.slots[name]
-        x0, w0 = (self.mark_x, self.mark_w) if old else (x1, w1)
-        px = self.ui.px
-
-        def move(p):
-            self.mark_x, self.mark_w = x0 + (x1 - x0) * p, w0 + (w1 - w0) * p
-            self.canvas.coords(self.mark, self.mark_x + px(8), self.h - px(2), self.mark_x + self.mark_w - px(8), self.h)
-        self.ui.motion.tween((id(self), 'mark'), 240 if animate else 0, 0.0, 1.0, move)
-        for tab in self.slots:
-            self.colour(tab)
-
-
-class Tooltip:
-    """A small framed note shown over a widget while the pointer rests on it."""
-
-    def __init__(self, ui, widget, text=''):
-        self.ui, self.widget, self.text, self.window, self.job = ui, widget, text, None, None
-        widget.bind('<Enter>', lambda _e: self.schedule(), add='+')
-        widget.bind('<Leave>', lambda _e: self.hide(), add='+')
-        widget.bind('<ButtonPress>', lambda _e: self.hide(), add='+')
-
-    def schedule(self):
-        self.cancel()
-        self.job = self.widget.after(250, self.show)
-
-    def cancel(self):
-        if self.job:
-            self.widget.after_cancel(self.job)
-            self.job = None
-
-    def show(self):
-        self.job = None
-        if not self.text or self.window:
-            return
-        tk, px = self.ui.tk, self.ui.px
-        window = self.window = tk.Toplevel(self.widget)
-        window.overrideredirect(True)
-        try:
-            window.attributes('-topmost', True)
-        except tk.TclError:
-            pass
-        frame = tk.Frame(window, bg=CARD, highlightthickness=1, highlightbackground=GOLD_DIM)
-        frame.pack()
-        tk.Label(frame, text=self.text, bg=CARD, fg=TEXT, font=self.ui.fonts['body'], justify='left',
-                 wraplength=px(340), padx=px(12), pady=px(8)).pack()
-        window.update_idletasks()
-        x = self.widget.winfo_rootx() - px(8)
-        y = self.widget.winfo_rooty() - window.winfo_reqheight() - px(8)
-        window.geometry(f'+{max(0, x)}+{max(0, y)}')
-
-    def hide(self):
-        self.cancel()
-        if self.window:
-            self.window.destroy()
-            self.window = None
-
-    def set(self, text):
-        self.text = text
-        if self.window:
-            self.hide()
-            self.show()
-
-
-class StatusIcon(Widget):
-    """One item of the ready check in the bottom bar: a small drawn glyph (the game, the saves, the
-    graphics card, the FSR 4 files, the upscaler) with a badge for its state, and the full line as a
-    tooltip. set() takes the ready check's line: its first character (✓ ⚠ ✗ •) is the state."""
-
-    STATES = {'✓': OK, '⚠': CAUTION, '✗': BAD, '•': DIM}
-
-    def __init__(self, ui, parent, kind, bg=BG):
-        px = ui.px
-        self.kind, self.state, self.busy, self.bg = kind, '•', False, bg
-        # Kaniel's painted icon (launcher/art/status-<kind>.png) when there is one, else the drawn glyph.
-        art = load_art(f'status-{kind}.png')
-        self.size = px(32) if art is not None else px(34)
-        self.picture = self.picture_hot = None
-        if art is not None:
-            # Small and quiet (Kaniel 2026-10-17: too bulky and contrasty): 22 px, toned down towards the bar's
-            # colour, full strength under the pointer.
-            from PIL import Image, ImageTk
-            small = art.resize((px(22), px(22)), Image.Resampling.LANCZOS)
-            quiet = small.copy()
-            quiet.putalpha(small.getchannel('A').point(lambda v: v * 55 // 100))
-            self.picture = ImageTk.PhotoImage(quiet)
-            self.picture_hot = ImageTk.PhotoImage(small)
-        super().__init__(ui, parent, self.size, self.size, bg, cursor='arrow')
-        self.tip = Tooltip(ui, self.canvas)
-        self.canvas.bind('<Enter>', lambda _e: self.fade_hover(1.0), add='+')
-        self.canvas.bind('<Leave>', lambda _e: self.fade_hover(0.0, 200), add='+')
-        self.paint()
-
-    def set(self, text, busy=False):
-        glyph, rest = (text[0], text[1:].strip()) if text[:1] in self.STATES else ('•', text)
-        self.state, self.busy = glyph, busy
-        self.tip.set(rest)
-        self.paint()
-
-    def glyph(self, c, ink, w):
-        s, px = self.size, self.ui.px
-        m = s / 2 - px(3)
-        if self.kind == 'game':  # a disc
-            c.create_oval(m - px(9), m - px(9), m + px(9), m + px(9), outline=ink, width=w)
-            c.create_oval(m - px(2), m - px(2), m + px(2), m + px(2), outline=ink, width=w)
-        elif self.kind == 'saves':  # a bound book
-            c.create_rectangle(m - px(7), m - px(9), m + px(8), m + px(9), outline=ink, width=w)
-            c.create_line(m - px(3), m - px(9), m - px(3), m + px(9), fill=ink, width=w)
-        elif self.kind == 'gpu':  # a chip and its pins
-            c.create_rectangle(m - px(6), m - px(6), m + px(6), m + px(6), outline=ink, width=w)
-            for d in (-3, 1, 5):
-                for x0, y0, x1, y1 in ((m - px(9), m + px(d) - px(1), m - px(6), m + px(d) - px(1)),
-                                       (m + px(6), m + px(d) - px(1), m + px(9), m + px(d) - px(1)),
-                                       (m + px(d) - px(1), m - px(9), m + px(d) - px(1), m - px(6)),
-                                       (m + px(d) - px(1), m + px(6), m + px(d) - px(1), m + px(9))):
-                    c.create_line(x0, y0, x1, y1, fill=ink, width=w)
-        elif self.kind == 'fsr4':  # a small picture made large
-            c.create_rectangle(m - px(9), m - px(1), m - px(1), m + px(9), outline=ink, width=w)
-            c.create_rectangle(m - px(9), m - px(9), m + px(9), m + px(9), outline=ink, width=w)
-            c.create_line(m - px(1), m + px(1), m + px(6), m - px(6), fill=ink, width=w)
-            c.create_line(m + px(1), m - px(6), m + px(6), m - px(6), m + px(6), m - px(1), fill=ink, width=w)
-        else:  # the upscaler that changed: a warning sign
-            c.create_polygon(m, m - px(9), m + px(9), m + px(8), m - px(9), m + px(8), outline=ink, fill='', width=w)
-            c.create_line(m, m - px(3), m, m + px(3), fill=ink, width=w)
-
-    def paint(self):
-        c, px = self.canvas, self.ui.px
-        c.delete('all')
-        ink = mix(MUTED, TEXT, self.hover)
-        if self.picture is not None:
-            c.create_image(self.size // 2 - px(3), self.size // 2 - px(3),
-                           image=self.picture_hot if self.hover > 0.5 else self.picture)
-        else:
-            self.glyph(c, ink, max(1, px(1.4)))
-        # The badge: the state's colour in the lower right, a tick, a bar or a cross in it.
-        r, cx, cy = (px(5), self.size - px(6), self.size - px(6)) if self.picture else (px(6), self.size - px(7), self.size - px(7))
-        color = DIM if self.busy else self.STATES.get(self.state, DIM)
-        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=color, outline=self.bg, width=px(2))
-        w = max(1, px(1.5))
-        if self.busy:
-            c.create_line(cx - px(3), cy, cx + px(3), cy, fill=BG, width=w)
-        elif self.state == '✓':
-            c.create_line(cx - px(3), cy, cx - px(1), cy + px(2), cx + px(3), cy - px(2), fill=BG, width=w)
-        elif self.state == '⚠':
-            c.create_line(cx, cy - px(3), cx, cy + px(1), fill=BG, width=w)
-            c.create_line(cx, cy + px(2), cx, cy + px(3), fill=BG, width=w)
-        elif self.state == '✗':
-            c.create_line(cx - px(2), cy - px(2), cx + px(3), cy + px(3), fill=BG, width=w)
-            c.create_line(cx - px(2), cy + px(2), cx + px(3), cy - px(3), fill=BG, width=w)
-
-
-class Switch(Widget):
-    """An on/off switch bound to a BooleanVar; the knob slides when the variable changes."""
-
-    def __init__(self, ui, parent, var, bg=CARD):
-        px = ui.px
-        self.w, self.h, self.var, self.pos = px(42), px(22), var, 1.0 if var.get() else 0.0
-        self.enabled = True
-        super().__init__(ui, parent, self.w, self.h, bg, takefocus=True)
-        c = self.canvas
-        self.track = c.create_rectangle(0, 0, self.w - 1, self.h - 1, width=1)
-        self.knob = c.create_rectangle(0, 0, 0, 0, width=0)
-        self.focused = False
-        c.bind('<Button-1>', lambda _e: self.toggle())
-        c.bind('<space>', lambda _e: self.toggle())
-        c.bind('<Enter>', lambda _e: self.fade_hover(1.0))
-        c.bind('<Leave>', lambda _e: self.fade_hover(0.0, 200))
-        c.bind('<FocusIn>', lambda _e: self.focus(True))
-        c.bind('<FocusOut>', lambda _e: self.focus(False))
-        var.trace_add('write', lambda *_a: self.sync())
-        self.paint()
-
-    def focus(self, on):
-        self.focused = on
-        self.paint()
-
-    def toggle(self):
-        if self.enabled:
-            self.var.set(not self.var.get())
-
-    def set_enabled(self, enabled):
-        """A greyed switch keeps its value and ignores clicks."""
-        self.enabled = enabled
-        self.canvas.configure(cursor='hand2' if enabled else 'arrow')
-        self.paint()
-
-    def sync(self):
-        self.ui.motion.tween((id(self), 'pos'), 170, self.pos, 1.0 if self.var.get() else 0.0, self.move)
-
-    def move(self, pos):
-        self.pos = pos
-        self.paint()
-
-    def paint(self):
-        c, p, px = self.canvas, self.pos, self.ui.px
-        pad = px(3)
-        x = pad + p * (self.w - self.h)
-        c.coords(self.knob, x, pad, x + self.h - 2 * pad, self.h - pad - 1)
-        if not self.enabled:
-            c.itemconfigure(self.track, fill=mix('#1f2228', DIM, .2 + .2 * p), outline=mix(LINE_HI, '#1f2228', .5))
-            c.itemconfigure(self.knob, fill=mix(DIM, '#1f2228', .35))
-            return
-        c.itemconfigure(self.track, fill=mix('#1f2228', ACCENT, p), outline=MUTED if self.focused else
-                        mix(LINE_HI, ACCENT_HI, p))
-        c.itemconfigure(self.knob, fill=mix(mix(DIM, MUTED, self.hover), TEXT, p))
-
-
-class Slider(Widget):
-    """A 0..max slider bound to a DoubleVar (drag or click)."""
-
-    def __init__(self, ui, parent, var, low, high, width=300, bg=CARD):
-        px = ui.px
-        self.var, self.low, self.high, self.w, self.h = var, low, high, px(width), px(24)
-        super().__init__(ui, parent, self.w, self.h, bg)
-        c = self.canvas
-        mid = self.h // 2
-        self.trough = c.create_rectangle(px(7), mid - 2, self.w - px(7), mid + 2, fill=FIELD, outline=LINE)
-        self.fill = c.create_rectangle(px(7), mid - 2, px(7), mid + 2, fill=ACCENT, outline='')
-        self.knob = c.create_rectangle(0, 0, 0, 0, fill=TEXT, outline='')
-        c.bind('<Button-1>', self.drag)
-        c.bind('<B1-Motion>', self.drag)
-        c.bind('<Enter>', lambda _e: self.fade_hover(1.0))
-        c.bind('<Leave>', lambda _e: self.fade_hover(0.0, 200))
-        var.trace_add('write', lambda *_a: self.paint())
-        self.paint()
-
-    def drag(self, event):
-        edge = self.ui.px(7)
-        fraction = max(0.0, min(1.0, (event.x - edge) / max(1, self.w - 2 * edge)))
-        self.var.set(round(self.low + fraction * (self.high - self.low), 2))
-
-    def paint(self):
-        edge, mid = self.ui.px(7), self.h // 2
-        try:
-            fraction = (float(self.var.get()) - self.low) / (self.high - self.low)
-        except self.ui.tk.TclError:
-            fraction = 0.0
-        x = edge + max(0.0, min(1.0, fraction)) * (self.w - 2 * edge)
-        half = self.ui.px(5) + round(self.hover * self.ui.px(1))
-        self.canvas.coords(self.fill, edge, mid - 2, x, mid + 2)
-        self.canvas.coords(self.knob, x - half, mid - half - 1, x + half, mid + half + 1)
-        self.canvas.itemconfigure(self.knob, fill=mix(MUTED, TEXT, 0.5 + self.hover * 0.5))
-
-
-class Bar(Widget):
-    """A progress bar: set(fraction) eases to the value, a light band runs across the fill."""
-
-    def __init__(self, ui, parent, width=280, bg=CARD):
-        px = ui.px
-        self.w, self.h, self.frac, self.shown = px(width), px(8), 0.0, 0.0
-        super().__init__(ui, parent, self.w, self.h, bg, cursor='arrow')
-        c = self.canvas
-        c.create_rectangle(0, 0, self.w - 1, self.h - 1, fill=FIELD, outline=LINE)
-        self.fill = c.create_rectangle(1, 1, 1, self.h - 2, fill=ACCENT_HI, outline='')
-        self.band = c.create_rectangle(0, 1, 0, self.h - 2, fill=mix(ACCENT_HI, TEXT, .45), outline='', state='hidden')
-        self.running = False
-
-    def set(self, fraction):
-        self.frac = max(0.0, min(1.0, fraction))
-        self.ui.motion.tween((id(self), 'value'), 220, self.shown, self.frac, self.draw)
-        if 0.0 < self.frac < 1.0 and not self.running:
-            self.running = True
-            self.ui.motion.loop((id(self), 'band'), 30, self.sweep)
-        elif self.frac in (0.0, 1.0):
-            self.running = False
-            self.ui.motion.stop((id(self), 'band'))
-            self.canvas.itemconfigure(self.band, state='hidden')
-
-    def draw(self, value):
-        self.shown = value
-        self.canvas.coords(self.fill, 1, 1, 1 + value * (self.w - 3), self.h - 2)
-
-    def sweep(self, now):
-        edge, fill = 1 + self.shown * (self.w - 3), self.ui.px(40)
-        x = (now * self.ui.px(160)) % (edge + fill) - fill
-        self.canvas.coords(self.band, max(1, x), 1, min(edge, x + fill), self.h - 2)
-        self.canvas.itemconfigure(self.band, state='normal' if edge > 2 and x + fill > 1 else 'hidden')
-
-
-class Spinner(Widget):
-    """A small rotating arc for work of unknown length."""
-
-    def __init__(self, ui, parent, size=18, bg=BG):
-        s = ui.px(size)
-        super().__init__(ui, parent, s, s, bg, cursor='arrow')
-        w = ui.px(2)
-        self.canvas.create_oval(w, w, s - w, s - w, outline=LINE_HI, width=w)
-        self.arc = self.canvas.create_arc(w, w, s - w, s - w, start=90, extent=100, style='arc', outline=ACCENT_HI, width=w)
-        self.on = False
-
-    def start(self):
-        if not self.on:
-            self.on = True
-            self.ui.motion.loop((id(self), 'spin'), 30, lambda now: self.canvas.itemconfigure(
-                self.arc, start=-(now * 300) % 360))
-
-    def stop(self):
-        self.on = False
-        self.ui.motion.stop((id(self), 'spin'))
-
-
-class StatusLine:
-    """One line of the ready check: a coloured glyph (or a spinner while it is working) and text."""
-
-    def __init__(self, ui, parent, bg=CARD):
-        px = ui.px
-        self.ui, self.frame = ui, ui.tk.Frame(parent, bg=bg)
-        slot = ui.tk.Frame(self.frame, bg=bg, width=px(24), height=px(22))
-        slot.pack(side='left', anchor='n')
-        slot.pack_propagate(False)
-        self.glyph = ui.tk.Label(slot, bg=bg, fg=DIM, font=ui.fonts['body_bold'])
-        self.spinner = Spinner(ui, slot, 16, bg)
-        self.glyph.pack()
-        # The text asks for no width of its own (width=1) and wraps at the width its column gives it: a
-        # wrap length taken from the label's own width would feed back into the column's width.
-        self.text = ui.tk.Label(self.frame, bg=bg, fg=TEXT, font=ui.fonts['body'], justify='left', anchor='w',
-                                wraplength=px(240), width=1)
-        self.text.pack(side='left', fill='x', expand=True, anchor='n')
-        self.text.bind('<Configure>', lambda e: self.text.configure(wraplength=max(px(120), e.width - px(4))))
-
-    def set(self, text, busy=False):
-        glyph, rest = (text[0], text[1:].strip()) if text[:1] in GLYPH_COLORS else ('', text)
-        self.text.configure(text=rest, fg=MUTED if glyph == '•' else TEXT)
-        if busy:
-            self.glyph.pack_forget()
-            self.spinner.pack(pady=(self.ui.px(2), 0))
-            self.spinner.start()
-        else:
-            self.spinner.stop()
-            self.spinner.pack_forget()
-            self.glyph.pack()
-            self.glyph.configure(text=glyph or '•', fg=GLYPH_COLORS.get(glyph, DIM))
-
-
-class CaptionButton(Widget):
-    """A window button of the launcher's own title bar: minimize, maximize/restore or close, drawn as thin glyphs;
-    the close button turns blood red under the pointer."""
-
-    def __init__(self, ui, parent, kind, command, bg=PANEL):
-        px = ui.px
-        self.kind, self.command, self.bg, self.zoomed = kind, command, bg, False
-        self.w, self.h = px(46), px(34)
-        super().__init__(ui, parent, self.w, self.h, bg)
-        c = self.canvas
-        self.back = c.create_rectangle(0, 0, self.w, self.h, outline='', fill=bg)
-        self.glyph = []
-        c.bind('<Enter>', lambda _e: self.fade_hover(1.0, 120))
-        c.bind('<Leave>', lambda _e: self.fade_hover(0.0, 180))
-        c.bind('<ButtonRelease-1>', self.release)
-        self.draw()
-
-    def release(self, event):
-        if 0 <= event.x < self.w and 0 <= event.y < self.h:
-            self.command()
-
-    def set_zoomed(self, zoomed):
-        if zoomed != self.zoomed:
-            self.zoomed = zoomed
-            self.draw()
-
-    def draw(self):
-        c, px = self.canvas, self.ui.px
-        for item in self.glyph:
-            c.delete(item)
-        x, y, s, w = self.w // 2, self.h // 2, px(5), max(1, px(1))
-        if self.kind == 'min':
-            self.glyph = [c.create_line(x - s, y, x + s + 1, y, width=w)]
-        elif self.kind == 'max' and not self.zoomed:
-            self.glyph = [c.create_rectangle(x - s, y - s, x + s, y + s, width=w)]
-        elif self.kind == 'max':
-            d = px(2)
-            self.glyph = [c.create_rectangle(x - s, y - s + d, x + s - d, y + s, width=w),
-                          c.create_line(x - s + d, y - s + d, x - s + d, y - s, x + s, y - s, x + s, y + s - d,
-                                        x + s - d, y + s - d, width=w)]
-        else:
-            self.glyph = [c.create_line(x - s, y - s, x + s + 1, y + s + 1, width=w),
-                          c.create_line(x - s, y + s, x + s + 1, y - s - 1, width=w)]
-        self.paint()
-
-    def paint(self):
-        t = self.hover
-        hot = '#8a2a26' if self.kind == 'close' else mix(self.bg, TEXT, 0.12)
-        self.canvas.itemconfigure(self.back, fill=mix(self.bg, hot, t))
-        for item in self.glyph:
-            option = 'outline' if self.canvas.type(item) == 'rectangle' else 'fill'
-            self.canvas.itemconfigure(item, **{option: mix(MUTED, TEXT, t)})
-
-
-class WindowChrome:
-    """The launcher draws its own title bar (Kaniel 2026-10-16: no Windows caption buttons). The window is
-    Tk's override-redirect kind (no frame at all, so Tk's sizes stay right; taking the caption style bits off
-    a framed window left Tk computing its size with the old borders), given back its taskbar button and
-    Alt+Tab with WS_EX_APPWINDOW. The launcher moves the window itself while the button is held (handing
-    the drag to Windows with WM_NCLBUTTONDOWN ran Windows' move loop inside a Tk callback: the frozen
-    launcher aborted, 0xc0000409, on a press on an empty place, Kaniel 2026-10-17); the grip in the bottom
-    right corner resizes; maximize fills the work area of the window's screen."""
-
-    GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
-
-    def __init__(self, ui):
-        self.ui, self.root = ui, ui.root
-        self.enabled = sys.platform == 'win32'
-        self.applied, self.restore, self.sizing, self.grab = False, None, None, None
-
-    def hwnd(self):
-        return int(self.root.wm_frame(), 16)
-
-    def apply(self):
-        """Drops the Windows frame once, before the window first shows (it is still see-through then)."""
-        if not self.enabled or self.applied:
-            return
-        self.applied = True
-        try:
-            self.root.overrideredirect(True)
-            self.root.update_idletasks()
-            user32 = ctypes.windll.user32
-            user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-            user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
-            hwnd = self.hwnd()
-            style = user32.GetWindowLongPtrW(hwnd, self.GWL_EXSTYLE)
-            user32.SetWindowLongPtrW(hwnd, self.GWL_EXSTYLE, (style | self.WS_EX_APPWINDOW) & ~self.WS_EX_TOOLWINDOW)
-            dwm = ctypes.windll.dwmapi
-            corners, border = ctypes.c_int(2), ctypes.c_uint(0x0038302b)  # rounded; the border in LINE (0x00bbggrr)
-            dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corners), 4)
-            dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border), 4)
-            self.root.withdraw()  # shown again with the new style: the taskbar button comes back
-            self.root.deiconify()
-        except (AttributeError, OSError, ValueError, self.ui.tk.TclError):
-            pass
-
-    def drag(self, event):
-        """A press on the title bar (or the empty top of the side column, or around the co-op settings):
-        the window follows the pointer while the button is held (drag_move, bound beside it)."""
-        self.grab = None if self.restore else (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
-
-    def drag_move(self, event):
-        if self.grab:
-            self.root.geometry(f'+{event.x_root - self.grab[0]}+{event.y_root - self.grab[1]}')
-
-    def drag_end(self, _event=None):
-        self.grab = None
-
-    def bind_drag(self, widget):
-        widget.bind('<ButtonPress-1>', self.drag, add='+')
-        widget.bind('<B1-Motion>', self.drag_move, add='+')
-        widget.bind('<ButtonRelease-1>', self.drag_end, add='+')
-
-    def resize_start(self, event):
-        self.sizing = (event.x_root, event.y_root, self.root.winfo_width(), self.root.winfo_height())
-
-    def resize_move(self, event):
-        if self.sizing and not self.restore:
-            x, y, w, h = self.sizing
-            minw, minh = self.root.minsize()
-            self.root.geometry(f'{max(minw, w + event.x_root - x)}x{max(minh, h + event.y_root - y)}')
-
-    def zoomed(self):
-        return self.restore is not None
-
-    def toggle_zoom(self, _event=None):
-        """Maximize: the work area of the screen the window is on; again: back to where it was."""
-        if self.restore:
-            self.root.geometry(self.restore)
-            self.restore = None
-        else:
-            self.restore = self.root.geometry()
-            left, top, right, bottom = work_area_of(self.hwnd(), (self.root.winfo_screenwidth(),
-                                                                  self.root.winfo_screenheight()))
-            self.root.geometry(f'{right - left}x{bottom - top}+{left}+{top}')
-        self.ui.caption_buttons['max'].set_zoomed(self.zoomed())
-
-    def minimize(self):
-        """Tk cannot iconify an override-redirect window; Windows can (SW_MINIMIZE)."""
-        try:
-            ctypes.windll.user32.ShowWindow(self.hwnd(), 6)
-        except (AttributeError, OSError, ValueError, self.ui.tk.TclError):
-            self.root.iconify()
-
-
-class Sidebar:
-    """The left column, drawn like a game's title menu: the emblem and the title, the page menu (a band
-    slides to the chosen page), and at its foot a night scene: a blood moon rising behind spires, embers
-    drifting up. Everything here is drawn by the launcher; no art of the game is used."""
-
-    EMBERS = 26
-    SKY = '#18202c'  # the night sky over the moon, at the foot of the column
-    # The skyline, left to right: (width, height, roof) in pixels at 96 dpi; roof 's' spire, 'g' gable, 'f' flat.
-    FAR = ((14, 58, 'f'), (10, 96, 's'), (22, 64, 'g'), (8, 128, 's'), (18, 76, 'f'), (12, 104, 's'),
-           (26, 70, 'g'), (9, 140, 's'), (16, 88, 'f'), (11, 112, 's'), (24, 66, 'g'), (10, 92, 's'),
-           (20, 78, 'f'), (12, 120, 's'), (30, 62, 'g'))
-    NEAR = ((24, 34, 'g'), (8, 62, 's'), (30, 40, 'f'), (14, 52, 'g'), (6, 84, 's'), (12, 58, 's'),
-            (28, 38, 'g'), (18, 46, 'f'), (7, 74, 's'), (26, 42, 'g'), (10, 56, 's'), (32, 36, 'f'),
-            (16, 50, 'g'), (8, 68, 's'), (40, 32, 'f'))
-
-    def __init__(self, ui, parent, entries, command, width):
-        px = ui.px
-        self.ui, self.entries, self.command, self.w, self.h = ui, entries, command, width, px(700)
-        self.active, self.reveal, self.pending, self.embers = None, 1.0, None, []
-        self.hv = {name: 0.0 for name, _t in entries}
-        self.shown = {name: 1.0 for name, _t in entries}
-        self.band_y, self.halo_base = None, BG
-        c = self.canvas = ui.tk.Canvas(parent, width=width, height=self.h, bg=BG, highlightthickness=0, bd=0)
-        self.sky = [c.create_rectangle(0, 0, 0, 0, outline='', tags='sky') for _i in range(28)]
-        self.halo = [c.create_oval(0, 0, 0, 0, outline='', tags='moon') for _i in range(16)]
-        self.disc = c.create_oval(0, 0, 0, 0, fill='#d8ccae', outline='#efe3c8', tags='moon')
-        self.craters = [c.create_oval(0, 0, 0, 0, fill='#c4b693', outline='', tags='moon') for _i in range(3)]
-        self.far = c.create_polygon(0, 0, 0, 0, 0, 0, fill='#1a212c', outline='', tags='city')
-        self.near = c.create_polygon(0, 0, 0, 0, 0, 0, fill='#07090c', outline='', tags='city')
-        self.lights = [c.create_rectangle(0, 0, 0, 0, fill='#6a5430', outline='', tags='city') for _i in range(7)]
-        # Kaniel's painted Yharnam (launcher/art/side-skyline.png), scaled to the column's width; without it
-        # the drawn towers above stand in.
-        self.skyline_art, self.skyline_image, self.skyline_width = load_art('side-skyline.png'), None, 0
-        self.painted = c.create_image(0, 0, anchor='nw', tags='city')
-        # The website's painted moon (launcher/art/side-moon.png) behind the towers, in place of the drawn glow.
-        self.moon_art, self.moon_image = load_art('side-moon.png'), None
-        self.moon_painted = c.create_image(0, 0, anchor='center', tags='moon')
-        self.edge = c.create_line(0, 0, 0, 0, fill=LINE)
-        self.emblem_image = self.load_emblem(px(92))
-        self.emblem = c.create_image(0, 0, anchor='n', image=self.emblem_image or '', tags='txt')
-        font = ui.fonts['title']
-        self.letters, self.xs, x = [], [], 0
-        for char in 'BLOODBORNE':
-            self.letters.append(c.create_text(0, 0, text=char, anchor='sw', font=font, fill=TEXT, tags='txt'))
-            self.xs.append(x)
-            x += ui.measure(font, char) + px(3)
-        self.title_w = x - px(3)
-        self.sub = c.create_text(0, 0, text='', anchor='n', font=ui.fonts['small'], fill=MUTED, tags='txt')
-        self.info = c.create_text(0, 0, text='', anchor='n', font=ui.fonts['small_bold'], fill=GOLD, tags='txt')
-        self.rule = [c.create_line(0, 0, 0, 0, fill=GOLD_DIM, tags='txt') for _i in range(2)]
-        self.gem = c.create_polygon(0, 0, 0, 0, 0, 0, fill=ACCENT_HI, outline='', tags='txt')
-        self.band = [c.create_rectangle(0, 0, 0, 0, outline='', fill=BG, tags='band') for _i in range(14)]
-        self.band_lines = [c.create_line(0, 0, 0, 0, fill=BG, tags='band') for _i in range(2)]
-        self.menu_font = ui.fonts['menu']
-        self.items, self.marks = {}, {}
-        for name, title in entries:
-            self.items[name] = c.create_text(0, 0, text=spaced(title), font=self.menu_font, fill=MUTED, tags='menu')
-            self.marks[name] = [c.create_polygon(0, 0, 0, 0, 0, 0, fill=BG, outline='', tags='menu') for _i in range(2)]
-        self.hot_name = None
-        c.bind('<Configure>', self.resized)
-        c.bind('<Motion>', lambda e: self.hot(self.at(e.y)))
-        c.bind('<Leave>', lambda _e: self.hot(None))
-        c.bind('<Button-1>', self.press)
-        c.bind('<B1-Motion>', lambda e: self.ui.chrome.drag_move(e))
-        c.bind('<ButtonRelease-1>', lambda e: self.ui.chrome.drag_end(e))
-        c.bind('<Double-Button-1>', lambda e: self.above_menu(e.y) and self.ui.chrome.toggle_zoom())
-
-    def load_emblem(self, size):
-        """The project's emblem (launcher/bloodborne.png, the icon of the window too), scaled to size."""
-        path = PORT_DIR / 'launcher' / 'bloodborne.png'
-        try:
-            from PIL import Image, ImageTk
-            with Image.open(path) as image:
-                return ImageTk.PhotoImage(image.convert('RGBA').resize((size, size), Image.Resampling.LANCZOS))
-        except ImportError:
-            pass
-        except (OSError, ValueError):
-            return None
-        try:
-            image = self.ui.tk.PhotoImage(file=str(path))
-            factor = max(1, image.width() // size)
-            return image.subsample(factor) if factor > 1 else image
-        except (self.ui.tk.TclError, OSError):
-            return None
-
-    # ---- content ----------------------------------------------------------------------------
-    def set_texts(self, sub, info):
-        self.canvas.itemconfigure(self.sub, text=sub)
-        self.canvas.itemconfigure(self.info, text=info)
-
-    def resized(self, event):
-        if abs(event.height - self.h) > 1 or abs(event.width - self.w) > 1:
-            self.w, self.h = event.width, event.height
-            self.layout()
-
-    def flush(self):
-        self.w, self.h = max(self.w, self.canvas.winfo_width()), max(self.canvas.winfo_height(), 100)
-        self.layout()
-
-    def menu_top(self):
-        return self.ui.px(274)
-
-    def entry_y(self, index):
-        return self.menu_top() + index * self.ui.px(34)
-
-    def visible(self):
-        """The entries shown, in order."""
-        return [name for name, _t in self.entries if self.shown[name] > 0.01]
-
-    def min_height(self):
-        """The height that shows the whole menu above the skyline."""
-        return self.entry_y(len(self.entries)) + self.ui.px(150)
-
-    # ---- geometry ---------------------------------------------------------------------------
-    def layout(self):
-        c, w, h, px = self.canvas, max(self.w, 1), max(self.h, 1), self.ui.px
-        mid = w / 2
-        c.coords(self.edge, w - 1, 0, w - 1, h)
-        # Sky: plain down to the moon (its glow carries the light there), lighter below it, behind the spires.
-        art_top = self.place_skyline(w, h)
-        cx, cy, radius = (w * 0.64, h - px(118), px(50)) if art_top is None else (w * 0.68, art_top + px(95), px(46))
-        start, n = cy, len(self.sky)
-        for i, item in enumerate(self.sky):
-            y0, y1 = start + (h - start) * i / n, start + (h - start) * (i + 1) / n + 1
-            c.coords(item, 0, y0, w, y1)
-            c.itemconfigure(item, fill=mix(BG, self.SKY, (i / n) ** 1.6))
-        self.halo_base = BG
-        c.coords(self.disc, cx - radius, cy - radius, cx + radius, cy + radius)
-        for item, (dx, dy, r) in zip(self.craters, ((-14, -8, 12), (10, 14, 9), (16, -18, 6))):
-            c.coords(item, cx + px(dx) - px(r), cy + px(dy) - px(r), cx + px(dx) + px(r), cy + px(dy) + px(r))
-        for i, item in enumerate(self.halo):
-            r = radius * (1 + 2.0 * (len(self.halo) - i) / len(self.halo))
-            c.coords(item, cx - r, cy - r, cx + r, cy + r)
-        drawn = 'hidden' if art_top is not None else 'normal'
-        # With the painting: its towers and only the moon's glow behind them (a drawn disc looked flat on it).
-        for item in [self.far, self.near, self.disc] + self.lights + self.craters:
-            c.itemconfigure(item, state=drawn)
-        moon = art_top is not None and self.moon_art is not None
-        if moon and self.moon_image is None:
-            from PIL import Image, ImageTk
-            size = px(140)
-            self.moon_image = ImageTk.PhotoImage(self.moon_art.resize((size, size), Image.Resampling.LANCZOS))
-            c.itemconfigure(self.moon_painted, image=self.moon_image)
-        c.itemconfigure(self.moon_painted, state='normal' if moon else 'hidden')
-        c.coords(self.moon_painted, cx, cy)
-        for item in self.halo:
-            c.itemconfigure(item, state='hidden' if moon else 'normal')
-        c.coords(self.far, *self.skyline(self.FAR, h - px(46), w, px))
-        c.coords(self.near, *self.skyline(self.NEAR, h, w, px))
-        lights = ((0.08, 26), (0.21, 30), (0.37, 22), (0.55, 28), (0.71, 24), (0.86, 30), (0.94, 20))
-        for item, (fx, up) in zip(self.lights, lights):
-            x, y = w * fx, h - px(up)
-            c.coords(item, x, y, x + px(2), y + px(3))
-        # Emblem, title, the version line and the game line, an ornament.
-        c.coords(self.emblem, mid, px(18))
-        base = px(152)
-        x0 = mid - self.title_w / 2
-        for i, item in enumerate(self.letters):
-            c.coords(item, x0 + self.xs[i], base + round((1 - ease_out(self.letter_alpha(i))) * px(10)))
-        c.coords(self.sub, mid, px(162))
-        c.coords(self.info, mid, px(184))
-        y, half = px(220), min(px(96), w / 2 - px(20))
-        c.coords(self.rule[0], mid - half, y, mid - px(9), y)
-        c.coords(self.rule[1], mid + px(9), y, mid + half, y)
-        c.coords(self.gem, *diamond(mid, y, px(5)))
-        self.place_entries()
-        self.breathe(0.5)
-        c.tag_raise('city')
-        c.tag_raise('ember')
-        c.tag_raise('txt')
-        c.tag_raise('band')
-        c.tag_raise('menu')
-
-    def place_skyline(self, w, h):
-        """The painted skyline at the foot of the column, its top clear of the menu (the bottom of the picture
-        leaves the window when the window is short); returns its top, None without the picture."""
-        art = self.skyline_art
-        if art is None or w < 50:
-            return None
-        if self.skyline_width != w:
-            from PIL import Image, ImageTk
-            height = round(art.height * w / art.width)
-            self.skyline_image = ImageTk.PhotoImage(art.resize((w, height), Image.Resampling.LANCZOS))
-            self.skyline_width = w
-            self.canvas.itemconfigure(self.painted, image=self.skyline_image)
-        top = max(h - self.skyline_image.height(), self.entry_y(len(self.entries)) + self.ui.px(10))
-        self.canvas.coords(self.painted, 0, top)
-        return top
-
-    def skyline(self, buildings, base, w, px):
-        """Polygon points of a row of towers standing on y = base, repeated across the width."""
-        points, x, i = [0, base], 0.0, 0
-        while x < w:
-            bw, bh, roof = buildings[i % len(buildings)]
-            bw, bh = px(bw), px(bh)
-            top = base - bh
-            if roof == 's':
-                points += [x, top + px(10), x + bw / 2, top - bw * 1.6, x + bw, top + px(10)]
-            elif roof == 'g':
-                points += [x, top + bw * 0.35, x + bw / 2, top, x + bw, top + bw * 0.35]
-            else:
-                points += [x, top, x + bw, top]
-            x += bw
-            i += 1
-        return points + [w, base, w, self.h + 2, 0, self.h + 2]
-
-    def breathe(self, b):
-        n = len(self.halo)
-        for i, item in enumerate(self.halo):  # outermost first
-            level = (i / n) ** 2.2 * (0.6 + 0.4 * b)
-            self.canvas.itemconfigure(item, fill=mix(self.halo_base, '#4a5260', level) if i else '')
-
-    # ---- the menu ---------------------------------------------------------------------------
-    def place_entries(self):
-        c, mid = self.canvas, self.w / 2
-        for index, name in enumerate(self.visible()):
-            y = self.entry_y(index)
-            c.coords(self.items[name], mid, y)
-            half = self.ui.measure(self.menu_font, c.itemcget(self.items[name], 'text')) / 2 + self.ui.px(16)
-            for side, mark in ((-1, self.marks[name][0]), (1, self.marks[name][1])):
-                c.coords(mark, *diamond(mid + side * half, y, self.ui.px(3)))
-            self.colour(name)
-        for name, _t in self.entries:
-            state = 'normal' if self.shown[name] > 0.01 else 'hidden'
-            c.itemconfigure(self.items[name], state=state)
-            for mark in self.marks[name]:
-                c.itemconfigure(mark, state=state)
-        if self.active in self.visible():
-            self.move_band(self.entry_y(self.visible().index(self.active)) if self.band_y is None else self.band_y)
-
-    def move_band(self, y):
-        """The highlight under the chosen entry: a dark red band fading to both sides, thin rules above and below."""
-        c, px, w = self.canvas, self.ui.px, self.w
-        self.band_y = y
-        n, x0, x1, half_h = len(self.band), px(10), w - px(10), px(15)
-        step = (x1 - x0) / n
-        for i, item in enumerate(self.band):
-            t = abs((i + 0.5) / n - 0.5) * 2
-            c.coords(item, x0 + i * step, y - half_h, x0 + (i + 1) * step + 1, y + half_h)
-            c.itemconfigure(item, fill=mix('#2e2b24', BG, t ** 1.4))
-        for item, dy in zip(self.band_lines, (-half_h, half_h)):
-            c.coords(item, x0 + px(24), y + dy, x1 - px(24), y + dy)
-            c.itemconfigure(item, fill=mix(BG, ACCENT, 0.55))
-
-    def at(self, y):
-        for index, name in enumerate(self.visible()):
-            if abs(y - self.entry_y(index)) < self.ui.px(17):
-                return name
-        return None
-
-    def above_menu(self, y):
-        return y < self.entry_y(0) - self.ui.px(24)
-
-    def press(self, event):
-        """A menu entry opens its page; the emblem and title above the menu move the window."""
-        if self.above_menu(event.y):
-            self.ui.chrome.drag(event)
-        else:
-            self.ui.chrome.drag_end()
-            self.pick(event.y)
-
-    def pick(self, y):
-        name = self.at(y)
-        if name:
-            self.command(name)
-
-    def hot(self, name):
-        for entry, _t in self.entries:
-            target = 1.0 if entry == name else 0.0
-            if (self.hv[entry] < 0.5) == (target > 0.5):
-                self.ui.motion.tween((id(self), entry), 140, self.hv[entry], target,
-                                     lambda v, e=entry: self.shade(e, v))
-        self.hot_name = name
-        self.canvas.configure(cursor='hand2' if name else 'arrow')
-
-    def shade(self, name, value):
-        self.hv[name] = value
-        self.colour(name)
-
-    def colour(self, name):
-        alpha = self.shown[name] * self.entry_alpha(name)
-        on = name == self.active
-        ink = TEXT if on else mix(MUTED, TEXT, self.hv[name])
-        self.canvas.itemconfigure(self.items[name], fill=mix(BG, ink, alpha))
-        gem = ACCENT_HI if on else mix(BG, GOLD_DIM, self.hv[name])
-        for mark in self.marks[name]:
-            self.canvas.itemconfigure(mark, fill=mix(BG, gem, alpha))
-
-    def select(self, name, animate=True):
-        old, self.active = self.active, name
-        visible = self.visible()
-        if name not in visible:  # nothing chosen: no band
-            for item in self.band + self.band_lines:
-                self.canvas.itemconfigure(item, state='hidden')
-        else:
-            for item in self.band + self.band_lines:
-                self.canvas.itemconfigure(item, state='normal')
-            target = self.entry_y(visible.index(name))
-            start = self.band_y if old and self.band_y is not None else target
-            self.ui.motion.tween((id(self), 'band'), 240 if animate else 0, start, target, self.move_band)
-        for entry, _t in self.entries:
-            self.colour(entry)
-
-    # ---- motion -----------------------------------------------------------------------------
-    def letter_alpha(self, i):
-        return max(0.0, min(1.0, (self.reveal * 1.5 - i * 0.07) / 0.6))
-
-    def entry_alpha(self, name):
-        index = [n for n, _t in self.entries].index(name)
-        return max(0.0, min(1.0, (self.reveal - 0.3 - index * 0.05) / 0.3))
-
-    def set_reveal(self, p):
-        self.reveal = p
-        c = self.canvas
-        for i, item in enumerate(self.letters):
-            c.itemconfigure(item, fill=mix(BG, TEXT, ease_out(self.letter_alpha(i))))
-        late = max(0.0, min(1.0, (p - 0.55) / 0.45))
-        c.itemconfigure(self.sub, fill=mix(BG, MUTED, late))
-        c.itemconfigure(self.info, fill=mix(BG, GOLD, late))
-        for item in self.rule:
-            c.itemconfigure(item, fill=mix(BG, GOLD_DIM, late))
-        c.itemconfigure(self.gem, fill=mix(BG, ACCENT_HI, late))
-        self.layout()
-
-    def intro(self):
-        self.ui.motion.tween('reveal', 1100, 0.0, 1.0, self.set_reveal, ease=linear)
-
-    def animate(self, on):
-        motion = self.ui.motion
-        if on:
-            motion.loop('moon', 70, lambda now: self.breathe(0.5 + 0.5 * math.sin(now * 2 * math.pi / 7.0)))
-            motion.loop('embers', 33, self.drift)
-        else:
-            motion.stop('moon')
-            motion.stop('embers')
-            for item, *_rest in self.embers:
-                self.canvas.delete(item)
-            self.embers = []
-            self.breathe(0.5)
-
-    def spawn(self, first=False):
-        r, w, h = random.Random(), max(self.w, 200), self.h
-        size = r.uniform(1.0, 2.2) * self.ui.dpi
-        return [None, r.uniform(0, w), r.uniform(h * 0.5, h) if first else h + r.uniform(0, 20), size,
-                r.uniform(12, 30) * self.ui.dpi, r.uniform(-6, 6) * self.ui.dpi, r.uniform(0, 6.28), r.uniform(6, 12), 0.0]
-
-    def drift(self, now):
-        c = self.canvas
-        if not self.embers:
-            for _i in range(self.EMBERS):
-                ember = self.spawn(first=True)
-                ember[8] = random.random() * ember[7]
-                ember[0] = c.create_oval(0, 0, 0, 0, outline='', fill=BG, tags='ember')
-                self.embers.append(ember)
-            c.tag_raise('ember', 'city')
-            c.tag_raise('txt')
-            c.tag_raise('band')
-            c.tag_raise('menu')
-            self.last = now
-        dt = min(0.1, now - self.last)
-        self.last = now
-        for ember in self.embers:
-            item, x, y, size, rise, sway, phase, life, age = ember
-            age += dt
-            if age >= life or y < -10:
-                ember[1:] = self.spawn()[1:]
-                age = 0.0
-                x, y, size, rise, sway, phase, life = ember[1], ember[2], ember[3], ember[4], ember[5], ember[6], ember[7]
-            y -= rise * dt
-            ember[2], ember[8] = y, age
-            fraction = age / life
-            fade = min(1.0, fraction * 5) * (1 - fraction) ** 1.3
-            px = x + math.sin(now * 0.9 + phase) * sway * 3
-            r = size * (0.5 + 0.7 * fade)
-            c.coords(item, px - r, y - r, px + r, y + r)
-            c.itemconfigure(item, fill=mix(BG, mix('#f2e3c0', '#7d6b48', fraction), fade * 0.8))
-
-
 class Launcher:
-    def __init__(self, root, tk, ttk, filedialog, messagebox):
-        from tkinter import font as tkfont
-        self.tk, self.ttk, self.filedialog, self.messagebox, self.tkfont = tk, ttk, filedialog, messagebox, tkfont
+    def __init__(self, root, messagebox, filedialog):
+        self.messagebox, self.filedialog = messagebox, filedialog
         self.root = root
         self.app = load_app_settings()
         self.ini, self.ini_saved = launcher_ini(self.app)
         self.vars = {}
         # The ReShade preset lives in bin/reshade/ReShade.ini (the game's menu changes it too), not in settings.json.
-        self.reshade_preset = tk.StringVar(value=get_reshade_preset() if reshade_ready() else '')
+        self.reshade_preset = StringVar(value=get_reshade_preset() if reshade_ready() else '')
         self.reshade_started, self.reshade_refreshers = self.reshade_preset.get(), []
         self.process = self.job = None
         self.downloading = self.downloading_fsr4vk = self.fsr4vk_hashing = self.rechecking = False
@@ -2964,48 +1650,26 @@ class Launcher:
         # bb-gpu-capabilities --upscalers: None until it has run; the dropdowns of the Simple and
         # Advanced views; the one-time line that says the saved upscaler was changed.
         self.upscaler_support, self.upscaler_boxes, self.upscaler_notice = None, [], ''
-        self.ui_calls = queue.Queue()  # work for the Tk thread from helper threads
+        self.ui_calls = queue.Queue()  # work for the window's thread from helper threads
         self.mod_order, self.mod_vars, self.patch_vars = [], {}, {}
-        self.cards, self.hot_card, self.measures = set(), None, {}
         # Controls page: the row waiting for a key, the rows' widgets, the gamepads SDL listed (None: not asked; False:
         # the list could not be read), and the message under the card.
         self.capturing, self.control_rows, self.gamepads, self.listing_gamepads = None, {}, None, False
         # A Shift, Ctrl or Alt pressed while an input waits: bound when it is let go, unless a mouse input comes
         # first (then it is the combination's modifier); the side buttons held when the wait began.
-        self.pending_modifier, self.side_buttons_down, self.side_poll = None, set(), None
+        self.pending_modifier, self.keys_down, self.key_watch = None, set(), None
         self.controls_message = None
         root.title(COOP_NAME if COOP_INSTALL else 'Bloodborne — bbport')
-        root.configure(bg=BG)
-        self.dpi = root.winfo_fpixels('1i') / 96.0
-        self.motion = Motion(root, tk.TclError, os.environ.get('BB_LAUNCHER_ANIMATIONS', '1') != '0'
-                             and bool(self.app.get('animations', True)))
-        if self.motion.enabled:
-            try:
-                root.attributes('-alpha', 0.0)  # faded in once the first frame is drawn
-            except tk.TclError:
-                pass
-        # The width is fixed here; the height starts at 780 and fit_window grows it to whatever the page
-        # being shown needs, within the work area of the screen (the screen minus the taskbar).
-        left, top, right, bottom = work_area((root.winfo_screenwidth(), root.winfo_screenheight()))
-        size = (min(self.px(1200), right - left - self.px(40)), min(self.px(780), bottom - top - self.frame_extra()))
-        origin = (left + (right - left - size[0]) // 2, top + max(0, (bottom - top - size[1] - self.frame_extra()) // 3))
-        root.geometry(f'{size[0]}x{size[1]}+{origin[0]}+{origin[1]}')
-        self.planned = (*size, *origin)  # what was asked of the window manager, until the window is on screen
-        root.minsize(min(self.px(1040), size[0]), min(self.px(660), size[1]))
-        self.fit_pending = False
-        self.set_icon()
-        self.pick_fonts()
-        self.style()
+        self.animations = os.environ.get('BB_LAUNCHER_ANIMATIONS', '1') != '0'
+        root.order('animate', on=self.animations and bool(self.app.get('animations', True)))
         self.build()
-        self.show('home', animate=False)
-        self.fit_window()
+        self.show('home')
         if COOP_INSTALL and self.coop_needs_setup():
             self.open_coop(required=True)
         if COOP_INSTALL:
             self.coop_offer_public()
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100, self.drain_output)
-        root.after(30, self.start_motion)
         if COOP_INSTALL:
             root.after(500, self.coop_watch_server)
         threading.Thread(target=self.detect_gpu, daemon=True).start()
@@ -3014,91 +1678,26 @@ class Launcher:
         if COOP_INSTALL:
             threading.Thread(target=self.coop_check_update, kwargs={'auto': True}, daemon=True).start()
 
-    def px(self, size):
-        return int(size * self.dpi)
 
-    def set_icon(self):
-        try:
-            self.root.iconbitmap(default=str(PORT_DIR / 'launcher' / 'bloodborne.ico'))
-            return
-        except self.tk.TclError:
-            pass
-        try:  # the project's own emblem only: never the game's icon0.png
-            self.icon = self.tk.PhotoImage(file=str(PORT_DIR / 'launcher' / 'bloodborne.png'))
-            if self.icon.width() > 128:
-                self.icon = self.icon.subsample(self.icon.width() // 64)
-            self.root.iconphoto(True, self.icon)
-        except (self.tk.TclError, OSError):
-            pass
-
-    # ---- look --------------------------------------------------------------------------------
-    def pick_fonts(self):
-        """Cinzel when installed, else Palatino or Georgia for the titles; Segoe UI for the rest."""
-        families = set(self.tkfont.families(self.root))
-        serif = next((f for f in ('Cinzel', 'Palatino Linotype', 'Georgia') if f in families), 'Times New Roman')
-        sans = 'Segoe UI' if 'Segoe UI' in families else 'Arial'
-        self.fonts = {'body': (sans, 10), 'body_bold': (sans, 10, 'bold'), 'small': (sans, 9),
-                      'small_bold': (sans, 9, 'bold'), 'menu': (serif, 12), 'h1': (serif, 19), 'h2': (serif, 12),
-                      'title': (serif, 22), 'play': (serif, 16, 'bold'), 'mono': ('Consolas', 9),
-                      'banner': (serif, 24), 'tab': (sans, 10)}
-
-    def measure(self, spec, text):
-        if spec not in self.measures:
-            self.measures[spec] = self.tkfont.Font(root=self.root, font=spec)
-        return self.measures[spec].measure(text)
-
-    def style(self):
-        ttk, px, f = self.ttk, self.px, self.fonts
-        s = ttk.Style(self.root)
-        s.theme_use('clam')
-        for option, value in (('background', FIELD), ('foreground', TEXT), ('selectBackground', ACCENT),
-                              ('selectForeground', TEXT), ('font', f['body']), ('borderWidth', 0),
-                              ('highlightThickness', 0), ('relief', 'flat')):
-            self.root.option_add(f'*TCombobox*Listbox.{option}', value)
-        s.configure('.', background=CARD, foreground=TEXT, fieldbackground=FIELD, bordercolor=LINE, lightcolor=LINE,
-                    darkcolor=LINE, troughcolor=FIELD, focuscolor=CARD, font=f['body'])
-        s.configure('TCombobox', arrowcolor=MUTED, foreground=TEXT, background=CARD, padding=(8, 6), arrowsize=px(15),
-                    selectbackground=FIELD, selectforeground=TEXT, bordercolor=LINE_HI, lightcolor=FIELD, darkcolor=FIELD)
-        s.map('TCombobox', fieldbackground=[('readonly', FIELD)], foreground=[('disabled', DIM), ('readonly', TEXT)],
-              selectbackground=[('readonly', FIELD)], selectforeground=[('disabled', DIM), ('readonly', TEXT)],
-              background=[('active', LINE), ('pressed', LINE)],
-              arrowcolor=[('disabled', DIM), ('active', TEXT), ('pressed', TEXT)],
-              bordercolor=[('disabled', LINE), ('focus', MUTED), ('active', MUTED)], lightcolor=[('focus', FIELD)],
-              darkcolor=[('focus', FIELD)])
-        s.configure('TEntry', foreground=TEXT, insertcolor=TEXT, padding=(8, 6), bordercolor=LINE_HI, lightcolor=FIELD,
-                    darkcolor=FIELD, selectbackground=ACCENT, selectforeground=TEXT)
-        s.map('TEntry', bordercolor=[('focus', MUTED)], lightcolor=[('focus', FIELD)], darkcolor=[('focus', FIELD)])
-        s.configure('TSpinbox', foreground=TEXT, insertcolor=TEXT, padding=(8, 6), arrowcolor=MUTED, background=CARD,
-                    arrowsize=px(12), bordercolor=LINE_HI, lightcolor=FIELD, darkcolor=FIELD,
-                    selectbackground=ACCENT, selectforeground=TEXT)
-        s.map('TSpinbox', bordercolor=[('focus', MUTED)], arrowcolor=[('active', TEXT), ('pressed', TEXT)],
-              lightcolor=[('focus', FIELD)], darkcolor=[('focus', FIELD)])
-        s.layout('Vertical.TScrollbar', [('Vertical.Scrollbar.trough', {'sticky': 'ns', 'children': [
-            ('Vertical.Scrollbar.thumb', {'expand': '1', 'sticky': 'nswe'})]})])
-        s.configure('Vertical.TScrollbar', background=LINE_HI, troughcolor=PANEL, bordercolor=PANEL, lightcolor=LINE_HI,
-                    darkcolor=LINE_HI, gripcount=0, width=px(9))
-        s.map('Vertical.TScrollbar', background=[('active', MUTED), ('pressed', MUTED)],
-              lightcolor=[('active', MUTED)], darkcolor=[('active', MUTED)])
 
     # ---- widget helpers ----------------------------------------------------------------------
     def var(self, key, store):
-        """The Tk variable of a setting (one per setting, shared by every widget that shows it)."""
-        tk = self.tk
+        """The variable of a setting (one per setting, shared by every widget that shows it)."""
         if key not in self.vars:
             if store == 'ini':
                 value = self.ini.get(key, INI_DEFAULTS[key])
                 if key in INI_FLAGS:
-                    v = tk.BooleanVar(value=value == '1')
+                    v = BooleanVar(value=value == '1')
                 elif key in INI_FLOATS:
-                    v = tk.DoubleVar(value=ini_float(key, value))
+                    v = DoubleVar(value=ini_float(key, value))
                 else:
-                    v = tk.StringVar(value=value)
+                    v = StringVar(value=value)
             else:
                 value = self.app.get(key, APP_DEFAULTS[key])
                 if isinstance(APP_DEFAULTS[key], bool):
-                    v = tk.BooleanVar(value=bool(value))
+                    v = BooleanVar(value=bool(value))
                 else:
-                    v = tk.StringVar(value=str(value))
+                    v = StringVar(value=str(value))
             v.store = store
             self.vars[key] = v
         return self.vars[key]
@@ -3113,7 +1712,7 @@ class Launcher:
         var = self.var(key, store)
         values = [v for v, _t in options]
         texts = [_(*text) for _v, text in options]
-        box = self.ttk.Combobox(parent, values=texts, state='readonly',
+        box = Combobox(parent, values=texts, state='readonly',
                                 width=width or min(62, max(30, max(map(len, texts)) + 3)))
         if var.get() not in values:
             var.set(values[0])
@@ -3138,26 +1737,23 @@ class Launcher:
         greyed in the open list and refuses to be picked; the Simple and Advanced views share it."""
         var = self.var('upscaler', 'ini')
         values = [v for v, _t in UPSCALERS]
-        style = f'Upscaler{len(self.upscaler_boxes)}.TCombobox'  # one per dropdown: each has its own width
-        box = self.ttk.Combobox(parent, state='readonly', width=width or 44, style=style)
-        ttk_style = self.ttk.Style(self.root)
+        box = Combobox(parent, width=width or 44)
         if var.get() not in values:
             var.set(values[0])
 
         def fill(*_args):
-            texts = []
-            for value, (state, reason) in zip(values, self.upscaler_states().values()):
+            texts, grey = [], []
+            for index, (value, (state, reason)) in enumerate(zip(values, self.upscaler_states().values())):
                 label = _(*dict(UPSCALERS)[value])
                 if state != 'ok':
                     note = _('not available: {}', 'недоступно: {}').format(reason_text(reason)) if state == 'no' \
                         else reason_text(reason)
                     label = f"{label.split(' (')[0]} ({note})"
+                if state == 'no':
+                    grey.append(index)
                 texts.append(label)
-            box.configure(values=texts)
+            box.configure(values=texts, grey=grey)
             box.current(values.index(var.get()) if var.get() in values else 0)
-            # The open list is as wide as the field; the long 'not available' lines need more.
-            need = max(self.measure(self.fonts['body'], text) for text in texts) + self.px(48)
-            ttk_style.configure(style, postoffset=(0, 0, max(0, need - box.winfo_reqwidth()), 0))
 
         def picked(_event):
             value = values[box.current()]
@@ -3166,20 +1762,7 @@ class Launcher:
             else:
                 fill()  # refused: the list still shows the old choice
 
-        def grey():
-            """The popdown listbox is filled after -postcommand runs, hence the short delay."""
-            states = self.upscaler_states()
-            listbox = f"{self.root.tk.call('ttk::combobox::PopdownWindow', box)}.f.l"
-            try:
-                for index, value in enumerate(values):
-                    if states[value][0] == 'no':
-                        for option in ('-foreground', '-selectforeground'):
-                            self.root.tk.call(listbox, 'itemconfigure', index, option, MUTED)
-            except self.tk.TclError:
-                pass
-
         box.refresh = fill
-        box.configure(postcommand=lambda: box.after(1, grey))
         box.bind('<<ComboboxSelected>>', picked)
         var.trace_add('write', fill)
         self.upscaler_boxes.append(box)
@@ -3205,128 +1788,67 @@ class Launcher:
         if self.upscaler_notice:
             self.refresh_status()
 
-    def button(self, parent, text, command, kind='ghost', bg=CARD, **options):
-        return FlatButton(self, parent, text, command, kind, bg, **options)
+    def button(self, parent, text, command, kind='ghost', **options):
+        return Button(parent, text=text, command=command, kind=kind, **options)
 
-    def label(self, parent, text, style='body', fg=TEXT, bg=CARD, **options):
-        return self.tk.Label(parent, text=text, bg=bg, fg=fg, font=self.fonts[style], **options)
+    def label(self, parent, text, style='body', fg=TEXT, **options):
+        return Label(parent, text=text, style=style, fg=fg, **options)
 
-    def rule(self, parent, bg, height=7):
-        """An ornamental rule: a small blood-red diamond, then a gold line that fades out to the right."""
-        px = self.px
-        canvas = self.tk.Canvas(parent, width=1, height=px(height), bg=bg, highlightthickness=0, bd=0)
-        gem = canvas.create_polygon(diamond(px(4), px(height) // 2, px(3)), fill=ACCENT_HI, outline='')
-        parts = [canvas.create_line(0, 0, 0, 0) for _i in range(16)]
-
-        def draw(event):
-            y, x0, n = px(height) // 2, px(12), len(parts)
-            step = (event.width - x0) / n
-            for i, item in enumerate(parts):
-                canvas.coords(item, x0 + i * step, y, x0 + (i + 1) * step + 1, y)
-                canvas.itemconfigure(item, fill=mix(GOLD_DIM, bg, (i / n) ** 0.8))
-        canvas.bind('<Configure>', draw)
-        canvas.gem = gem
-        return canvas
-
-    def heading(self, parent, title, bg, font='h2'):
-        """A panel or page heading: spaced capitals over an ornamental rule."""
-        head = self.tk.Frame(parent, bg=bg)
-        self.label(head, spaced(title), font, bg=bg).pack(anchor='w')
-        self.rule(head, bg).pack(fill='x', pady=(self.px(6), self.px(2)))
+    def heading(self, parent, title, style='h2'):
+        """A panel or page heading over an ornamental rule."""
+        head = Frame(parent)
+        self.label(head, title, style).pack(anchor='w')
+        Rule(head).pack(fill='x', pady=(8, 2))
         return head
 
     def card(self, parent, title=None, grid=None, pad=24):
-        """A framed panel with gilt corners (frame and corners light up under the pointer); returns the frame
-        to put rows in."""
-        tk, px = self.tk, self.px
-        frame = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE, highlightcolor=LINE)
+        """A framed panel; returns the frame to put rows in."""
+        frame = Frame(parent, look='card')
         if grid:
             frame.grid(sticky='nsew', **grid)
         else:
-            frame.pack(fill='x', padx=px(32), pady=(0, px(16)))
-        size, arm = px(12), px(2)
-        frame.corners = []
-        for relx, rely, anchor in ((0, 0, 'nw'), (1, 0, 'ne'), (0, 1, 'sw'), (1, 1, 'se')):
-            corner = tk.Canvas(frame, width=size, height=size, bg=CARD, highlightthickness=0, bd=0)
-            x = 0 if relx == 0 else size - arm
-            y = 0 if rely == 0 else size - arm
-            corner.create_rectangle(0, y, size, y + arm, fill=GOLD_DIM, outline='', tags='arm')
-            corner.create_rectangle(x, 0, x + arm, size, fill=GOLD_DIM, outline='', tags='arm')
-            corner.place(in_=frame, relx=relx, rely=rely, anchor=anchor, bordermode='outside')
-            frame.corners.append(corner)
-        body = tk.Frame(frame, bg=CARD)
-        body.pack(fill='both', expand=True, padx=px(pad), pady=px(pad - 4))
-        body.columnconfigure(0, minsize=px(210))
+            frame.pack(fill='x', padx=32, pady=(0, 16))
+        body = Frame(frame)
+        body.pack(fill='both', expand=True, padx=pad, pady=pad - 4)
+        body.columnconfigure(0, minsize=226)
         body.columnconfigure(1, weight=1)
-        self.cards.add(frame)
-        body.frame, body.hovered = frame, 0.0
+        body.frame = frame
         if title:
-            self.heading(body, title, CARD).grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, px(2)))
+            self.heading(body, title).grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 2))
         return body
-
-    def pointer_moved(self, event):
-        """Lights the card under the pointer (border eases to the accent and back)."""
-        widget, hot = event.widget, None
-        while widget is not None and not isinstance(widget, str):
-            if widget in self.cards:
-                hot = widget
-                break
-            widget = getattr(widget, 'master', None)
-        if hot is self.hot_card:
-            return
-        for card, target in ((self.hot_card, 0.0), (hot, 1.0)):
-            if card is not None:
-                self.motion.tween((id(card), 'glow'), 180, getattr(card, 'glow', 1.0 - target), target,
-                                  lambda v, c=card: self.light(c, v))
-        self.hot_card = hot
-
-    def light(self, card, value):
-        card.glow = value
-        try:
-            card.configure(highlightbackground=mix(LINE, ACCENT, value * 0.75))
-            for corner in getattr(card, 'corners', ()):
-                corner.itemconfigure('arm', fill=mix(GOLD_DIM, GOLD, value * 0.8))
-        except self.tk.TclError:
-            # The card's page was rebuilt under the pointer: forget it. Every pointer move logged
-            # this traceback again (a player's launcher-errors.txt grew to 15.8 MB).
-            self.cards.discard(card)
-            if self.hot_card is card:
-                self.hot_card = None
 
     def next_row(self, parent):
         return parent.grid_size()[1]
 
     def row(self, parent, title, widget, hint=None, fill=False):
-        px = self.px
         r = self.next_row(parent)
-        self.label(parent, title, wraplength=px(200), justify='left').grid(row=r, column=0, sticky='nw', padx=(0, px(16)),
-                                                                           pady=(px(14), 0))
-        widget.grid(row=r, column=1, sticky='we' if fill else 'w', pady=(px(10), 0))
+        self.label(parent, title, wraplength=200).grid(row=r, column=0, sticky='nw', padx=(0, 16),
+                                                                           pady=(18, 0))
+        widget.grid(row=r, column=1, sticky='we' if fill else 'w', pady=(10, 0))
         if hint:
-            self.label(parent, hint, 'small', MUTED, wraplength=px(560), justify='left').grid(
-                row=r + 1, column=1, sticky='w', pady=(px(4), 0))
+            self.label(parent, hint, 'small', MUTED, wraplength=560).grid(
+                row=r + 1, column=1, sticky='w', pady=(4, 0))
         return widget
 
     def switch(self, parent, var, text, wrap=0):
-        frame = self.tk.Frame(parent, bg=CARD)
-        knob = frame.knob = Switch(self, frame, var)
+        frame = Frame(parent)
+        knob = frame.knob = Switch(frame, var)
         knob.pack(side='left')
-        label = self.label(frame, text, cursor='hand2', justify='left', anchor='w', wraplength=wrap)
-        label.pack(side='left', padx=(self.px(12), 0))
+        label = self.label(frame, text, wraplength=wrap)
+        label.pack(side='left', padx=(12, 0))
         frame.caption = label
         label.bind('<Button-1>', lambda _e: knob.toggle())
         return frame
 
     def check(self, parent, key, store, title, hint=None):
         """A switch row with an optional note under it; returns (switch frame, note label or None)."""
-        px = self.px
         r = self.next_row(parent)
-        row = self.switch(parent, self.var(key, store), title, px(560))
-        row.grid(row=r, column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        row = self.switch(parent, self.var(key, store), title, 560)
+        row.grid(row=r, column=0, columnspan=2, sticky='w', pady=(12, 0))
         note = None
         if hint:
-            note = self.label(parent, hint, 'small', MUTED, wraplength=px(560), justify='left')
-            note.grid(row=r + 1, column=0, columnspan=2, sticky='w', padx=(px(54), 0), pady=(px(2), 0))
+            note = self.label(parent, hint, 'small', MUTED, wraplength=560)
+            note.grid(row=r + 1, column=0, columnspan=2, sticky='w', padx=(54, 0), pady=(2, 0))
         return row, note
 
     def grey_with_upscaler(self, row, *notes):
@@ -3347,75 +1869,49 @@ class Launcher:
         apply()
 
     def note(self, parent, text, top=12):
-        self.label(parent, text, 'small', MUTED, wraplength=self.px(680), justify='left').grid(
-            row=self.next_row(parent), column=0, columnspan=2, sticky='w', pady=(self.px(top), 0))
+        self.label(parent, text, 'small', MUTED, wraplength=680).grid(
+            row=self.next_row(parent), column=0, columnspan=2, sticky='w', pady=(top, 0))
 
     def section(self, parent, title, top=18):
         """A heading inside a card (the Online page's groups)."""
         self.label(parent, title, 'body_bold').grid(row=self.next_row(parent), column=0, columnspan=2, sticky='w',
-                                                     pady=(self.px(top), self.px(2)))
+                                                     pady=(top, 2))
 
     def folder(self, parent, key, title, prompt, hint=None, on_change=None):
-        px = self.px
         var = self.var(key, 'app')
-        holder = self.tk.Frame(parent, bg=CARD)
-        entry = self.ttk.Entry(holder, textvariable=var, width=40)
+        holder = Frame(parent)
+        entry = Entry(holder, textvariable=var, width=40)
         entry.pack(side='left', fill='x', expand=True)
 
         def browse():
             chosen = self.filedialog.askdirectory(title=prompt, initialdir=var.get() or str(PORT_DIR))
             if chosen:
                 var.set(str(Path(chosen)))
-        self.button(holder, _('Browse…', 'Обзор…'), browse).pack(side='left', padx=(px(8), 0))
-        self.button(holder, _('Open', 'Открыть'), lambda: self.open_path(var.get(), key)).pack(side='left', padx=(px(8), 0))
+        self.button(holder, _('Browse…', 'Обзор…'), browse).pack(side='left', padx=(8, 0))
+        self.button(holder, _('Open', 'Открыть'), lambda: self.open_path(var.get(), key)).pack(side='left', padx=(8, 0))
         if on_change:
             var.trace_add('write', lambda *_a: on_change())
         return self.row(parent, title, holder, hint, fill=True)
 
     def scrolled_page(self, name, title, subtitle):
-        """A page: a heading (none for the Play page), then cards in a vertically scrolling area; the
-        scrollbar shows only when the cards are taller than the window. outer.inner holds the cards."""
-        tk, ttk, px = self.tk, self.ttk, self.px
-        outer = tk.Frame(self.content, bg=PANEL)
+        """A page: a heading (none for the Home page), then cards that scroll when they are taller than the
+        window. Returns the frame that holds the cards."""
+        outer = Frame(self.content)
         if title:
-            head = self.heading(outer, title, PANEL, 'h1')
-            head.pack(fill='x', padx=px(32), pady=(px(22), px(12)))
-            self.label(head, subtitle, 'small', MUTED, PANEL, justify='left', wraplength=px(820)).pack(anchor='w', pady=(px(4), 0))
-        body = tk.Frame(outer, bg=PANEL)
-        body.pack(fill='both', expand=True)
-        canvas = tk.Canvas(body, bg=PANEL, highlightthickness=0, bd=0)
-        bar = ttk.Scrollbar(body, orient='vertical', command=canvas.yview)
-        inner = tk.Frame(canvas, bg=PANEL)
-        window = canvas.create_window(0, 0, window=inner, anchor='nw')
-
-        def fit(_event=None):
-            canvas.configure(scrollregion=(0, 0, 1, inner.winfo_reqheight() + px(8)))
-            if inner.winfo_reqheight() + px(8) > canvas.winfo_height():
-                bar.pack(side='right', fill='y', padx=(0, px(4)), before=canvas)
-            else:
-                bar.pack_forget()
-        inner.bind('<Configure>', fit)
-        canvas.bind('<Configure>', lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
-        canvas.configure(yscrollcommand=bar.set)
-        canvas.pack(side='left', fill='both', expand=True)
-
-        def scroll(units):
-            top, bottom = canvas.yview()
-            if bottom - top >= 1:
-                return
-            target = max(0.0, min(1.0 - (bottom - top), top + units * px(64) / max(1, inner.winfo_height())))
-            self.motion.tween(('scroll', name), 140, top, target, canvas.yview_moveto)
-        outer.scroll, outer.inner = scroll, inner
+            head = self.heading(outer, title, 'h1')
+            head.pack(fill='x', padx=32, pady=(20, 14))
+            self.label(head, subtitle, 'small', MUTED, wraplength=820).pack(anchor='w', pady=(4, 0))
+        inner = Scroll(outer)
+        inner.pack(fill='both', expand=True)
         self.pages[name] = outer
         return inner
 
     # ---- layout ------------------------------------------------------------------------------
     def build(self):
-        tk, px = self.tk, self.px
         root = self.root
         # Like a game's title menu: the side column (emblem, title, a short menu, a night scene) on the
         # left; the chosen page and, under it, the bar with the ready check, the server and PLAY on the right.
-        # Kaniel 2026-10-16: no Simple/Advanced views; Home shows the website's news, Co-op opens the co-op
+        # Kaniel 2026-10-16: no Simple/Advanced views; Home shows the patch notes, Co-op opens the co-op
         # settings over the window, and every other page sits under Settings.
         entries = [('home', _('Home', 'Главная'))]
         if COOP_INSTALL:
@@ -3430,37 +1926,24 @@ class Launcher:
                               ('mods', _('Mods & patches', 'Моды и патчи')),
                               ('advanced', _('Advanced', 'Дополнительно')), ('log', _('Log', 'Журнал')))
         self.last_settings = 'general'
-        self.side = Sidebar(self, root, self.tab_names, self.menu_pick, px(280))
-        self.side.canvas.pack(side='left', fill='y')
-        main = tk.Frame(root, bg=PANEL)
-        main.pack(side='left', fill='both', expand=True)
+        self.side = Side(root, self.tab_names, self.menu_pick, self.coop_check_now if COOP_INSTALL else None,
+                         _('Check for updates', 'Проверить обновления'))
+        self.side.pack(side='left', fill='y')
+        main = Frame(root)
+        main.pack(side='left', fill='both', expand=True, pady=(34, 0))  # under the window's own buttons
         self.build_footer(main)
-        # The launcher's own title bar (no Windows caption): a strip to drag by, and the window buttons.
-        self.chrome = WindowChrome(self)
-        top = tk.Frame(main, bg=PANEL, height=px(34))
-        top.pack(side='top', fill='x')
-        top.pack_propagate(False)
-        self.caption_buttons = {}
-        for kind, command in (('close', self.close), ('max', self.chrome.toggle_zoom), ('min', self.chrome.minimize)):
-            self.caption_buttons[kind] = CaptionButton(self, top, kind, command)
-            self.caption_buttons[kind].pack(side='right')
-        self.chrome.bind_drag(top)
-        top.bind('<Double-Button-1>', self.chrome.toggle_zoom)
-        root.bind('<Alt-F4>', lambda _e: self.close())  # no system menu to do it without a caption
-        self.subtabs = SubTabs(self, main, self.settings_tabs, self.show)
-        self.content = tk.Frame(main, bg=PANEL)
+        self.subtabs = Tabs(main, self.settings_tabs, self.show)
+        self.content = Frame(main)
         self.content.pack(side='top', fill='both', expand=True)
         if COOP_INSTALL:
             # The co-op release's own version (VERSION.txt), never the upstream port's (Kaniel 2026-10-16).
             release = coop_release_version()
-            self.side.set_texts(COOP_SHORT_NAME + '  ·  ' + (
-                f'v{release}' if release else _('development build', 'сборка разработчика')), '')
+            self.side.set_version(f'v{release}' if release else _('development build', 'сборка разработчика'))
         else:
-            self.side.set_texts(platform_text(_('native port · Windows', 'нативный порт · Windows')) +
-                                f'  ·  v{VERSION}', '')
-        if self.motion.enabled:
-            self.side.set_reveal(0.0)
+            self.side.set_version(platform_text(_('native port · Windows', 'нативный порт · Windows')) +
+                                  f'  ·  v{VERSION}')
         self.update_box = None
+        self.update_note_job = None
         self.current_page = None
         self.pages = {}
         self.build_home()
@@ -3476,105 +1959,76 @@ class Launcher:
         self.build_log()
         if COOP_INSTALL:
             self.build_coop_popup()
-        # A closed dropdown leaves the wheel to the page: Tk's own binding picked another value for each
-        # dropdown the pointer passed while scrolling (Kaniel 2026-10-18: the Controls page's gamepad
-        # buttons moved, Cross did nothing and R2 drank a vial). An open one's list still scrolls.
-        self.root.unbind_class('TCombobox', '<MouseWheel>')
-        self.root.bind_all('<MouseWheel>', self.wheel)
-        self.root.bind_all('<Motion>', self.pointer_moved, add='+')
         self.refresh_game_line()
         self.refresh_status()
         threading.Thread(target=self.load_news, daemon=True).start()
 
     def build_footer(self, main):
         """The bottom bar: the ready check as icons (their lines as tooltips) and the co-op server's
-        buttons on the left, what is happening under them, Stop and the big PLAY on the right."""
-        tk, px = self.tk, self.px
-        footer = tk.Frame(main, bg=BG)
+        buttons, under them the server's state and what is happening, Stop and the big PLAY on the right."""
+        footer = Frame(main, look='footer', height=98)
         footer.pack(side='bottom', fill='x')
-        tk.Frame(footer, bg=LINE, height=1).pack(fill='x')
-        bar = tk.Frame(footer, bg=BG, height=px(96))
-        bar.pack(fill='x')
-        bar.pack_propagate(False)
-        self.play_button = PlayButton(self, bar, _('PLAY', 'ИГРАТЬ'), self.play)
-        self.play_button.pack(side='right', padx=(px(8), px(24)))
-        self.stop_button = FlatButton(self, bar, _('Stop', 'Остановить'), self.stop, bg=BG)
-        # Shown once a newer release is out (coop_check_update); until then Check for updates holds its place
-        # (Kaniel 2026-10-20).
-        self.update_button = FlatButton(self, bar, _('Update', 'Обновить'), self.coop_install_update, 'primary', bg=BG)
-        self.check_button = FlatButton(self, bar, _('Check for updates', 'Проверить обновления'),
-                                       self.coop_check_now, bg=BG)
-        if COOP_INSTALL:
-            self.check_button.pack(side='right', padx=(0, px(12)), after=self.play_button.canvas)
-        left = tk.Frame(bar, bg=BG)
-        left.pack(side='left', fill='y', padx=(px(30), 0), pady=(px(12), px(10)))
-        icons = tk.Frame(left, bg=BG)
+        self.play_button = PlayButton(footer, text=_('PLAY', 'ИГРАТЬ'), command=self.play)
+        self.play_button.pack(side='right', padx=(8, 24))
+        self.stop_button = Button(footer, text=_('Stop', 'Остановить'), command=self.stop)
+        # Shown once a newer release is out (coop_check_update); a press on the version in the side column asks.
+        self.update_button = Button(footer, text=_('Update', 'Обновить'), command=self.coop_install_update, kind='primary')
+        left = Frame(footer)
+        left.pack(side='left', fill='both', expand=True, padx=(28, 16), pady=(14, 10))
+        icons = Frame(left)
         icons.pack(side='top', anchor='w')
         self.checks = {}
         for key in ('game', 'saves', 'gpu', 'fsr4', 'upscaler'):
-            self.checks[key] = StatusIcon(self, icons, key)
-            self.checks[key].pack(side='left', padx=(0, px(6)))
+            self.checks[key] = StatusIcon(icons, key)
+            self.checks[key].pack(side='left', padx=(0, 6))
         self.checks['upscaler'].pack_forget()  # only once the saved upscaler was changed
         self.server_row = None
+        self.server_problem = ''  # what coop_server_said put on the status line
+        # Both lines have the whole width left of the buttons and wrap there: beside the buttons the server's
+        # line was cut off in a narrow window.
+        line = Frame(left)
+        line.pack(side='top', fill='x', pady=(8, 0))
         if COOP_INSTALL:
             # The host's one server, started and stopped only here (Kaniel 2026-10-21: PLAY no longer starts
             # it); the line says whether it runs.
-            row = self.server_row = tk.Frame(icons, bg=BG)
-            row.pack(side='left', padx=(px(14), 0))
-            tk.Frame(row, bg=LINE, width=1, height=px(26)).pack(side='left', padx=(0, px(14)))
-            self.button(row, _('Start server', 'Запустить сервер'), self.coop_start_servers, bg=BG).pack(side='left')
-            self.button(row, _('Stop server', 'Остановить сервер'), self.coop_stop_servers,
-                        bg=BG).pack(side='left', padx=(px(8), 0))
-            self.coop_server_line = self.label(row, '', 'small', MUTED, bg=BG)
-            self.coop_server_line.pack(side='left', padx=(px(12), 0))
-        line = tk.Frame(left, bg=BG)
-        line.pack(side='top', anchor='w', pady=(px(8), 0))
-        self.busy = Spinner(self, line, 16, BG)
-        self.busy_parent = line
-        self.status = tk.Label(line, text='', bg=BG, fg=MUTED, font=self.fonts['small'], anchor='w', justify='left')
-        self.status.pack(side='left')
+            row = self.server_row = Frame(icons)
+            row.pack(side='left', padx=(8, 0))
+            Frame(row, look='line', width=1, height=24).pack(side='left', padx=(0, 14))
+            self.server_start = self.button(row, _('Start server', 'Запустить сервер'), self.coop_start_servers)
+            self.server_stop = self.button(row, _('Stop server', 'Остановить сервер'), self.coop_stop_servers)
+            self.show_server_button(False)
+            self.coop_server_line = self.label(line, '', 'small', MUTED, one_line=True)
+            self.coop_server_line.pack(side='left', padx=(0, 14))
+        self.busy = Spinner(line, size=16)
+        self.status = self.label(line, '', 'small', MUTED, one_line=True)
+        self.status.pack(side='left', fill='x', expand=True)
         self.footer = footer
-        grip = tk.Canvas(footer, width=px(14), height=px(14), bg=BG, highlightthickness=0, bd=0, cursor='size_nw_se' if sys.platform == 'win32' else 'bottom_right_corner')
-        for i in range(3):
-            for j in range(i + 1):
-                x, y = px(12) - (i - j) * px(4), px(12) - j * px(4)
-                grip.create_rectangle(x - px(1), y - px(1), x + px(1), y + px(1), fill=DIM, outline='')
-        grip.place(relx=1.0, rely=1.0, x=-px(2), y=-px(2), anchor='se')
-        self.grip = grip
 
-    def start_motion(self):
-        """First frame is up: fade the window in, write the title, start the moon and the embers."""
-        self.root.update_idletasks()
-        self.chrome.apply()
-        self.grip.bind('<ButtonPress-1>', self.chrome.resize_start)
-        self.grip.bind('<B1-Motion>', self.chrome.resize_move)
-        self.side.flush()
-        if self.motion.enabled:
-            self.side.set_reveal(0.0)
-            self.motion.tween('fade', 280, 0.0, 1.0, lambda a: self.root.attributes('-alpha', a))
-            self.side.intro()
-            self.side.animate(True)
+    def show_server_button(self, runs):
+        """Start server or Stop server, whichever does something now: both and a line did not fit beside each other."""
+        shown, hidden = (self.server_stop, self.server_start) if runs else (self.server_start, self.server_stop)
+        hidden.pack_forget()
+        shown.pack(side='left')
+
+    def show_update_button(self):
+        """Update, once a newer release is out; not while the game runs, which has to be closed for it."""
+        if self.update_release and not self.process:
+            self.update_button.pack(side='right', padx=(0, 4), after=self.play_button)
+        else:
+            self.update_button.pack_forget()
 
     def set_running(self, running, preparing=False):
         """The footer while the game runs: Stop appears, PLAY rests, a spinner shows during start-up."""
-        px = self.px
+        self.show_update_button()
         if running:
-            self.stop_button.pack(side='right', padx=(0, px(8)))
+            self.stop_button.pack(side='right', padx=(0, 4))
             self.play_button.configure(state='disabled')
         else:
             self.stop_button.pack_forget()
         if preparing:
-            self.busy.pack(side='left', padx=(0, px(8)), before=self.status)
-            self.busy.start()
+            self.busy.pack(side='left', padx=(0, 8), before=self.status)
         else:
-            self.busy.stop()
             self.busy.pack_forget()
-
-    def wheel(self, event):
-        page = self.pages.get(self.current_page)
-        if hasattr(page, 'scroll') and not isinstance(event.widget, self.tk.Text) \
-                and 'popdown' not in str(event.widget):
-            page.scroll(int(-event.delta / 120))
 
     def menu_pick(self, name):
         """The side menu: Co-op opens its settings over the window, Settings the page last open under it."""
@@ -3585,7 +2039,7 @@ class Launcher:
         else:
             self.show(name)
 
-    def show(self, name, animate=True):
+    def show(self, name):
         self.stop_capture()
         old, new = self.pages.get(self.current_page), self.pages[name]
         changed = name != self.current_page
@@ -3594,17 +2048,16 @@ class Launcher:
         if settings:
             if name in dict(self.settings_tabs):
                 self.last_settings = name
-                self.subtabs.select(name, animate and changed)
-            if not self.subtabs.canvas.winfo_manager():
+                self.subtabs.select(name)
+            if not self.subtabs.winfo_manager():
                 self.subtabs.pack(side='top', fill='x', before=self.content)
         else:
             self.subtabs.pack_forget()
-        self.side.select('settings' if settings else name, animate and changed)
+        self.side.select('settings' if settings else name)
         if changed:
             if old:
                 old.place_forget()
-            new.place(x=0, y=0, relwidth=1, relheight=1)
-            self.motion.tween('slide', 260 if animate else 0, self.px(40), 0, lambda x: new.place_configure(x=int(x)))
+            new.place(relwidth=1, relheight=1)
         if name == 'mods':
             self.refresh_lists()
         elif name == 'controls' and self.gamepads is None:
@@ -3617,158 +2070,82 @@ class Launcher:
             self.refresh_status()
             self.refresh_reshade()
 
-    def frame_extra(self):
-        """Height of the title bar and the borders around the window's client area."""
-        try:
-            user32 = ctypes.windll.user32  # AttributeError off Windows: the fallback below
-            if self.root.winfo_ismapped():
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                user32.GetWindowRect(int(self.root.wm_frame(), 16), ctypes.byref(rect))
-                return max(0, rect.bottom - rect.top - self.root.winfo_height())
-            return user32.GetSystemMetrics(4) + 2 * (user32.GetSystemMetrics(33) + user32.GetSystemMetrics(92))
-        except (AttributeError, OSError, ValueError, self.tk.TclError):
-            return self.px(40)
-
-    def fit_window(self):
-        """Tall enough for the side menu and a page: it only grows (a taller window set by hand stays), up to
-        the work area of the screen; a page that still does not fit scrolls."""
-        root, px = self.root, self.px
-        root.update_idletasks()
-        left, top, right, bottom = work_area((root.winfo_screenwidth(), root.winfo_screenheight()))
-        extra = self.frame_extra()
-        room = bottom - top - extra
-        width, height, x, y = ((root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
-                               if root.winfo_ismapped() else self.planned)
-        height = min(max(height, self.side.min_height(), px(780)), room)
-        y = max(top, min(y, bottom - height - extra))
-        root.minsize(min(px(1040), width), min(px(660), height))
-        root.geometry(f'{width}x{height}+{x}+{y}')
-        self.planned = (width, height, x, y)
-
-    def cell(self, parent, row, column, title, span=1, bg=CARD):
+    def cell(self, parent, row, column, title, span=1):
         """A settings field: a small caption above, the control returned in a frame."""
-        px = self.px
-        holder = self.tk.Frame(parent, bg=bg)
-        holder.grid(row=row, column=column, columnspan=span, sticky='nwe', pady=(px(10), 0),
-                    padx=(0, px(12)) if column == 0 and span == 1 else 0)
+        holder = Frame(parent)
+        holder.grid(row=row, column=column, columnspan=span, sticky='nwe', pady=(12, 0),
+                    padx=(0, 16) if column == 0 and span == 1 else 0)
         if title:
-            self.label(holder, title, 'small', MUTED, bg=bg).pack(anchor='w', pady=(0, px(4)))
+            self.label(holder, title, 'small', MUTED).pack(anchor='w', pady=(0, 5))
         return holder
 
-    def flow(self, parent, text, style='body', fg=TEXT, bg=CARD):
-        """A label that wraps at the width its parent gives it (it asks for no width of its own)."""
-        label = self.label(parent, text, style, fg, bg=bg, justify='left', anchor='w', width=1)
-        label.bind('<Configure>', lambda e: label.configure(wraplength=max(self.px(80), e.width - self.px(4))))
-        return label
+    def flow(self, parent, text, style='body', fg=TEXT):
+        """A label that takes the width its parent gives it and wraps there."""
+        return self.label(parent, text, style, fg)
 
-    # --- home: the website's news --------------------------------------------------------------
+    # --- home: the patch notes ---------------------------------------------------------------
 
     def build_home(self):
-        """The home page: the banner of news and patch notes from the website (news.json), its cards of
-        information under it."""
-        self.street_art = load_art('home-banner.jpg')
+        """The home page: the banner of the latest patch notes, every earlier release's under it."""
         page = self.scrolled_page('home', None, None)
-        self.news_holder = self.tk.Frame(page, bg=PANEL)
+        self.news_holder = Frame(page)
         self.news_holder.pack(fill='both', expand=True)
         self.patch_notes = cached_patch_notes()
-        self.render_news(cached_news())
-
-    def paint_street(self, header, width):
-        """The street picture covering the header at its width (kept to the right, where the moon is), fading
-        into the card at its foot."""
-        if width < 50 or getattr(header, 'painted_width', 0) == width:
-            return
-        from PIL import Image, ImageTk
-        art, height = self.street_art, int(header.cget('height'))
-        scale = max(width / art.width, height / art.height)
-        size = (max(width, round(art.width * scale)), max(height, round(art.height * scale)))
-        picture = art.resize(size, Image.Resampling.LANCZOS).crop((size[0] - width, (size[1] - height) // 2,
-                                                                   size[0], (size[1] - height) // 2 + height))
-        fade = Image.linear_gradient('L').resize((width, height)).point(lambda v: 0 if v < 170 else (v - 170) * 255 // 85)
-        card = Image.new('RGBA', (width, height), tuple(int(CARD[i:i + 2], 16) for i in (1, 3, 5)) + (255,))
-        picture = Image.composite(card, picture, fade)
-        header.image = ImageTk.PhotoImage(picture)
-        header.itemconfigure(header.picture, image=header.image)
-        header.painted_width = width
+        self.render_news(NEWS)
 
     def load_news(self):
-        """Off the window's thread: the website's news.json and the releases' patch notes; kept for the next
-        start offline."""
-        news, notes = fetch_news(), fetch_patch_notes()
-        if not news and not notes:
+        """Off the window's thread: the releases' patch notes; kept for the next start offline."""
+        notes = fetch_patch_notes()
+        if not notes:
             return
-        for name, data in (('news.json', news), (PATCH_NOTES_FILE, notes)):
-            if data:
-                try:
-                    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-                    (CONFIG_DIR / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
-                except OSError:
-                    pass
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            (CONFIG_DIR / PATCH_NOTES_FILE).write_text(json.dumps(notes, ensure_ascii=False, indent=1),
+                                                       encoding='utf-8')
+        except OSError:
+            pass
 
         def show():
-            if notes:
-                self.patch_notes = notes
-            self.render_news(news or self.news)
+            self.patch_notes = notes
+            self.render_news(NEWS)
         self.ui_calls.put(show)
 
-    def news_point(self, parent, row, text, fg=TEXT):
-        """One point of the notes: a gold diamond and the text wrapping beside it."""
-        tk, px = self.tk, self.px
-        line = tk.Frame(parent, bg=CARD)
-        line.grid(row=row, column=0, columnspan=2, sticky='we', pady=(px(8), 0))
-        gem = tk.Canvas(line, width=px(14), height=px(16), bg=CARD, highlightthickness=0, bd=0)
-        gem.create_polygon(diamond(px(5), px(9), px(3)), fill=GOLD if fg == TEXT else GOLD_DIM, outline='')
-        gem.pack(side='left', anchor='n')
-        self.flow(line, text, 'body', fg).pack(side='left', fill='x', expand=True)
+    def news_point(self, parent, row, text, fg=TEXT, lead=0):
+        """One point of the notes: a small mark and the text wrapping beside it, its first LEAD characters bold."""
+        line = Frame(parent)
+        line.grid(row=row, column=0, columnspan=2, sticky='we', pady=(9, 0))
+        Gem(line, fg=GOLD if fg == TEXT else DIM).pack(side='left', anchor='n', padx=(0, 12))
+        words = self.flow(line, text, 'body', fg)
+        words.configure(lead=lead)
+        words.pack(side='left', fill='x', expand=True)
 
     def render_news(self, news):
-        tk, px = self.tk, self.px
         self.news = news
         for child in self.news_holder.winfo_children():
             child.destroy()
-        # The banner is the latest release's (Kaniel 2026-10-20: its notes as the release has them); the
-        # website's title and intro only while they are about that release.
+        # The banner is the latest release's (Kaniel 2026-10-20: its notes as the release has them), NEWS
+        # while there is none to show.
         releases = getattr(self, 'patch_notes', None) or []
         latest = releases[0] if releases else None
         points, known = (latest['notes'], latest['known']) if latest else (news['notes'], [])
+        leads = latest['leads'] if latest else []  # empty in a copy an earlier launcher kept
         if latest:
-            current = news['version'].lstrip('v') == latest['version']
             news = dict(news, kicker=_('Patch notes'), version=f"v{latest['version']}", date=latest['date'],
-                        title=news['title'] if current else _("What's new in v{}").format(latest['version']),
-                        intro=news['intro'] if current else '')
+                        title=_("What's new in v{}").format(latest['version']), intro='')
         banner = self.card(self.news_holder, None, pad=34)
-        banner.frame.pack_configure(pady=(px(28), px(18)))
+        banner.frame.pack_configure(pady=(4, 18))
+        # The Cathedral Ward (launcher/art/home-banner.jpg, a picture taken in the game) across the top of the
+        # card, the release and the title over its dark left side.
         meta = '   ·   '.join(part for part in (news['kicker'], news['version'], news['date']) if part)
-        if self.street_art is not None:
-            # Kaniel's painted street (launcher/art/home-banner.jpg) across the top of the card, the kicker
-            # and the title over its dark left side.
-            header = self.news_header = tk.Canvas(banner.frame, height=px(210), bg=CARD, highlightthickness=0, bd=0)
-            header.pack(side='top', fill='x', before=banner)
-            header.picture = header.create_image(0, 0, anchor='nw')
-            for text, font, color, y in ((spaced(meta), 'small_bold', GOLD, px(92)),
-                                         (news['title'], 'banner', TEXT, px(118))):
-                if text:
-                    header.create_text(px(36) + 2, y + 2, text=text, font=self.fonts[font], fill='#000000', anchor='nw')
-                    header.create_text(px(36), y, text=text, font=self.fonts[font], fill=color, anchor='nw')
-            header.bind('<Configure>', lambda e, h=header: self.paint_street(h, e.width))
-            banner.pack_configure(pady=(0, px(30)))
-            for corner in banner.frame.corners[2:]:  # the lower ones: the picture is the top's frame
-                corner.tk.call('raise', corner._w)  # (Canvas.lift raises canvas items)
-        else:
-            if meta:
-                self.label(banner, spaced(meta), 'small_bold', GOLD).grid(row=0, column=0, columnspan=2, sticky='w')
-            self.label(banner, news['title'], 'banner').grid(row=1, column=0, columnspan=2, sticky='w',
-                                                             pady=(px(10), 0))
-        self.rule(banner, CARD).grid(row=2, column=0, columnspan=2, sticky='we',
-                                     pady=(px(10) if self.street_art is None else 0, px(4)))
+        self.news_header = Banner(banner.frame, meta=meta, title=news['title'])
+        self.news_header.pack(side='top', fill='x', before=banner)
         r = 3
         if news['intro']:
             self.flow(banner, news['intro'], 'body', MUTED).grid(row=r, column=0, columnspan=2, sticky='we',
-                                                                 pady=(px(10), 0))
+                                                                 pady=(10, 0))
             r += 1
-        for note in points:
-            self.news_point(banner, r, note)
+        for note, lead in zip(points, leads + [0] * len(points)):
+            self.news_point(banner, r, note, lead=lead)
             r += 1
         for note in known:
             self.news_point(banner, r, _('Known issue: {}').format(note), MUTED)
@@ -3776,17 +2153,17 @@ class Launcher:
         if news['link']:
             link = news['link']
             self.button(banner, link['text'], lambda url=link['url']: webbrowser.open(url)).grid(
-                row=r, column=0, columnspan=2, sticky='w', pady=(px(20), 0))
+                row=r, column=0, columnspan=2, sticky='w', pady=(20, 0))
         if len(releases) > 1:
             # every earlier release in a row, newest first, back to the first one
             earlier = self.card(self.news_holder, _('Earlier releases'), pad=30)
-            earlier.frame.pack_configure(pady=(0, px(24)))
+            earlier.frame.pack_configure(pady=(0, 24))
             for release in releases[1:]:
                 head = '   ·   '.join(part for part in (f"v{release['version']}", release['date']) if part)
-                self.label(earlier, spaced(head), 'small_bold', GOLD).grid(
-                    row=self.next_row(earlier), column=0, columnspan=2, sticky='w', pady=(px(22), px(2)))
-                for note in release['notes']:
-                    self.news_point(earlier, self.next_row(earlier), note)
+                self.label(earlier, head, 'small_bold', GOLD).grid(
+                    row=self.next_row(earlier), column=0, columnspan=2, sticky='w', pady=(22, 2))
+                for note, lead in zip(release['notes'], release['leads'] + [0] * len(release['notes'])):
+                    self.news_point(earlier, self.next_row(earlier), note, lead=lead)
                 for note in release['known']:
                     self.news_point(earlier, self.next_row(earlier), _('Known issue: {}').format(note), MUTED)
 
@@ -3794,23 +2171,22 @@ class Launcher:
 
     def build_general(self):
         """Settings, General: what the old Play page held (the quick settings, the saves folder, Steam)."""
-        tk, px = self.tk, self.px
         page = self.scrolled_page('general', _('General', 'Основное'),
                                   _('The settings most players change. Every other one is in the tabs above.',
                                     'Настройки, которые меняют чаще всего. Остальные — во вкладках выше.'))
         quick = self.card(page, _('Quick settings', 'Основное'))
-        quick.columnconfigure(0, weight=1, uniform='quick', minsize=0)
-        quick.columnconfigure(1, weight=1, uniform='quick', minsize=0)
+        quick.columnconfigure(0, weight=1, minsize=0)
+        quick.columnconfigure(1, weight=1, minsize=0)
         r = 1
         if not COOP_INSTALL:  # co-op: the game folder is in the co-op settings
             cell = self.cell(quick, r, 0, _('Game folder', 'Папка игры'), span=2)
             var = self.var('game_dir', 'app')
-            holder = tk.Frame(cell, bg=CARD)
+            holder = Frame(cell)
             holder.pack(fill='x')
-            self.ttk.Entry(holder, textvariable=var, width=30).pack(side='left', fill='x', expand=True)
+            Entry(holder, textvariable=var, width=30).pack(side='left', fill='x', expand=True)
             self.button(holder, _('Browse…', 'Обзор…'), lambda game_dir=var: self.browse_game(game_dir)).pack(side='left',
-                                                                                         padx=(px(8), 0))
-            self.pkg_button(cell).pack(anchor='w', pady=(px(8), 0))
+                                                                                         padx=(8, 0))
+            self.pkg_button(cell).pack(anchor='w', pady=(8, 0))
         for r, pairs in enumerate((((_('Output', 'Разрешение'), 'output_res', 'ini', None),
                                     (_('Frame rate (60 recommended in co-op)', 'Частота кадров (в кооперативе лучше 60)')
                                      if COOP_INSTALL
@@ -3836,8 +2212,8 @@ class Launcher:
         row = self.switch(holder, self.var('frame_generation', 'ini'),
                           _('Frame generation', 'Генерация кадров'))
         row.pack(anchor='w')
-        note = self.label(holder, '', 'small', MUTED, wraplength=px(560), justify='left')
-        note.pack(anchor='w', padx=(px(54), 0), pady=(px(2), 0))
+        note = self.label(holder, '', 'small', MUTED, wraplength=560)
+        note.pack(anchor='w', padx=(54, 0), pady=(2, 0))
         self.grey_with_upscaler(row, note)
         generation, cap = self.var('frame_generation', 'ini'), self.var('frame_cap', 'app')
 
@@ -3860,11 +2236,11 @@ class Launcher:
             self.vars[key].trace_add('write', lambda *_a: self.refresh_status())
         self.build_map_card(page)
         files = self.card(page, _('Saves and shortcuts', 'Сохранения и ярлыки'))
-        holder = tk.Frame(files, bg=CARD)
-        holder.grid(row=self.next_row(files), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        holder = Frame(files)
+        holder.grid(row=self.next_row(files), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.button(holder, _('Open the saves folder', 'Открыть папку сохранений'),
                     lambda: self.open_path(self.var('user_dir', 'app').get(), 'user_dir')).pack(side='left')
-        self.button(holder, _('Add to Steam', 'Добавить в Steam'), self.add_to_steam).pack(side='left', padx=(px(8), 0))
+        self.button(holder, _('Add to Steam', 'Добавить в Steam'), self.add_to_steam).pack(side='left', padx=(8, 0))
         self.note(files, _("In the game, Insert or L3 + R3 opens the port's menu.",
                            'В игре Insert или L3 + R3 открывает меню порта.'), top=14)
         if COOP_INSTALL:
@@ -3874,20 +2250,20 @@ class Launcher:
             current = coop_release_version()
             self.label(card, _('This version: v{}', 'Эта версия: v{}').format(current) if current else
                        _('This build has no release version.', 'У этой сборки нет версии релиза.'),
-                       'body', MUTED).grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+                       'body', MUTED).grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(12, 0))
             self.check(card, 'auto_update', 'app', _('Update automatically when the launcher starts',
                                                      'Обновлять автоматически при запуске лаунчера'),
                        _('Every release counts, test builds too: everyone plays the same build. Without this '
                          'switch, the Update button in the bottom bar installs a new version.',
                          'Учитываются все релизы, тестовые тоже: все играют на одной сборке. Без этого '
                          'переключателя новую версию ставит кнопка «Обновить» внизу.'))
-            holder = tk.Frame(card, bg=CARD)
-            holder.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(px(14), 0))
+            holder = Frame(card)
+            holder.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(14, 0))
             self.button(holder, _('Check for updates', 'Проверить обновления'),
                         lambda: threading.Thread(target=self.coop_check_update, args=(True,), daemon=True).start()
                         ).pack(side='left')
             self.update_line = self.label(holder, '', 'small', MUTED)
-            self.update_line.pack(side='left', padx=(px(14), 0))
+            self.update_line.pack(side='left', padx=(14, 0))
 
     # --- the map's 3D view ----------------------------------------------------------------------
 
@@ -3895,7 +2271,6 @@ class Launcher:
         """Kaniel 2026-10-19 ("prerender should happen during setup/in launcher on visible place"): the map
         screen's 3D view, and a button that draws every area's map and 3D view ahead, so the game shows them
         at once."""
-        tk, px = self.tk, self.px
         card = self.card(page, _('Map', 'Карта'))
         self.row(card, _('3D map', '3D-карта'), self.choice(card, 'map_3d', 'ini', MAP_3D, 26),
                  _('L3 on the in-game map shows the place from the game\'s own models, from an angle. Prerendered: '
@@ -3904,15 +2279,15 @@ class Launcher:
                    'L3 на карте в игре показывает местность из моделей самой игры под углом. Заранее '
                    'нарисованная: рисуется заранее (ниже), карта открывается в 3D. В реальном времени: рисует '
                    'видеокарта, пока вы поворачиваете вид; нужна видеопамять.'))
-        self.map_label = self.label(card, '', wraplength=px(640), justify='left')
-        self.map_label.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(px(14), 0))
-        holder = tk.Frame(card, bg=CARD)
-        holder.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        self.map_label = self.label(card, '', wraplength=640)
+        self.map_label.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(14, 0))
+        holder = Frame(card)
+        holder.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.map_button = self.button(holder, _('Prepare the 3D map', 'Подготовить 3D-карту'), self.prepare_map,
                                       'primary')
         self.map_button.pack(side='left')
-        self.map_progress = Bar(self, holder, 280)
-        self.map_progress.pack(side='left', padx=px(16))
+        self.map_progress = Bar(holder, width=280)
+        self.map_progress.pack(side='left', padx=16)
         self.note(card, _('Draws every area of your game once, about 15 seconds each (a few minutes in all, about '
                           '140 MB), into the saves folder. The game then never has to draw them.',
                           'Рисует каждую область вашей игры один раз, около 15 секунд на каждую (всего несколько '
@@ -4018,50 +2393,32 @@ class Launcher:
         are set and Done is pressed. Kaniel 2026-10-25: steps instead of one page of switches. Kaniel
         2026-11-11: the server, then the game and the host; no party settings (the enemies, Rot, travel and
         the boss tempo are the team's, its leader's on the game's team screen)."""
-        tk, ttk, px = self.tk, self.ttk, self.px
         self.coop = bbport_coop.load_settings(PORT_DIR)
         self.coop_busy = self.coop_searching = False
         self.coop_required = False
-        cover = self.coop_cover = tk.Frame(self.root, bg=BG)
-        self.chrome.bind_drag(cover)
-        strip = tk.Frame(cover, bg=BG)
-        strip.place(relx=1.0, y=0, anchor='ne')
-        for kind, command in (('close', self.close), ('min', self.chrome.minimize)):
-            CaptionButton(self, strip, kind, command, bg=BG).pack(side='right')
-        holder = tk.Frame(cover, bg=BG)
-        holder.place(relx=0.5, rely=0.5, anchor='center', width=px(820))
+        cover = self.coop_cover = Frame(self.root, look='cover')
+        holder = Frame(cover)
+        holder.place(relx=0.5, rely=0.5, anchor='center', width=820)
         self.coop_help_holder = holder
-        card = self.card(holder, _('Co-op', 'Кооператив'), pad=32)
+        card = self.card(holder, _('Co-op Settings', 'Настройки кооператива'), pad=32)
         card.frame.pack_configure(padx=0, pady=0)
-        card.columnconfigure(0, weight=1, uniform='coop', minsize=0)
-        card.columnconfigure(1, weight=1, uniform='coop', minsize=0)
+        card.columnconfigure(0, weight=1, minsize=0)
+        card.columnconfigure(1, weight=1, minsize=0)
         self.coop_vars = {}
 
         def var(key, value=None):
-            v = tk.StringVar(value=self.coop.get(key, '') if value is None else value)
+            v = StringVar(value=self.coop.get(key, '') if value is None else value)
             v.trace_add('write', lambda *_a: self.coop_changed_soon())
             self.coop_vars[key] = v
             return v
 
-        self.coop_intro = self.flow(card, '', 'body', MUTED)
-        self.coop_intro.grid(row=1, column=0, columnspan=2, sticky='we', pady=(px(6), px(4)))
         self.coop_step_names = [_('Server', 'Сервер'), _('Game and host', 'Игра и хост')]
-        bar = tk.Frame(card, bg=CARD)
-        bar.grid(row=2, column=0, columnspan=2, sticky='we', pady=(px(14), px(2)))
-        self.coop_step_tabs, self.coop_step_lines = [], [None]
-        for index, name in enumerate(self.coop_step_names):
-            if index:
-                line = tk.Frame(bar, bg=LINE, height=1, width=px(36))
-                line.pack(side='left', padx=px(12))
-                self.coop_step_lines.append(line)
-            tab = self.label(bar, f'{index + 1}   {spaced(name)}', 'small_bold', DIM)
-            tab.pack(side='left')
-            tab.bind('<Button-1>', lambda _e, index=index: self.coop_go(index))
-            self.coop_step_tabs.append(tab)
-        steps = [tk.Frame(card, bg=CARD) for _name in self.coop_step_names]
+        self.coop_tabs = Tabs(card, list(enumerate(self.coop_step_names)), self.coop_go, look='steps')
+        self.coop_tabs.grid(row=2, column=0, columnspan=2, sticky='we', pady=(14, 2))
+        steps = [Frame(card) for _name in self.coop_step_names]
         for step in steps:
-            step.columnconfigure(0, weight=1, uniform='coop', minsize=0)
-            step.columnconfigure(1, weight=1, uniform='coop', minsize=0)
+            step.columnconfigure(0, weight=1, minsize=0)
+            step.columnconfigure(1, weight=1, minsize=0)
         self.coop_steps, self.coop_step = steps, 0
 
         # Step 1 (Kaniel 2026-11-01): which kind of server.
@@ -4071,22 +2428,22 @@ class Launcher:
         page = steps[1]
         cell = self.cell(page, 0, 0, _('Your Bloodborne folder (version 1.09, or with the 1.09 update next to it)',
                                        'Папка Bloodborne (версия 1.09 или с обновлением 1.09 рядом)'), span=2)
-        row = tk.Frame(cell, bg=CARD)
+        row = Frame(cell)
         row.pack(fill='x')
-        ttk.Entry(row, textvariable=var('game'), width=30).pack(side='left', fill='x', expand=True)
-        self.button(row, _('Browse…', 'Обзор…'), self.coop_browse).pack(side='left', padx=(px(8), 0))
+        Entry(row, textvariable=var('game'), width=30).pack(side='left', fill='x', expand=True)
+        self.button(row, _('Browse…', 'Обзор…'), self.coop_browse).pack(side='left', padx=(8, 0))
         self.button(row, _('Find it for me', 'Найти автоматически'),
-                    lambda: self.coop_search(None)).pack(side='left', padx=(px(8), 0))
-        self.pkg_button(row).pack(side='left', padx=(px(8), 0))
-        self.coop_game_line = StatusLine(self, cell)
-        self.coop_game_line.frame.pack(fill='x', pady=(px(6), 0))
+                    lambda: self.coop_search(None)).pack(side='left', padx=(8, 0))
+        self.pkg_button(row).pack(side='left', padx=(8, 0))
+        self.coop_game_line = StatusLine(cell)
+        self.coop_game_line.pack(fill='x', pady=(6, 0))
         # No Player/Host switch (Kaniel 2026-10-16): the host types their own address and starts the server
         # with Start server (Kaniel 2026-10-21: PLAY no longer starts it).
         cell = self.coop_host_cell = self.cell(page, 1, 0, _("Host's IP address (VPN or public; the host types their own)",
                                                              'IP хоста (VPN или внешний; хост вводит свой)'), span=2)
-        ttk.Entry(cell, textvariable=var('host_ip')).pack(fill='x')
+        Entry(cell, textvariable=var('host_ip')).pack(fill='x')
         # A public server (docs/HOSTED_SERVER.md) goes in the same field, by its name or address.
-        self.flow(cell, _(bbport_coop.PUBLIC_SERVER_HELP), 'small', MUTED).pack(fill='x', pady=(px(4), 0))
+        self.flow(cell, _(bbport_coop.PUBLIC_SERVER_HELP), 'small', MUTED).pack(fill='x', pady=(4, 0))
         # No account name or password (phase 11): the player's id is made once and kept in coop.json,
         # and the others see the character's name. No party settings: the team is made in the game (the team screen after Continue).
         # Kaniel 2026-11-01: off by default; a friend joins from Discord only on a public server.
@@ -4095,23 +2452,23 @@ class Launcher:
                                   _('Show my game on Discord', 'Показывать мою игру в Discord'))
         cell = self.cell(page, 2, 0, '', span=2)
         # Two lines: in the longer languages the four did not fit the card in one.
-        row = self.tk.Frame(cell, bg=CARD)
+        row = Frame(cell)
         row.pack(anchor='w')
         # Players were lost at the VPN step (Kaniel 2026-10-21): the steps are one press away.
         self.button(row, _('How to connect', 'Как подключиться'), self.open_coop_help).pack(side='left')
         self.button(row, _('Bring saves from another folder…', 'Перенести сохранения из папки…'),
-                    self.coop_import_saves).pack(side='left', padx=(px(8), 0))
-        row = self.tk.Frame(cell, bg=CARD)
-        row.pack(anchor='w', pady=(px(8), 0))
+                    self.coop_import_saves).pack(side='left', padx=(8, 0))
+        row = Frame(cell)
+        row.pack(anchor='w', pady=(8, 0))
         # Kaniel 2026-10-25: one press makes the zip a bug report needs (bbport_support).
         self.button(row, _('Support bundle', 'Пакет для поддержки'), self.make_support_bundle).pack(side='left')
         self.button(row, _('Restore saves…', 'Восстановить сохранения…'),
-                    self.open_save_backups).pack(side='left', padx=(px(8), 0))
+                    self.open_save_backups).pack(side='left', padx=(8, 0))
         # Kaniel 2026-10-25: teammates drawn without the blue phantom glow, off by default. Each player's own
         # look, not a team rule. The switch takes a BooleanVar; the setting is '1' or ''.
         glow = self.cell(page, 4, 0, '', span=2)
         stored = var('hide_glow')
-        self.coop_glow_var = tk.BooleanVar(value=stored.get() == '1')
+        self.coop_glow_var = BooleanVar(value=stored.get() == '1')
         self.coop_glow_var.trace_add('write', lambda *_a: stored.set('1' if self.coop_glow_var.get() else ''))
         self.switch(glow, self.coop_glow_var, _(bbport_coop.NO_GLOW_TEXT, 'Показывать союзников без синего '
                                                 'свечения фантома (только на вашем экране)')).pack(anchor='w')
@@ -4123,13 +2480,13 @@ class Launcher:
                           'команды. Windows один раз спросит разрешение для брандмауэра.'), top=8)
 
         self.coop_step_row = 3
-        done_row = tk.Frame(card, bg=CARD)
-        done_row.grid(row=4, column=0, columnspan=2, sticky='we', pady=(px(22), 0))
+        done_row = Frame(card)
+        done_row.grid(row=4, column=0, columnspan=2, sticky='we', pady=(22, 0))
         self.coop_back = self.button(done_row, _('Back', 'Назад'), lambda: self.coop_go(self.coop_step - 1),
-                                     width=px(120))
+                                     width=120)
         self.coop_next = self.button(done_row, _('Next', 'Далее'), lambda: self.coop_go(self.coop_step + 1),
-                                     'primary', width=px(150))
-        self.coop_done = self.button(done_row, _('Done', 'Готово'), self.close_coop, 'primary', width=px(150))
+                                     'primary', width=150)
+        self.coop_done = self.button(done_row, _('Done', 'Готово'), self.close_coop, 'primary', width=150)
         self.coop_missing = self.label(done_row, '', 'small', CAUTION)
         self.coop_host = done_row  # coop_changed waits for the card to be built
         self.coop_card = card.frame
@@ -4142,18 +2499,18 @@ class Launcher:
     def build_coop_server(self, page, var):
         """The first step: Local (a host's own server, as ever) or Global (the public server: its own accounts,
         a name and a password, Kaniel 2026-11-03; password only, 2026-11-04)."""
-        px = self.px
         self.coop_server_type = var('server_type', 'global' if self.coop.get('server_type') == 'global' else 'local')
         self.coop_option(page, self.coop_server_type, 'local',
                          _('Local: your own or a friend\'s server', 'Локальный: свой сервер или сервер друга'),
                          _('Someone starts the server on their PC and the others join by its address.',
                            'Кто-то запускает сервер на своём ПК, остальные подключаются по его адресу.')).grid(
-            row=0, column=0, columnspan=2, sticky='we', pady=(px(6), 0))
+            row=0, column=0, columnspan=2, sticky='we', pady=(14, 0))
         chosen = self.coop_option(page, self.coop_server_type, 'global',
                                   _('Global: the public server', 'Глобальный: публичный сервер'),
                                   _('Hunters from everywhere, quick match, your account on any PC.',
                                     'Охотники со всего мира, быстрый подбор, ваш аккаунт на любом ПК.'))
-        chosen.grid(row=1, column=0, columnspan=2, sticky='we', pady=(px(8), 0))
+        if bbport_coop.global_url(self.coop):  # else there is no public server to offer
+            chosen.grid(row=1, column=0, columnspan=2, sticky='we', pady=(8, 0))
         self.build_coop_accounts(chosen.extra)
         # The server's address may come later (a test server): the view follows the choice.
         self.coop_server_type.trace_add('write', lambda *_a: self.coop_auth_follows())
@@ -4164,13 +2521,12 @@ class Launcher:
     # nothing but the signed secret is kept (bbport_coop.signed_in_global).
 
     def build_coop_accounts(self, parent):
-        tk = self.tk
-        self.coop_auth_host = tk.Frame(parent, bg=CARD)
-        self.coop_auth_host.pack(fill='x', pady=(self.px(8), 0))
-        self.coop_auth_fields = {key: tk.StringVar() for key in ('name', 'password', 'new_password', 'code')}
+        self.coop_auth_host = Frame(parent)
+        self.coop_auth_host.pack(fill='x', pady=(8, 0))
+        self.coop_auth_fields = {key: StringVar() for key in ('name', 'password', 'new_password', 'code')}
         self.coop_auth_fields['new_password'].trace_add('write', lambda *_a: self.coop_auth_strength_shown())
         self.coop_auth_fields['password'].trace_add('write', lambda *_a: self.coop_auth_strength_shown())
-        self.coop_auth_saved = tk.BooleanVar(value=False)
+        self.coop_auth_saved = BooleanVar(value=False)
         self.coop_auth_saved.trace_add('write', lambda *_a: self.coop_auth_code_follows())
         self.coop_auth_busy = False
         self.coop_auth_code = ''
@@ -4197,26 +2553,24 @@ class Launcher:
 
     def coop_auth_field(self, parent, title, key, secret=False):
         """A titled field; a secret one hides what is typed until its eye is pressed."""
-        tk, px = self.tk, self.px
-        self.label(parent, title, 'small', MUTED, anchor='w').pack(fill='x', pady=(px(6), px(2)))
-        row = tk.Frame(parent, bg=CARD)
+        self.label(parent, title, 'small', MUTED).pack(fill='x', pady=(6, 2))
+        row = Frame(parent)
         row.pack(fill='x')
-        entry = self.ttk.Entry(row, textvariable=self.coop_auth_fields[key], width=34, show='•' if secret else '')
+        entry = Entry(row, textvariable=self.coop_auth_fields[key], width=34, show='•' if secret else '')
         entry.pack(side='left', fill='x', expand=True)
         if secret:
             def toggle():
                 hidden = entry.cget('show') != ''
                 entry.configure(show='' if hidden else '•')
                 eye.configure(text=_('Hide', 'Скрыть') if hidden else _('Show', 'Показать'))
-            eye = self.button(row, _('Show', 'Показать'), toggle, width=px(110))
-            eye.pack(side='left', padx=(px(8), 0))
+            eye = self.button(row, _('Show', 'Показать'), toggle, width=110)
+            eye.pack(side='left', padx=(8, 0))
             entry.eye = eye
         entry.bind('<Return>', lambda _e: self.coop_auth_pressed())
         return entry
 
     def coop_auth_show(self):
         """The view's widgets, built again each time it changes."""
-        tk, px = self.tk, self.px
         self.coop_auth_action = None
         for child in self.coop_auth_host.winfo_children():
             child.destroy()
@@ -4226,20 +2580,20 @@ class Launcher:
         self.coop_auth_other = None
         self.coop_auth_closed = not bbport_coop.global_url(self.coop)
         if self.coop_auth_closed:
-            self.coop_auth_text = self.label(host, _(bbport_coop.GLOBAL_CLOSED_TEXT), 'body', TEXT, anchor='w')
+            self.coop_auth_text = self.label(host, _(bbport_coop.GLOBAL_CLOSED_TEXT), 'body', TEXT)
             self.coop_auth_text.pack(fill='x')
-            self.coop_auth_error = self.label(host, '', 'small', CAUTION, anchor='w')
+            self.coop_auth_error = self.label(host, '', 'small', CAUTION)
             return
         if view in ('sign_in', 'create'):
-            tabs = tk.Frame(host, bg=CARD)
+            tabs = Frame(host)
             tabs.pack(fill='x')
             self.coop_auth_tab_sign_in = self.button(tabs, _('Sign in', 'Вход'), lambda: self.coop_auth_go('sign_in'),
-                                                     'primary' if view == 'sign_in' else 'ghost', width=px(150))
+                                                     'primary' if view == 'sign_in' else 'ghost', width=150)
             self.coop_auth_tab_sign_in.pack(side='left')
             self.coop_auth_tab_create = self.button(tabs, _('Create account', 'Создать аккаунт'),
                                                     lambda: self.coop_auth_go('create'),
-                                                    'primary' if view == 'create' else 'ghost', width=px(210))
-            self.coop_auth_tab_create.pack(side='left', padx=(px(8), 0))
+                                                    'primary' if view == 'create' else 'ghost', width=210)
+            self.coop_auth_tab_create.pack(side='left', padx=(8, 0))
         texts = {
             'sign_in': _('Your hunter\'s account on the public server, on any PC.',
                          'Аккаунт охотника на публичном сервере, на любом ПК.'),
@@ -4255,9 +2609,9 @@ class Launcher:
             'change': _('Your password now, then the new one. Your other PCs are signed out.',
                         'Текущий пароль, затем новый. На других ПК потребуется войти заново.'),
         }
-        self.coop_auth_text = self.label(host, texts[view], 'body', TEXT, justify='left', anchor='w',
-                                         wraplength=px(600))
-        self.coop_auth_text.pack(fill='x', pady=(px(8), 0))
+        self.coop_auth_text = self.label(host, texts[view], 'body', TEXT,
+                                         wraplength=600)
+        self.coop_auth_text.pack(fill='x', pady=(8, 0))
         fields = {
             'sign_in': [('name', _('Name', 'Имя'), False), ('password', _('Password', 'Пароль'), True)],
             'create': [('name', _('Name', 'Имя'), False), ('password', _('Password', 'Пароль'), True)],
@@ -4269,46 +2623,44 @@ class Launcher:
         for key, title, secret in fields:
             self.coop_auth_entries[key] = self.coop_auth_field(host, title, key, secret)
         if view in ('create', 'forgot', 'change'):
-            self.coop_auth_strength = self.label(host, '', 'small', MUTED, anchor='w')
-            self.coop_auth_strength.pack(fill='x', pady=(px(2), 0))
+            self.coop_auth_strength = self.label(host, '', 'small', MUTED)
+            self.coop_auth_strength.pack(fill='x', pady=(2, 0))
             self.coop_auth_strength_shown()
         if view == 'code':
             # A read-only entry, not a label, so the code can also be selected and copied by hand.
-            code = self.tk.StringVar(value=self.coop_auth_code)
-            self.coop_auth_code_text = self.tk.Entry(
-                host, textvariable=code, state='readonly', font=self.fonts['body_bold'], fg=ACCENT_HI,
-                readonlybackground=CARD, bg=CARD, relief='flat', bd=0, highlightthickness=0,
-                selectbackground=ACCENT_HI, selectforeground=CARD, width=len(self.coop_auth_code) + 2)
+            code = StringVar(value=self.coop_auth_code)
+            self.coop_auth_code_text = Entry(host, textvariable=code, state='readonly', style='body_bold',
+                                             width=len(self.coop_auth_code) + 2)
             self.coop_auth_code_text.var = code
-            self.coop_auth_code_text.pack(anchor='w', pady=(px(8), 0))
+            self.coop_auth_code_text.pack(anchor='w', pady=(8, 0))
             self.coop_auth_saved.set(False)
             saved = self.switch(host, self.coop_auth_saved, _('I saved it', 'Я сохранил(а) его'))
-            saved.pack(anchor='w', pady=(px(8), 0))
-        buttons = tk.Frame(host, bg=CARD)
-        buttons.pack(fill='x', pady=(px(10), 0))
+            saved.pack(anchor='w', pady=(8, 0))
+        buttons = Frame(host)
+        buttons.pack(fill='x', pady=(10, 0))
         actions = {
             'sign_in': _('Sign in', 'Войти'), 'create': _('Create account', 'Создать аккаунт'),
             'forgot': _('Set the new password', 'Задать новый пароль'), 'code': _('Continue', 'Продолжить'),
             'signed_in': _('Sign out', 'Выйти'), 'change': _('Change password', 'Сменить пароль'),
         }
         self.coop_auth_action = self.button(buttons, actions[view], self.coop_auth_pressed,
-                                            'ghost' if view == 'signed_in' else 'primary', width=px(230))
+                                            'ghost' if view == 'signed_in' else 'primary', width=230)
         self.coop_auth_action.pack(side='left')
         if view == 'code':
-            self.coop_auth_other = self.button(buttons, _('Copy', 'Копировать'), self.coop_auth_copy, width=px(130))
+            self.coop_auth_other = self.button(buttons, _('Copy', 'Копировать'), self.coop_auth_copy, width=130)
         elif view == 'sign_in':
             self.coop_auth_other = self.button(buttons, _('Forgot password?', 'Забыли пароль?'),
-                                               lambda: self.coop_auth_go('forgot'), width=px(210))
+                                               lambda: self.coop_auth_go('forgot'), width=210)
         elif view == 'signed_in':
             self.coop_auth_other = self.button(buttons, _('Change password', 'Сменить пароль'),
-                                               lambda: self.coop_auth_go('change'), width=px(230))
+                                               lambda: self.coop_auth_go('change'), width=230)
         elif view in ('forgot', 'change'):
             self.coop_auth_other = self.button(buttons, _('Back', 'Назад'), lambda: self.coop_auth_go(
-                'signed_in' if view == 'change' else 'sign_in'), width=px(120))
+                'signed_in' if view == 'change' else 'sign_in'), width=120)
         if self.coop_auth_other:
-            self.coop_auth_other.pack(side='left', padx=(px(8), 0))
-        self.coop_auth_error = self.label(host, '', 'small', CAUTION, justify='left', anchor='w', wraplength=px(600))
-        self.coop_auth_error.pack(fill='x', pady=(px(4), 0))
+            self.coop_auth_other.pack(side='left', padx=(8, 0))
+        self.coop_auth_error = self.label(host, '', 'small', CAUTION, wraplength=600)
+        self.coop_auth_error.pack(fill='x', pady=(4, 0))
         self.coop_auth_code_follows()
 
     def coop_auth_strength_shown(self):
@@ -4339,7 +2691,7 @@ class Launcher:
         button.configure(text=_('Copied', 'Скопировано'))
 
         def back():
-            if button.canvas.winfo_exists():
+            if button.winfo_exists():
                 button.configure(text=_('Copy', 'Копировать'))
         self.root.after(2000, back)
 
@@ -4409,44 +2761,41 @@ class Launcher:
 
     def coop_rule_var(self, key):
         """A switch's '1' or '' in the co-op settings (off by default)."""
-        v = self.tk.StringVar(value='1' if self.coop.get(key) == '1' else '')
+        v = StringVar(value='1' if self.coop.get(key) == '1' else '')
         v.trace_add('write', lambda *_a: self.coop_changed_soon())
         self.coop_vars[key] = v
         return v
 
     def coop_rule_switch(self, parent, key, title):
         text = self.coop_rule_var(key)
-        on = self.tk.BooleanVar(value=text.get() == '1')
+        on = BooleanVar(value=text.get() == '1')
         on.trace_add('write', lambda *_a: text.set('1' if on.get() else ''))
         text.trace_add('write', lambda *_a: on.get() != (text.get() == '1') and on.set(text.get() == '1'))
-        row = self.switch(parent, on, title, self.px(640))
-        row.pack(anchor='w', pady=(self.px(4), 0))
+        row = self.switch(parent, on, title, 640)
+        row.pack(anchor='w', pady=(4, 0))
         return row
 
     def coop_option(self, parent, mode, value, title, text):
         """One answer of a step: a framed row with a diamond that fills while it is the chosen one; what
         goes with that answer goes in its .extra frame."""
-        tk, px = self.tk, self.px
-        frame = tk.Frame(parent, bg=CARD, highlightthickness=1, cursor='hand2')
-        gem = tk.Canvas(frame, width=px(18), height=px(18), bg=CARD, highlightthickness=0, bd=0, cursor='hand2')
-        shape = gem.create_polygon(diamond(px(9), px(9), px(6)), width=1)
-        gem.grid(row=0, column=0, rowspan=2, sticky='n', padx=(px(14), px(10)), pady=(px(13), 0))
-        head = self.label(frame, title, 'body_bold', anchor='w', cursor='hand2')
-        head.grid(row=0, column=1, sticky='we', padx=(0, px(14)), pady=(px(11), 0))
-        words = self.flow(frame, text, 'small', MUTED)
-        words.configure(cursor='hand2')
-        words.grid(row=1, column=1, sticky='we', padx=(0, px(14)), pady=(px(2), px(11)))
-        frame.columnconfigure(1, weight=1)
-        frame.extra = tk.Frame(frame, bg=CARD)
-        frame.extra.grid(row=2, column=1, sticky='we', padx=(0, px(14)))
+        frame = Frame(parent, look='box')
+        gem = Gem(frame, pick=True)
+        gem.pack(side='left', anchor='n', padx=(16, 12), pady=(15, 0))
+        side = Frame(frame)
+        side.pack(side='left', fill='both', expand=True, padx=(0, 16), pady=(12, 12))
+        head = self.label(side, title, 'body_bold')
+        head.pack(fill='x')
+        words = self.flow(side, text, 'small', MUTED)
+        words.pack(fill='x', pady=(2, 0))
+        frame.extra = Frame(side)
+        frame.extra.pack(fill='x')
         for widget in (frame, gem, head, words):
             widget.bind('<Button-1>', lambda _e: mode.set(value))
 
         def paint(*_a):
             chosen = mode.get() == value
-            frame.configure(highlightbackground=ACCENT_HI if chosen else LINE,
-                            highlightcolor=ACCENT_HI if chosen else LINE)
-            gem.itemconfigure(shape, fill=ACCENT_HI if chosen else CARD, outline=ACCENT_HI if chosen else LINE_HI)
+            frame.configure(line='gold' if chosen else '')
+            gem.configure(on=chosen)
             head.configure(fg=TEXT if chosen else MUTED)
         mode.trace_add('write', paint)
         paint()
@@ -4471,31 +2820,16 @@ class Launcher:
 
     def coop_show_step(self):
         """The step bar, Back, and Next or Done, as the current step and what is missing allow."""
-        px = self.px
         visible = self.coop_visible_steps()
         last = visible[-1]
         step = self.coop_step
         # Kaniel 2026-11-05: the setup's steps (Back, Next) only until it was done once; after that the
         # same pages are plain settings: any tab, and Done on each.
         setup = self.coop_setup_mode()
-        # Kaniel 2026-11-11: the team's rules are nowhere in the launcher, on any server.
-        if setup:
-            intro = _('Set co-op up once, in two steps. Everyone uses this same release; the others see your '
-                      'character\'s name. Enemies and travel are the team leader\'s, on the game\'s team screen.',
-                      'Настройте кооператив один раз, в два шага. Все используют один релиз; другие видят '
-                      'имя вашего персонажа. Враги и путешествия выбирает лидер команды, на экране команды '
-                      'в игре.')
-        else:
-            intro = _('Your co-op settings: pick a tab to change it. Enemies and travel are the team '
-                      'leader\'s, on the game\'s team screen.',
-                      'Ваши настройки кооператива: выберите вкладку, чтобы изменить. Враги и путешествия '
-                      'выбирает лидер команды, на экране команды в игре.')
-        self.coop_intro.configure(text=intro)
         missing = self.coop_missing_by_step()
         blocked = min((at for at, _text in missing), default=last + 1)
-        for index, tab in enumerate(self.coop_step_tabs):
-            tab.configure(fg=GOLD if index == step else TEXT if index <= blocked else DIM,
-                          cursor='hand2' if index != step and index <= blocked else '')
+        self.coop_tabs.greyed = [index for index in visible if index > blocked]
+        self.coop_tabs.select(step)
         for widget in (self.coop_back, self.coop_next, self.coop_done, self.coop_missing):
             widget.pack_forget()
         if step and setup:
@@ -4506,7 +2840,7 @@ class Launcher:
         button.pack(side='right')
         self.coop_missing.configure(text=_('Still needed: {}', 'Ещё нужно: {}').format(', '.join(here))
                                     if here else '')
-        self.coop_missing.pack(side='right', padx=(0, px(16)))
+        self.coop_missing.pack(side='right', padx=(0, 16))
 
     def coop_flush(self):
         """Saves a change still waiting for typing to pause (Done or closing the launcher right after typing)."""
@@ -4518,15 +2852,15 @@ class Launcher:
         """How the players reach the host, in the co-op card's place (Kaniel 2026-10-21: players got lost at
         the VPN step): the Radmin VPN steps of the website's guide, this PC's VPN address with a button that
         makes it the host's, what to check when nothing connects, and the full guide with pictures."""
-        tk, px = self.tk, self.px
-        card = self.card(self.coop_help_holder, _('How to connect', 'Как подключиться'), pad=28)
+        card = self.card(self.coop_help_holder, _('How to connect', 'Как подключиться'), pad=32)
         card.frame.pack_configure(padx=0, pady=0)
+        card.columnconfigure(0, minsize=28)  # the steps' numbers
         self.flow(card, _("The host's PC runs the co-op server, so every other player has to reach it. The easy "
                           'way is Radmin VPN: free, no account, no router settings. Each player sets it up once.',
                           'Сервер кооператива работает на ПК хоста, и остальным нужно до него достучаться. Проще '
                           'всего через Radmin VPN: бесплатно, без аккаунта и настроек роутера. Каждый настраивает '
                           'его один раз.'), 'body', MUTED).grid(
-            row=1, column=0, columnspan=2, sticky='we', pady=(px(6), px(4)))
+            row=1, column=0, columnspan=2, sticky='we', pady=(6, 4))
         steps = [
             _('Everyone: install Radmin VPN, open it and turn it on with the power button at the top.',
               'Все: установите Radmin VPN, откройте его и включите кнопкой питания вверху.'),
@@ -4546,17 +2880,16 @@ class Launcher:
         ]
         for number, text in enumerate(steps, 1):
             row = self.next_row(card)
-            self.label(card, f'{number}.', 'body_bold', GOLD).grid(row=row, column=0, sticky='nw', pady=(px(8), 0))
-            self.flow(card, text).grid(row=row, column=0, columnspan=2, sticky='we', padx=(px(26), 0),
-                                       pady=(px(8), 0))
-        mine = tk.Frame(card, bg=CARD)
-        mine.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(px(14), 0))
+            self.label(card, f'{number}.', 'body_bold', GOLD).grid(row=row, column=0, sticky='nw', pady=(8, 0))
+            self.flow(card, text).grid(row=row, column=1, sticky='we', pady=(8, 0))
+        mine = Frame(card)
+        mine.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(14, 0))
         self.coop_help_address = self.label(mine, '', 'body', TEXT)
         self.coop_help_address.pack(side='left')
         self.coop_help_use = self.button(mine, _("I'm the host: use it", 'Я хост: подставить'), self.coop_use_own_vpn)
         # Without a VPN: Start server asked the router to open the ports (bbport_upnp, Kaniel 2026-10-21).
-        internet = tk.Frame(card, bg=CARD)
-        internet.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(px(8), 0))
+        internet = Frame(card)
+        internet.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(8, 0))
         self.coop_help_public = self.flow(internet, '', 'body', MUTED)
         self.coop_help_public.pack(side='left', fill='x', expand=True)
         self.coop_help_copy = self.button(internet, _('Copy', 'Копировать'), self.coop_copy_public)
@@ -4567,14 +2900,14 @@ class Launcher:
                           "green dot in Radmin VPN, and that every PC has the host's 26. address.",
                           'Всё равно не подключается? Выключите другие VPN, например NordVPN, проверьте, что у '
                           'хоста зелёная точка в Radmin VPN и что на каждом ПК вписан 26.-адрес хоста.'),
-                  'small', MUTED).grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(px(14), 0))
-        buttons = tk.Frame(card, bg=CARD)
-        buttons.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(px(20), 0))
+                  'small', MUTED).grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(14, 0))
+        buttons = Frame(card)
+        buttons.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(20, 0))
         self.button(buttons, _('Get Radmin VPN', 'Скачать Radmin VPN'),
                     lambda: webbrowser.open(RADMIN_DOWNLOAD)).pack(side='left')
         self.button(buttons, _('Full guide with pictures', 'Подробная инструкция с картинками'),
-                    lambda: webbrowser.open(RADMIN_GUIDE)).pack(side='left', padx=(px(8), 0))
-        self.button(buttons, _('Back', 'Назад'), self.close_coop_help, 'primary', width=px(150)).pack(side='right')
+                    lambda: webbrowser.open(RADMIN_GUIDE)).pack(side='left', padx=(8, 0))
+        self.button(buttons, _('Back', 'Назад'), self.close_coop_help, 'primary', width=150).pack(side='right')
         return card.frame
 
     def open_coop_help(self):
@@ -4599,7 +2932,7 @@ class Launcher:
             if self.coop_vars['host_ip'].get().strip() == self.coop_own_vpn:
                 self.coop_help_use.pack_forget()
             else:
-                self.coop_help_use.pack(side='left', padx=(self.px(12), 0))
+                self.coop_help_use.pack(side='left', padx=(12, 0))
         else:
             self.coop_help_address.configure(text=_('No Radmin VPN address on this PC yet: install it and turn it on.',
                                                     'На этом ПК пока нет адреса Radmin VPN: установите и включите его.'),
@@ -4613,7 +2946,7 @@ class Launcher:
             self.coop_help_public.configure(text=_('Without a VPN, friends type your internet address: {}',
                                                    'Без VPN друзья вписывают ваш интернет-адрес: {}').format(
                 upnp['public']), fg=TEXT)
-            self.coop_help_copy.pack(side='left', padx=(self.px(12), 0))
+            self.coop_help_copy.pack(side='left', padx=(12, 0))
             self.coop_help_router.pack_forget()
             return
         if getattr(self, 'coop_upnp_asking', False):
@@ -4627,7 +2960,7 @@ class Launcher:
                        'Без VPN? Хост может попросить роутер открыть порты кооператива (UPnP) этой кнопкой. '
                        '«Запустить сервер» тоже это делает.'), fg=MUTED)
         self.coop_help_copy.pack_forget()
-        self.coop_help_router.pack(side='left', padx=(self.px(12), 0))
+        self.coop_help_router.pack(side='left', padx=(12, 0))
 
     def coop_router_pressed(self):
         """The UPnP button: asks the router off the window's thread and shows the answer in the help."""
@@ -4638,11 +2971,10 @@ class Launcher:
 
         def work():
             try:
-                said = self.coop_open_router()
+                self.coop_open_router()
             finally:
                 self.coop_upnp_asking = False
             self.ui_calls.put(self.coop_help_refresh_public)
-            self.coop_say(said, OK if (self.coop_upnp or {}).get('state') == 'open' else MUTED)
         threading.Thread(target=work, daemon=True).start()
 
     def coop_copy_public(self):
@@ -4766,7 +3098,7 @@ class Launcher:
         if self.coop.get('server_type') == 'global':
             row.pack_forget()
         elif not row.winfo_manager():
-            row.pack(side='left', padx=(self.px(14), 0))
+            row.pack(side='left', padx=(14, 0))
 
     # --- the public server, offered once to every player (Kaniel 2026-11-06) ----------------------
 
@@ -4777,26 +3109,24 @@ class Launcher:
         if (not COOP_INSTALL or self.coop.get('server_type') == 'global' or self.coop.get('public_asked') == '1'
                 or not bbport_coop.global_url(self.coop)):
             return None
-        tk, px = self.tk, self.px
-        cover = self.public_offer = tk.Frame(self.root, bg=BG)
-        self.chrome.bind_drag(cover)
-        holder = tk.Frame(cover, bg=BG)
-        holder.place(relx=0.5, rely=0.45, anchor='center', width=px(640))
+        cover = self.public_offer = Frame(self.root, look='cover')
+        holder = Frame(cover)
+        holder.place(relx=0.5, rely=0.45, anchor='center', width=640)
         card = self.card(holder, _('Play on the public server?'), pad=32)
         card.frame.pack_configure(padx=0, pady=0)
         host = urllib.parse.urlsplit(bbport_coop.global_url(self.coop)).hostname or ''
         self.label(card, _('The public server {} is open: hunters from everywhere, quick match, and your account on '
                            'any PC. Nobody has to start a server or share an IP address. Make it your default? You '
                            'can switch back to Local at any time in the Co-op settings.').format(host),
-                   'body', MUTED, wraplength=px(560), justify='left').grid(
-            row=1, column=0, columnspan=2, sticky='w', pady=(px(6), px(20)))
-        buttons = tk.Frame(card, bg=CARD)
+                   'body', MUTED, wraplength=560).grid(
+            row=1, column=0, columnspan=2, sticky='w', pady=(6, 20))
+        buttons = Frame(card)
         buttons.grid(row=2, column=0, columnspan=2, sticky='e')
         self.public_keep = self.button(buttons, _('Keep Local'), lambda: self.coop_answer_public(False))
         self.public_keep.pack(side='right')
         self.public_switch = self.button(buttons, _('Switch to the public server'),
                                          lambda: self.coop_answer_public(True), 'primary')
-        self.public_switch.pack(side='right', padx=(0, px(10)))
+        self.public_switch.pack(side='right', padx=(0, 10))
         cover.place(x=0, y=0, relwidth=1, relheight=1)
         cover.lift()
         return cover
@@ -4927,26 +3257,18 @@ class Launcher:
     def open_save_backups(self):
         """Restore saves (Kaniel 2026-10-25): the backups in user\\save-backups, newest first; the chosen one
         goes back as the saves, after the saves as they are are copied (bbport_coop.restore_saves)."""
-        tk, px = self.tk, self.px
-        win = tk.Toplevel(self.root)
-        win.title(_('Restore saves'))
-        win.configure(bg=PANEL)
-        win.transient(self.root)
-        body = tk.Frame(win, bg=PANEL)
-        body.pack(fill='both', expand=True, padx=px(26), pady=px(22))
-        self.label(body, _('Restore saves'), 'h2', bg=PANEL).pack(anchor='w')
+        win = Toplevel(self.root)
+        body = Frame(win)
+        body.pack(fill='both', expand=True, padx=26, pady=22)
+        self.label(body, _('Restore saves'), 'h2').pack(anchor='w')
         self.label(body, _('While you play, the game copies your saves every 10 minutes and keeps the newest 20; the '
                            'launcher copies them before each PLAY and keeps the last 10. Restoring puts the chosen '
                            'copy back for every character on this PC. Your saves as they are now are copied first, so '
-                           'you can come back to them.'), 'small', MUTED, PANEL, wraplength=px(620),
-                   justify='left').pack(anchor='w', pady=(px(4), px(14)))
-        listing = tk.Listbox(body, height=10, activestyle='none', exportselection=False, bg=CARD, fg=TEXT,
-                             selectbackground=ACCENT_DEEP, selectforeground=GOLD, highlightthickness=1,
-                             highlightbackground=LINE, highlightcolor=LINE_HI, relief='flat', bd=0,
-                             font=self.fonts['body'])
+                           'you can come back to them.'), 'small', MUTED, wraplength=620).pack(anchor='w', pady=(4, 14))
+        listing = Listbox(body, height=10)
         listing.pack(fill='both', expand=True)
-        note = self.label(body, '', 'small', MUTED, PANEL, wraplength=px(620), justify='left')
-        note.pack(anchor='w', pady=(px(10), 0))
+        note = self.label(body, '', 'small', MUTED, wraplength=620)
+        note.pack(anchor='w', pady=(10, 0))
         backups = []
 
         def fill():
@@ -4981,29 +3303,38 @@ class Launcher:
             note.configure(text=_('Your saves are back as they were at {}.').format(when), fg=OK)
 
         listing.bind('<<ListboxSelect>>', picked)
-        foot = tk.Frame(body, bg=PANEL)
-        foot.pack(fill='x', pady=(px(18), 0))
-        restore = self.button(foot, _('Restore'), go, 'primary', bg=PANEL)
+        foot = Frame(body)
+        foot.pack(fill='x', pady=(18, 0))
+        restore = self.button(foot, _('Restore'), go, 'primary')
         restore.pack(side='right')
-        self.button(foot, _('Close', 'Закрыть'), win.destroy, bg=PANEL).pack(side='right', padx=(0, px(8)))
+        self.button(foot, _('Close', 'Закрыть'), win.destroy).pack(side='right', padx=(0, 8))
         self.button(foot, _('Open folder', 'Открыть папку'),
-                    lambda: os.startfile(str(bbport_coop.save_backup_folder(PORT_DIR))), bg=PANEL).pack(side='left')
-        win.bind('<Escape>', lambda _e: win.destroy())
+                    lambda: os.startfile(str(bbport_coop.save_backup_folder(PORT_DIR)))).pack(side='left')
         win.parts = {'listing': listing, 'restore': restore, 'note': note, 'backups': backups}
         fill()
-        win.update_idletasks()
-        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - win.winfo_reqwidth()) // 2)
-        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_reqheight()) // 3)
-        win.geometry(f'+{x}+{y}')
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
         self.save_backups_dialog = win
         return win
 
     def coop_say(self, text, color=GOLD):
         self.ui_calls.put(lambda: self.status.configure(text=text, fg=color))
+
+    def coop_server_said(self, text='', color=CAUTION):
+        """A problem with the server, beside its state. Without TEXT the one before goes, and only that:
+        the line may hold something of the game's."""
+        def show():
+            if text or self.status.cget('text') == self.server_problem:
+                self.status.configure(text=text, fg=color)
+            self.server_problem = text
+        self.ui_calls.put(show)
+
+    def coop_show_server(self, state):
+        """The server's line in the bottom bar: whether it runs, and nothing else. '': nothing is hosted here."""
+        text, color = {'running': (_('Running', 'Работает'), OK),
+                       'starting': (_('Starting…', 'Запуск…'), MUTED),
+                       'stopped': (_('Not running', 'Не работает'), MUTED),
+                       'no_backend': (_(bbport_coop.NO_BACKEND_TEXT), CAUTION)}.get(state, ('', MUTED))
+        self.coop_server_line.configure(text=text and _('Co-op Server: {}', 'Сервер кооператива: {}').format(text),
+                                        fg=color)
 
     def coop_start_servers(self):
         if not bbport_coop.valid_ip(self.coop.get('host_ip', '')):
@@ -5016,9 +3347,11 @@ class Launcher:
                                                       'IP хоста — не адрес этого ПК: чтобы стать хостом, введите '
                                                       'свой (по которому вас видят другие).'))
             return
-        self.coop_server_line.configure(text=_('Starting…', 'Запуск…'), fg=MUTED)
+        self.coop_show_server('starting')
+        self.coop_server_said()
         host_ip = self.coop['host_ip']
         self.server_starting = True
+        self.show_server_button(True)
 
         def work():
             try:
@@ -5027,21 +3360,20 @@ class Launcher:
             except Exception as error:  # noqa: BLE001 - 2026-11-05: an error left the line on Starting… for good
                 import traceback
                 traceback.print_exc()
-                said = [_('Start server stopped on an unexpected error: {}', 'Запуск сервера остановлен ошибкой: {}'
-                          ).format(f'{type(error).__name__}: {error}')]
+                said = _('Start server stopped on an unexpected error: {}', 'Запуск сервера остановлен ошибкой: {}'
+                         ).format(f'{type(error).__name__}: {error}')
             finally:
                 self.server_starting = False
             state = bbport_coop.server_state()
-            running = state != 'stopped'
-            text, color = {'running': (_('Running', 'Работает'), OK),
-                           'no_backend': (_(bbport_coop.NO_BACKEND_TEXT), CAUTION)}.get(
-                state, (_('Not running', 'Не работает'), BAD))
-            self.ui_calls.put(lambda: self.coop_server_line.configure(text=text, fg=color))
-            said = [_(line) for line in said]
-            if running and bbport_coop.wants_router(host_ip):
-                said.append(self.coop_open_router())
+            self.ui_calls.put(lambda: self.coop_show_server(state))
+            said = [_(said)] if said else []
+            if state != 'stopped' and bbport_coop.wants_router(host_ip):
+                router = self.coop_open_router()
+                # The address to give the friends is in How to connect; None: Stop server was pressed meanwhile.
+                if (self.coop_upnp or {'state': 'open'})['state'] != 'open':
+                    said.append(router)
             if said:
-                self.coop_say(' '.join(said), MUTED)
+                self.coop_server_said(' '.join(said))
         threading.Thread(target=work, daemon=True).start()
 
     def coop_open_router(self):
@@ -5079,6 +3411,8 @@ class Launcher:
                  'Radmin VPN или ручной проброс портов.')
 
     def coop_stop_servers(self):
+        self.coop_server_said()
+
         def work():
             if bbport_coop.wants_router(self.coop.get('host_ip', '')) or \
                     (getattr(self, 'coop_upnp', None) or {}).get('state') == 'open':
@@ -5089,9 +3423,9 @@ class Launcher:
                 self.coop_upnp = None
                 if self.coop_help is not None:
                     self.ui_calls.put(self.coop_help_refresh_public)
-            stopped = bbport_coop.stop_servers(PORT_DIR)
-            self.ui_calls.put(lambda: self.coop_server_line.configure(
-                text=_('Stopped ({})', 'Остановлен ({})').format(stopped), fg=MUTED))
+            bbport_coop.stop_servers(PORT_DIR)
+            self.ui_calls.put(lambda: self.show_server_button(False))
+            self.ui_calls.put(lambda: self.coop_show_server('stopped'))
         threading.Thread(target=work, daemon=True).start()
 
     def coop_watch_server(self):
@@ -5105,17 +3439,12 @@ class Launcher:
     def coop_check_server(self):
         try:
             state = bbport_coop.server_state()
-            if state == 'running':
-                text, color = _('Running', 'Работает'), OK
-            elif state == 'no_backend':
-                text, color = _(bbport_coop.NO_BACKEND_TEXT), CAUTION
-            elif bbport_coop.is_this_pc(self.coop.get('host_ip', '')):
-                text, color = _('Not running: press Start server to host',
-                                'Не работает: чтобы стать хостом, нажмите «Запустить сервер»'), CAUTION
-            else:
-                text, color = '', MUTED  # a guest's server is the host's
+            shown = state
+            if state == 'stopped' and not bbport_coop.is_this_pc(self.coop.get('host_ip', '')):
+                shown = ''  # a guest's server is the host's
             if not self.server_starting:
-                self.ui_calls.put(lambda: self.coop_server_line.configure(text=text, fg=color))
+                self.ui_calls.put(lambda: self.coop_show_server(shown))
+                self.ui_calls.put(lambda: self.show_server_button(state != 'stopped'))
         finally:
             self.server_checking = False
 
@@ -5124,8 +3453,11 @@ class Launcher:
         host = bbport_coop.is_this_pc(self.coop.get('host_ip', ''))
         if bbport_coop.firewall_ready(PORT_DIR, host):
             return True
-        self.coop_say(_('Windows asks to let co-op through its firewall…', 'Windows спрашивает разрешение брандмауэра…'))
-        if not bbport_coop.allow_through_firewall(PORT_DIR, host):
+        self.coop_server_said(_('Windows asks to let co-op through its firewall…',
+                                'Windows спрашивает разрешение брандмауэра…'), GOLD)
+        allowed = bbport_coop.allow_through_firewall(PORT_DIR, host)
+        self.coop_server_said()
+        if not allowed:
             return False
         for _i in range(20):
             time.sleep(0.5)
@@ -5295,12 +3627,10 @@ class Launcher:
         """The game line under the title, for the selected game folder."""
         folder = Path(self.var('game_dir', 'app').get() or '.')
         info = self.coop_game_info() if COOP_INSTALL else game_info(folder)
-        self.side.canvas.itemconfigure(self.side.info, text=(
-            _('CUSA03173 · game version {}', 'CUSA03173 · версия игры {}').format(info[1]) if info
-            else _('Game folder not set', 'Папка игры не выбрана')))
+        self.side.set_game(_('CUSA03173 · game version {}', 'CUSA03173 · версия игры {}').format(info[1]) if info
+                           else _('Game folder not set', 'Папка игры не выбрана'))
 
     def build_graphics(self):
-        px = self.px
         page = self.scrolled_page('graphics', _('Graphics', 'Графика'),
                                   _('Stored in bbport.ini; the in-game menu (Insert or L3+R3) changes the same values.',
                                     'Хранится в bbport.ini; в игре меняется через меню (Insert или L3+R3).'))
@@ -5330,10 +3660,10 @@ class Launcher:
                    'Выкл.: разрешения кроме 1080p задаются патчем при запуске (быстрее). Вкл.: менять в игре '
                    'без перезапуска, но медленнее.'))
         self.check(f, 'sharpen', 'ini', _('Sharpening (RCAS)', 'Резкость (RCAS)'))
-        holder = self.tk.Frame(f, bg=CARD)
-        Slider(self, holder, self.var('sharpness', 'ini'), 0.0, 2.0, 300).pack(side='left')
+        holder = Frame(f)
+        Slider(holder, self.var('sharpness', 'ini'), 0.0, 2.0, 300).pack(side='left')
         value = self.label(holder, '', width=5)
-        value.pack(side='left', padx=px(10))
+        value.pack(side='left', padx=10)
         show = lambda *_a: value.configure(text=f'{self.vars["sharpness"].get():.2f}')
         self.vars['sharpness'].trace_add('write', show)
         show()
@@ -5375,29 +3705,29 @@ class Launcher:
                      'меньше, видеокарта меньше нагружена). Выкл.: множитель как выбран. С V-Sync — всегда.'))
         self.build_reshade(page)
         f = self.card(page, _('FSR 4 assets', 'Ассеты FSR 4'))
-        self.fsr4_label = self.label(f, '', wraplength=px(640), justify='left')
-        self.fsr4_label.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(10), 0))
-        holder = self.tk.Frame(f, bg=CARD)
-        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        self.fsr4_label = self.label(f, '', wraplength=640)
+        self.fsr4_label.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(10, 0))
+        holder = Frame(f)
+        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.fsr4_button = self.button(holder, _('Download FSR 4 assets', 'Скачать ассеты FSR 4'), self.download_fsr4,
                                        'primary')
         self.fsr4_button.pack(side='left')
-        self.fsr4_progress = Bar(self, holder, 280)
-        self.fsr4_progress.pack(side='left', padx=px(16))
+        self.fsr4_progress = Bar(holder, width=280)
+        self.fsr4_progress.pack(side='left', padx=16)
         self.note(f, _("From FireBurn/Q2RTX on GitHub (built from AMD's MIT-licensed FidelityFX source), "
                        'about 30 MB, into the fsr4_shaders folder of the port.',
                        'С GitHub FireBurn/Q2RTX (собраны из MIT-исходников AMD FidelityFX), около 30 МБ, '
                        'в папку fsr4_shaders порта.'), top=10)
         f = self.card(page, _('FSR 4.1.1 (experimental)', 'FSR 4.1.1 (экспериментально)'))
-        self.fsr4vk_label = self.label(f, '', wraplength=px(640), justify='left')
-        self.fsr4vk_label.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(10), 0))
-        holder = self.tk.Frame(f, bg=CARD)
-        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        self.fsr4vk_label = self.label(f, '', wraplength=640)
+        self.fsr4vk_label.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(10, 0))
+        holder = Frame(f)
+        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.fsr4vk_button = self.button(holder, _('Download FSR 4.1.1 (about 14 MB)', 'Скачать FSR 4.1.1 (около 14 МБ)'),
                                          self.start_fsr4vk_download, 'primary')
         self.fsr4vk_button.pack(side='left')
-        self.fsr4vk_progress = Bar(self, holder, 280)
-        self.fsr4vk_progress.pack(side='left', padx=px(16))
+        self.fsr4vk_progress = Bar(holder, width=280)
+        self.fsr4vk_progress.pack(side='left', padx=16)
         self.note(f, _("Downloaded from this port's release on GitHub: fsr4vk v0.4.3 with a fix for AMD cards "
                        '(GPL-3.0; the licenses and SOURCE.txt, which links the source, are in {}). '
                        'It needs Experimental features in Advanced.',
@@ -5411,7 +3741,6 @@ class Launcher:
         self.check(f, 'show_fps', 'ini', _('Show the FPS counter', 'Показывать FPS'))
 
     def build_reshade(self, page):
-        px = self.px
         f = self.card(page, _('ReShade', 'ReShade'))
         if not reshade_ready():
             self.note(f, _('ReShade is not included in this build.', 'ReShade не входит в эту сборку.'), top=10)
@@ -5424,8 +3753,8 @@ class Launcher:
         self.row(f, _('Preset', 'Пресет'), self.reshade_box(f, simple=False, width=36),
                  _("Make more in the game's ReShade menu, or copy .ini presets into the presets folder.",
                    'Новые пресеты создаются в меню ReShade в игре или копируются как .ini в папку пресетов.'))
-        holder = self.tk.Frame(f, bg=CARD)
-        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+        holder = Frame(f)
+        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.button(holder, _('Open presets folder', 'Открыть папку пресетов'),
                     lambda: self.open_path(RESHADE_DIR / 'presets')).pack(side='left')
         self.note(f, _("In the game press Home to open ReShade's menu.", 'В игре нажмите Home, чтобы открыть меню ReShade.'),
@@ -5435,7 +3764,7 @@ class Launcher:
         """A dropdown of the ReShade presets. The Simple one also holds Off: it is the ReShade switch and
         the preset in one."""
         on, preset = self.var('reshade', 'app'), self.reshade_preset
-        box = self.ttk.Combobox(parent, state='readonly', width=width)
+        box = Combobox(parent, state='readonly', width=width)
 
         def show(*_args):
             found = [(name, reshade_preset_label(name)) for name in reshade_presets()]
@@ -5473,10 +3802,10 @@ class Launcher:
                    'Other game versions always run at 30 FPS (the patches would corrupt them).',
                    'Патчи сообщества для версии 1.09. «Без ограничения» — игра использует реальное время кадра. '
                    'Другие версии всегда работают в 30 FPS.'))
-        holder = self.tk.Frame(f, bg=CARD)
+        holder = Frame(f)
         self.coop_frame_rate(self.choice(holder, 'frame_cap', 'app', FRAME_CAPS, 30)).pack(anchor='w')
-        hint = self.label(holder, '', 'small', MUTED, wraplength=self.px(560), justify='left')
-        hint.pack(anchor='w', pady=(self.px(6), 0))
+        hint = self.label(holder, '', 'small', MUTED, wraplength=560)
+        hint.pack(anchor='w', pady=(6, 0))
         generation, cap = self.var('frame_generation', 'ini'), self.var('frame_cap', 'app')
         experimental = self.var('experimental', 'app')  # frame generation runs only with it on
 
@@ -5508,28 +3837,27 @@ class Launcher:
                      'яркость интерфейса и светов — в игре (System, Экран; или Insert).'))
         # The Monitor row lives in a frame of its own (empty, so it takes no room, until a PC with several
         # monitors is detected); apply_displays fills it once and only refreshes it on later GPU checks.
-        self.monitor_frame = self.tk.Frame(f, bg=CARD)
+        self.monitor_frame = Frame(f)
         self.monitor_frame.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we')
-        self.monitor_frame.columnconfigure(0, minsize=self.px(210))  # as the card's own columns
+        self.monitor_frame.columnconfigure(0, minsize=210)  # as the card's own columns
         self.monitor_frame.columnconfigure(1, weight=1)
         self.monitor_note = None
 
     def build_controls(self):
         """Controls (README: "Controls > Controller"): the gamepad the game uses (BB_GAMEPAD) and the keyboard keys
         and gamepad buttons of every input, written as the key.* / pad.* lines of bbport.ini that runtime_pad.c reads."""
-        px, tk = self.px, self.tk
         page = self.scrolled_page('controls', _('Controls', 'Управление'),
                                   _('Applied when the game starts.', 'Применяется при запуске игры.'))
         f = self.card(page, _('Controller', 'Контроллер'))
-        holder = tk.Frame(f, bg=CARD)
-        self.gamepad_box = self.ttk.Combobox(holder, state='readonly', width=48)
+        holder = Frame(f)
+        self.gamepad_box = Combobox(holder, state='readonly', width=48)
         self.gamepad_box.pack(side='left')
         self.gamepad_box.bind('<<ComboboxSelected>>', lambda _e: self.gamepad_picked())
-        self.button(holder, _('Refresh', 'Обновить'), self.refresh_gamepads).pack(side='left', padx=(px(8), 0))
+        self.button(holder, _('Refresh', 'Обновить'), self.refresh_gamepads).pack(side='left', padx=(8, 0))
         r = self.next_row(f)
         self.row(f, _('Controller', 'Контроллер'), holder)
-        self.gamepad_note = self.label(f, '', 'small', MUTED, wraplength=px(560), justify='left')
-        self.gamepad_note.grid(row=r + 1, column=1, sticky='w', pady=(px(4), 0))
+        self.gamepad_note = self.label(f, '', 'small', MUTED, wraplength=560)
+        self.gamepad_note.grid(row=r + 1, column=1, sticky='w', pady=(4, 0))
         self.gamepad_values = ['']  # the value of each entry of the dropdown
         self.apply_gamepads(None)
 
@@ -5550,10 +3878,10 @@ class Launcher:
                      'bound below. Insert (the port menu) or Alt+Tab lets go of the mouse.',
                      'Пока окно игры в фокусе, мышь поворачивает камеру, а её кнопки и колесо можно назначить ниже. '
                      'Insert (меню порта) или Alt+Tab освобождают мышь.'))
-        holder = tk.Frame(f, bg=CARD)
-        Slider(self, holder, self.var('mouse_sensitivity', 'ini'), 0.1, 5.0, 300).pack(side='left')
+        holder = Frame(f)
+        Slider(holder, self.var('mouse_sensitivity', 'ini'), 0.1, 5.0, 300).pack(side='left')
         value = self.label(holder, '', width=5)
-        value.pack(side='left', padx=px(10))
+        value.pack(side='left', padx=10)
         show = lambda *_a: value.configure(text=self.mouse_sensitivity_text())
         self.vars['mouse_sensitivity'].trace_add('write', show)
         show()
@@ -5580,46 +3908,45 @@ class Launcher:
                                'one. Applied when the game starts.',
                                'Нажмите «Изменить», затем клавишу, кнопку мыши или колесо. «Добавить» назначает входу '
                                'второе. Применяется при запуске игры.')
-        self.controls_message = self.label(f, self.controls_hint, 'small', MUTED, wraplength=px(680), justify='left')
-        self.controls_message.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(8), 0))
+        self.controls_message = self.label(f, self.controls_hint, 'small', MUTED, wraplength=680)
+        self.controls_message.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(8, 0))
         self.controls_after = None
         self.button(f, _('Dark Souls III layout', 'Раскладка Dark Souls III'), self.apply_ds3_layout).grid(
-            row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(12), 0))
+            row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(12, 0))
         self.note(f, _('Fills the keyboard and mouse bindings with the Dark Souls III layout: WASD to move, the mouse '
                        'to look, left button R1, Shift + left button R2, right button L1, Left Ctrl L2, Space dodge, '
                        'E interact. Gamepad bindings are not changed.',
                        'Заполняет назначения клавиатуры и мыши раскладкой Dark Souls III: WASD — движение, мышь — '
                        'камера, левая кнопка R1, Shift + левая кнопка R2, правая кнопка L1, левый Ctrl L2, пробел — '
                        'уклонение, E — действие. Назначения геймпада не меняются.'), top=4)
-        grid = tk.Frame(f, bg=CARD)  # one grid for every row, so the columns line up
-        grid.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(px(4), 0))
+        grid = Frame(f)  # one grid for every row, so the columns line up
+        grid.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(4, 0))
+        for column, (width, share) in enumerate(((150, 0), (90, 1), (92, 0), (74, 0), (184, 0), (82, 0))):
+            grid.columnconfigure(column, minsize=width, weight=share)
         self.label(grid, _('Keyboard', 'Клавиатура'), 'small', MUTED).grid(row=0, column=1, columnspan=3, sticky='w')
-        self.label(grid, _('Gamepad', 'Геймпад'), 'small', MUTED).grid(row=0, column=4, sticky='w', padx=(px(16), 0))
-        none_text = _('Not assigned', 'Не назначено')
+        self.label(grid, _('Gamepad', 'Геймпад'), 'small', MUTED).grid(row=0, column=4, sticky='w', padx=(14, 0))
         for index, (name, russian, _keys, pad) in enumerate(bbport_controls.CONTROLS, 1):
-            top = (px(8), 0)
-            self.label(grid, _(bbport_controls.LABELS[name], russian), wraplength=px(190), justify='left').grid(
-                row=index, column=0, sticky='w', padx=(0, px(16)), pady=top)
+            top = (8, 0)
+            self.label(grid, _(bbport_controls.LABELS[name], russian)).grid(
+                row=index, column=0, sticky='we', padx=(0, 12), pady=top)
             row = self.control_rows[name] = {}
-            row['keys'] = self.label(grid, '', width=22, anchor='w')
-            row['keys'].grid(row=index, column=1, sticky='w', pady=top)
+            row['keys'] = self.label(grid, '')
+            row['keys'].bind('<Button-1>', self.control_mouse)
+            row['keys'].grid(row=index, column=1, sticky='we', pady=top)
             row['change'] = self.button(grid, _('Change', 'Изменить'), lambda n=name: self.start_capture(n, False))
-            row['change'].grid(row=index, column=2, padx=(px(8), 0), pady=top)
+            row['change'].grid(row=index, column=2, sticky='e', pady=top)
             row['add'] = self.button(grid, _('Add', 'Добавить'), lambda n=name: self.start_capture(n, True))
-            row['add'].grid(row=index, column=3, padx=(px(8), 0), pady=top)
+            row['add'].grid(row=index, column=3, sticky='e', pady=top)
             if pad is not None:  # the movement and camera keys have no gamepad side
-                row['pad'] = self.ttk.Combobox(grid, state='readonly', width=24)
-                row['pad'].grid(row=index, column=4, padx=(px(16), 0), pady=top)
+                row['pad'] = Combobox(grid, width=20)
+                row['pad'].grid(row=index, column=4, sticky='we', padx=(14, 0), pady=top)
                 row['pad'].bind('<<ComboboxSelected>>', lambda _e, n=name: self.pad_picked(n))
             row['reset'] = self.button(grid, _('Reset', 'Сбросить'), lambda n=name: self.reset_control(n))
-            row['reset'].grid(row=index, column=5, padx=(px(16), 0), pady=top)
+            row['reset'].grid(row=index, column=5, sticky='e', pady=top)
             self.show_control(name)
         self.button(f, _('Reset all', 'Сбросить всё'), self.reset_all_controls).grid(
-            row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(16), 0))
-        self.root.bind('<KeyPress>', self.control_key, add='+')
-        self.root.bind('<KeyRelease>', self.control_key_release, add='+')
-        self.root.bind('<ButtonPress>', self.control_mouse, add='+')
-        self.root.bind('<MouseWheel>', self.control_mouse, add='+')
+            row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(16, 0))
+        self.root.bind('<MouseWheel>', self.control_mouse)
 
     def apply_gamepads(self, pads):
         """The controller dropdown, from the gamepads SDL listed (None: not asked yet; False: the list could not be read)."""
@@ -5718,20 +4045,21 @@ class Launcher:
         row['keys'].configure(text=_('Press a key…', 'Нажмите клавишу…'), fg=GOLD)
         self.capturing = (name, add)
         self.pending_modifier = None
-        self.side_buttons_down = {button for vk, button in SIDE_BUTTONS if bbport_controls.windows_key_down(vk)}
+        self.keys_down = bbport_controls.keys_held()
         self.say_controls(_('Press a key, a mouse button or the wheel; hold Shift, Ctrl or Alt first for a combination. '
                             'For the left button, click the highlighted text.',
                             'Нажмите клавишу, кнопку мыши или крутите колесо; для сочетания сначала зажмите Shift, '
                             'Ctrl или Alt. Для левой кнопки щёлкните по выделенному тексту.'))
-        self.root.focus_set()  # the key goes to the window, not to a button that would act on Space
-        self.side_poll = self.root.after(50, self.poll_side_buttons)
+        self.root.order('capture', on=True)  # the window acts on no key and scrolls nothing meanwhile
+        self.key_watch = self.root.after(15, self.watch_keys)
 
     def stop_capture(self):
         if not self.capturing:
             return
-        if self.side_poll:  # one poll chain per capture: a restart within 50 ms must not leave the old one running
-            self.root.after_cancel(self.side_poll)
-            self.side_poll = None
+        self.root.order('capture', on=False)
+        if self.key_watch:  # one watch per capture: a restart at once must not leave the old one running
+            self.root.after_cancel(self.key_watch)
+            self.key_watch = None
         name, _add = self.capturing
         self.capturing = self.pending_modifier = None
         row = self.control_rows[name]
@@ -5773,7 +4101,7 @@ class Launcher:
         if not self.capturing:
             return None
         name, add = self.capturing
-        if event.type == self.tk.EventType.MouseWheel:
+        if hasattr(event, 'delta'):
             button = bbport_controls.wheel_to_sdl(event.delta)
         else:
             button = bbport_controls.mouse_button_to_sdl(event.num)
@@ -5785,19 +4113,28 @@ class Launcher:
             button, *bbport_controls.held_modifiers(bbport_controls.windows_key_down)))
         return 'break'
 
-    def poll_side_buttons(self):
-        """Tk 8.6 reports no side buttons: while an input waits, the mouse's own state is read for them."""
+    def watch_keys(self):
+        """While an input waits, the keyboard and the mouse are read as they are: the window names keys by what
+        they type, the game by where they are, and only Windows tells the left Shift from the right."""
         if not self.capturing:
             return
-        down = {button for vk, button in SIDE_BUTTONS if bbport_controls.windows_key_down(vk)}
-        pressed = down - self.side_buttons_down
-        self.side_buttons_down = down
-        if pressed and self.root.focus_displayof() is not None:
-            name, add = self.capturing
-            self.assign_key(name, add, bbport_controls.with_modifiers(
-                sorted(pressed)[0], *bbport_controls.held_modifiers(bbport_controls.windows_key_down)))
-            return
-        self.side_poll = self.root.after(50, self.poll_side_buttons)
+        held, before = bbport_controls.keys_held(), self.keys_down
+        self.keys_down = held
+        if self.root.focused:
+            for key in sorted(before - held):
+                self.control_key_release(types.SimpleNamespace(keysym=bbport_controls.keysym_of(key)))
+            for key in sorted(held - before):
+                if not self.capturing:
+                    return
+                if key in SIDE_BUTTONS:
+                    self.assign_key(*self.capturing, bbport_controls.with_modifiers(
+                        SIDE_BUTTONS[key], *bbport_controls.held_modifiers(bbport_controls.windows_key_down)))
+                elif key in MOUSE_BUTTONS:
+                    self.control_mouse(types.SimpleNamespace(num=MOUSE_BUTTONS[key], widget=None))
+                else:
+                    self.control_key(types.SimpleNamespace(keysym=bbport_controls.keysym_of(key), keycode=key))
+        if self.capturing:
+            self.key_watch = self.root.after(15, self.watch_keys)
 
     def assign_key(self, name, add, key):
         """Gives the waiting input the captured key, button or wheel step (Add keeps the ones it has)."""
@@ -5827,7 +4164,7 @@ class Launcher:
     def mouse_sensitivity_text(self):
         try:
             return f'{self.vars["mouse_sensitivity"].get():.2f}'
-        except self.tk.TclError:
+        except TclError:
             return ''
 
     def build_game(self):
@@ -5859,7 +4196,7 @@ class Launcher:
                    'Озвучка следует за языком игры: у французского, итальянского, немецкого, испанского, '
                    'латиноамериканского испанского и бразильского португальского есть своя озвучка, остальные языки '
                    'звучат по-английски. Отдельной настройки озвучки нет.'))
-        self.row(f, _('Player name', 'Имя игрока'), self.ttk.Entry(f, textvariable=self.var('player_name', 'app'), width=30),
+        self.row(f, _('Player name', 'Имя игрока'), Entry(f, textvariable=self.var('player_name', 'app'), width=30),
                  _('Where the game shows the PSN name; empty: the default.', 'Где игра показывает имя PSN; пусто — по умолчанию.'))
         f = self.card(page, _('Effects', 'Эффекты'))
         self.version_warning(f)
@@ -5901,7 +4238,6 @@ class Launcher:
         camera.trace_add('write', lambda *_a: camera.get() and control.set(False))
 
     def build_online(self):
-        ttk = self.ttk
         f = self.scrolled_page('online', _('Online co-op'),
                                _("Messages, bloodstains and ghosts come from The Hunter's Dream; bells and summons "
                                  'go through a shadNet server.'))
@@ -5910,23 +4246,23 @@ class Launcher:
         self.var('online', 'app').trace_add('write', lambda *_a: self.refresh_status())
         self.section(f, _('Game server (messages, bloodstains, ghosts)'))
         community = self.var('online_community', 'app')
-        self.row(f, _('Game server'), ttk.Entry(f, textvariable=community, width=40),
+        self.row(f, _('Game server'), Entry(f, textvariable=community, width=40),
                  _('The Hunter\'s Dream by default. Only the name is needed; the game picks the ports.'))
         self.section(f, _('Co-op server (bells and summons)'))
         server = self.var('online_server', 'app')
-        self.row(f, _('Server address'), ttk.Entry(f, textvariable=server, width=40),
+        self.row(f, _('Server address'), Entry(f, textvariable=server, width=40),
                  _('Enter the server address (host:port) you get from the person who hosts your '
                    'party.'))
-        self.row(f, _('WebAPI address'), ttk.Entry(f, textvariable=self.var('online_webapi', 'app'), width=40),
+        self.row(f, _('WebAPI address'), Entry(f, textvariable=self.var('online_webapi', 'app'), width=40),
                  _('Of the shadNet server, not the game server. Leave empty: the server address with '
                    'port 31315 is used.'))
         self.section(f, _('Account'))
-        self.row(f, _('Online ID (NPID)'), ttk.Entry(f, textvariable=self.var('online_npid', 'app'), width=40),
+        self.row(f, _('Online ID (NPID)'), Entry(f, textvariable=self.var('online_npid', 'app'), width=40),
                  _('Your shadNet account name, not your email: the one on the server of the person who hosts '
                    'your party.'))
-        self.row(f, _('Password'), ttk.Entry(f, textvariable=self.var('online_password', 'app'), width=40, show='•'),
+        self.row(f, _('Password'), Entry(f, textvariable=self.var('online_password', 'app'), width=40, show='•'),
                  _('Saved on this PC with the other launcher settings.'))
-        result = ttk.Label(f, text='', style='Muted.TLabel', justify='left')
+        result = self.label(f, '', 'small', MUTED)
 
         def check():
             values = {key: self.var(key, 'app').get()
@@ -5944,13 +4280,12 @@ class Launcher:
                     text += '\n' + _('"Play online" is off: the game starts offline.')
                 self.ui_calls.put(lambda: result.configure(text=text))
             threading.Thread(target=work, daemon=True).start()
-        self.row(f, '', ttk.Button(f, text=_('Test connection'), command=check))
+        self.row(f, '', self.button(f, _('Test connection'), check))
         result.grid(row=self.next_row(f), column=1, sticky='w', pady=(6, 0))
         self.note(f, _('Everyone in a session needs the same game version (1.09) and the same server. '
                        'Cheats change the game for the other players too: turn them off when you play together.'))
 
     def build_mods(self):
-        px = self.px
         page = self.scrolled_page('mods', _('Mods & patches', 'Моды и патчи'),
                                   _('The game files are never changed: mods are layered over them at start.',
                                     'Файлы игры не меняются: моды накладываются при запуске.'))
@@ -5960,20 +4295,19 @@ class Launcher:
                      'Моды из файлов, каждый в своей папке (с dvdroot_ps4 или chr\\, parts\\ … напрямую).'))
         self.folder(f, 'mods_dir', _('Mods folder', 'Папка модов'), _('Choose the mods folder', 'Выберите папку модов'),
                     _('Empty: {}', 'Пусто: {}').format(short_path(DATA_DIR / 'mods')), on_change=self.refresh_lists)
-        self.mods_frame = self.tk.Frame(f, bg=CARD)
-        self.mods_frame.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(px(12), 0))
+        self.mods_frame = Frame(f)
+        self.mods_frame.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(12, 0))
         f = self.card(page, _('Third-party patches', 'Сторонние патчи'))
         self.folder(f, 'patches_dir', _('Patches folder', 'Папка патчей'), _('Choose the patches folder', 'Выберите папку патчей'),
                     _('shadPS4/GoldHEN XML patch files for version 1.09. Empty: {}',
                       'XML-патчи shadPS4/GoldHEN для версии 1.09. Пусто: {}').format(short_path(DATA_DIR / 'patches')),
                     on_change=self.refresh_lists)
-        self.patches_frame = self.tk.Frame(f, bg=CARD)
-        self.patches_frame.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(px(12), 0))
+        self.patches_frame = Frame(f)
+        self.patches_frame.grid(row=self.next_row(f), column=0, columnspan=2, sticky='we', pady=(12, 0))
         self.button(f, _('Refresh', 'Обновить'), self.refresh_lists).grid(
-            row=self.next_row(f), column=0, sticky='w', pady=(px(16), 0))
+            row=self.next_row(f), column=0, sticky='w', pady=(16, 0))
 
     def build_advanced(self):
-        px, tk = self.px, self.tk
         page = self.scrolled_page('advanced', _('Advanced', 'Дополнительно'),
                                   _('Launcher options, performance switches and diagnostics.',
                                     'Настройки лаунчера, производительность и диагностика.'))
@@ -5989,25 +4323,25 @@ class Launcher:
                          'Предлагать и бета-версии при проверке обновлений. Они проверены меньше, чем стабильные.'))
         self.check(f, 'animations', 'app', _('Animations', 'Анимации'))
         self.vars['animations'].trace_add('write', lambda *_a: self.animations_changed())
-        holder = tk.Frame(f, bg=CARD)
-        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(16), 0))
+        holder = Frame(f)
+        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(16, 0))
         self.button(holder, _('Desktop shortcut', 'Ярлык на рабочем столе'), self.shortcut).pack(side='left')
-        self.button(holder, _('Port folder', 'Папка порта'), lambda: self.open_path(DATA_DIR)).pack(side='left', padx=px(8))
+        self.button(holder, _('Port folder', 'Папка порта'), lambda: self.open_path(DATA_DIR)).pack(side='left', padx=8)
         self.button(holder, 'bbport.ini', lambda: self.open_path(ini_path())).pack(side='left')
         if not COOP_INSTALL:
-            holder = tk.Frame(f, bg=CARD)
-            holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(10), 0))
+            holder = Frame(f)
+            holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(10, 0))
             self.button(holder, _('Check for updates', 'Проверить обновления'),
                         lambda: threading.Thread(target=self.check_update, daemon=True,
                                                  args=(True, bool(self.var('beta_versions', 'app').get()))).start()
                         ).pack(side='left')
-            self.label(holder, f'v{VERSION}', 'small', MUTED).pack(side='left', padx=px(12))
-        holder = tk.Frame(f, bg=CARD)
-        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(px(10), 0))
+            self.label(holder, f'v{VERSION}', 'small', MUTED).pack(side='left', padx=12)
+        holder = Frame(f)
+        holder.grid(row=self.next_row(f), column=0, columnspan=2, sticky='w', pady=(10, 0))
         self.button(holder, _('Clear shader cache', 'Очистить кэш шейдеров'), self.clear_cache).pack(side='left')
         self.label(holder, _('If the game only shows a black screen, this usually helps.',
                              'Если игра показывает только чёрный экран, обычно это помогает.'), 'small', MUTED).pack(
-            side='left', padx=px(12))
+            side='left', padx=12)
         f = self.card(page, _('Performance', 'Производительность'))
         self.check(f, 'experimental', 'app', _('Experimental features', 'Экспериментальные функции'), experimental_hint())
         self.row(f, _('Two-stage GPU pipeline', 'Двухстадийный конвейер GPU'), self.choice(f, 'draw_pipe', 'app', DRAW_PIPE),
@@ -6025,51 +4359,37 @@ class Launcher:
         self.check(f, 'gpu_profile', 'app', _('GPU time per pass in the log', 'Профиль GPU в журнале'))
         self.check(f, 'vk_validation', 'app', _('Vulkan validation layers (needs the Vulkan SDK; much slower)',
                                                 'Слои валидации Vulkan (нужен Vulkan SDK; сильно замедляет)'))
-        self.row(f, _('Extra variables', 'Доп. переменные'), self.ttk.Entry(f, textvariable=self.var('extra_env', 'app'), width=58),
+        self.row(f, _('Extra variables', 'Доп. переменные'), Entry(f, textvariable=self.var('extra_env', 'app'), width=58),
                  _('NAME=value pairs separated by spaces (README lists them).', 'Пары ИМЯ=значение через пробел (список в README).'),
                  fill=True)
 
     def animations_changed(self):
         """The Animations switch: motion stops at once, or starts again."""
-        on = bool(self.vars['animations'].get()) and os.environ.get('BB_LAUNCHER_ANIMATIONS', '1') != '0'
-        self.motion.set_enabled(on)
-        self.side.animate(on)
-        self.play_button.animate(on)
+        self.root.order('animate', on=self.animations and bool(self.vars['animations'].get()))
 
     def build_log(self):
-        tk, px = self.tk, self.px
-        page = tk.Frame(self.content, bg=PANEL)
+        page = Frame(self.content)
         self.pages['log'] = page
-        top = tk.Frame(page, bg=PANEL)
-        top.pack(fill='x', padx=px(32), pady=(px(22), px(12)))
-        row = tk.Frame(top, bg=PANEL)
+        top = Frame(page)
+        top.pack(fill='x', padx=32, pady=(20, 14))
+        row = Frame(top)
         row.pack(fill='x')
-        self.label(row, spaced(_('Log', 'Журнал')), 'h1', bg=PANEL).pack(side='left')
-        self.button(row, _('Copy', 'Копировать'), self.copy_log, bg=PANEL).pack(side='right')
-        self.button(row, _('Support bundle', 'Пакет для поддержки'), self.make_support_bundle,
-                    bg=PANEL).pack(side='right', padx=px(8))
-        self.button(row, _('Clear', 'Очистить'), lambda: self.set_log(''), bg=PANEL).pack(side='right', padx=px(8))
-        self.rule(top, PANEL).pack(fill='x', pady=(px(6), px(2)))
-        frame = tk.Frame(page, bg=FIELD, highlightthickness=1, highlightbackground=LINE)
-        frame.pack(fill='both', expand=True, padx=px(32), pady=(0, px(20)))
-        self.log = tk.Text(frame, wrap='none', bg=FIELD, fg='#cfc6b8', insertbackground=TEXT, relief='flat',
-                           font=self.fonts['mono'], padx=px(10), pady=px(8), state='disabled', highlightthickness=0,
-                           selectbackground=ACCENT)
-        bar = self.ttk.Scrollbar(frame, command=self.log.yview)
-        self.log.configure(yscrollcommand=bar.set)
-        bar.pack(side='right', fill='y')
-        self.log.pack(fill='both', expand=True)
+        self.label(row, _('Log', 'Журнал'), 'h1').pack(side='left')
+        self.button(row, _('Copy', 'Копировать'), self.copy_log).pack(side='right')
+        self.button(row, _('Support bundle', 'Пакет для поддержки'), self.make_support_bundle).pack(side='right', padx=8)
+        self.button(row, _('Clear', 'Очистить'), lambda: self.set_log('')).pack(side='right')
+        Rule(top).pack(fill='x', pady=(8, 2))
+        self.log = Log(page)
+        self.log.pack(fill='both', expand=True, padx=32, pady=(0, 20))
 
     def version_warning(self, parent):
         """A banner shown while the selected game is not version 1.09 (refresh_status)."""
-        px = self.px
-        label = self.tk.Label(parent, bg='#2a1d12', fg='#e3b25a', font=self.fonts['small'], padx=px(12), pady=px(8),
-                              wraplength=px(640), justify='left', text=_(
+        label = Label(parent, style='notice', text=_(
             'Your game is version {}: these options are patches for 1.09 and are not applied; the game runs '
             'at 30 FPS. Update the dump to 1.09 to use them.',
             'Ваша игра версии {}: эти настройки — патчи для 1.09 и не применяются; игра работает в 30 FPS. '
             'Обновите дамп до 1.09, чтобы их использовать.'))
-        label.grid(row=self.next_row(parent), column=0, columnspan=2, sticky='we', pady=(px(12), 0))
+        label.grid(row=self.next_row(parent), column=0, columnspan=2, sticky='we', pady=(12, 0))
         label.template = label.cget('text')
         self.warnings = getattr(self, 'warnings', []) + [label]
 
@@ -6077,7 +4397,6 @@ class Launcher:
     def game_changed(self):
         self.refresh_game_line()
         self.refresh_map()
-        self.set_icon()
         self.refresh_status()
 
     def refresh_status(self):
@@ -6109,8 +4428,8 @@ class Launcher:
             self.checks[key].set(text, busy=key == 'gpu' and self.gpu_checking)
         if self.upscaler_notice:
             self.checks['upscaler'].set(self.upscaler_notice)
-            if not self.checks['upscaler'].canvas.winfo_manager():
-                self.checks['upscaler'].pack(side='left', padx=(0, self.px(6)), after=self.checks['fsr4'].canvas)
+            if not self.checks['upscaler'].winfo_manager():
+                self.checks['upscaler'].pack(side='left', padx=(0, 6), after=self.checks['fsr4'])
         for label in getattr(self, 'warnings', []):
             if info and info[1] != PATCH_VERSION:
                 label.configure(text=label.template.format(info[1]))
@@ -6119,18 +4438,8 @@ class Launcher:
                 label.grid_remove()
         if not self.process and not self.installing:
             self.play_button.configure(state='normal' if info else 'disabled')
-            self.status.configure(text=self.summary() if info else _('Choose the game folder first.',
-                                                                     'Сначала выберите папку игры.'), fg=MUTED)
-
-    def summary(self):
-        fps = dict(FPS_MODES).get(self.var('fps_mode', 'app').get(), ('?',))
-        info = self.coop_game_info() if COOP_INSTALL else game_info(self.var('game_dir', 'app').get())
-        if info and info[1] != PATCH_VERSION:
-            fps = ('30 FPS',)
-        upscaler = dict(UPSCALERS).get(self.var('upscaler', 'ini').get(), ('?',))[0].split(' (')[0]
-        output = self.var('output_res', 'ini').get().replace('x', ' × ')
-        online = _('Co-op') if COOP_INSTALL else _('Online') if self.var('online', 'app').get() else _('Offline')
-        return f'{_(*fps)}   ·   {upscaler}   ·   {output}   ·   {online}'
+            self.status.configure(text='' if info else _('Choose the game folder first.',
+                                                         'Сначала выберите папку игры.'), fg=CAUTION)
 
     def check_upscalers(self, tool=None):
         """What each upscaler needs of this PC (bb-gpu-capabilities --upscalers); unknown (every upscaler
@@ -6187,8 +4496,8 @@ class Launcher:
             self.monitor_note.configure(text=hint)
             return
         self.row(self.monitor_frame, _('Monitor', 'Монитор'), self.choice(self.monitor_frame, 'monitor', 'app', options))
-        self.monitor_note = self.label(self.monitor_frame, hint, 'small', MUTED, wraplength=self.px(560), justify='left')
-        self.monitor_note.grid(row=1, column=1, sticky='w', pady=(self.px(4), 0))
+        self.monitor_note = self.label(self.monitor_frame, hint, 'small', MUTED, wraplength=560)
+        self.monitor_note.grid(row=1, column=1, sticky='w', pady=(4, 0))
 
     def refresh_fsr4(self):
         total, missing = len(fsr4_files()), len(fsr4_missing())
@@ -6319,7 +4628,6 @@ class Launcher:
     def refresh_lists(self):
         if not hasattr(self, 'patches_frame'):
             return
-        tk, px = self.tk, self.px
         from mods import discover, unrecognized
         from patches import external_patches
         for holder in (self.mods_frame, self.patches_frame):
@@ -6338,24 +4646,24 @@ class Launcher:
                 anchor='w')
         problems = dict(MOD_PROBLEMS)
         for index, name in enumerate(self.mod_order):
-            line = tk.Frame(self.mods_frame, bg=CARD)
-            line.pack(fill='x', pady=px(3))
-            var = tk.BooleanVar(value=old.get(name, name not in profile.get('disabled', [])))
+            line = Frame(self.mods_frame)
+            line.pack(fill='x', pady=3)
+            var = BooleanVar(value=old.get(name, name not in profile.get('disabled', [])))
             self.mod_vars[name] = var
-            self.button(line, '▲', lambda i=index: self.move_mod(i, -1), width=px(32)).pack(side='left')
-            self.button(line, '▼', lambda i=index: self.move_mod(i, 1), width=px(32)).pack(side='left', padx=(px(4), px(14)))
+            self.button(line, '▲', lambda i=index: self.move_mod(i, -1), width=32).pack(side='left')
+            self.button(line, '▼', lambda i=index: self.move_mod(i, 1), width=32).pack(side='left', padx=(4, 14))
             self.switch(line, var, f'{index + 1}.  {name}').pack(side='left')
         if len(self.mod_order) > 1:
             self.label(self.mods_frame, _('Lower in the list loads later and wins conflicts.',
                                           'Ниже в списке — загружается позже и перекрывает.'), 'small', MUTED).pack(
-                anchor='w', pady=(px(6), 0))
+                anchor='w', pady=(6, 0))
         # Folders that are not mods are named, with why, instead of left out silently.
         # Caller on Discord (1.5.0) dropped Nexus mods in and saw only "Not loaded": how to install comes with it.
         not_mods = unrecognized(root)
         for name, problem in not_mods:
             why = _(*problems[problem]) if problem in problems else problem
             self.label(self.mods_frame, _('Not loaded: {}: {}', 'Не загружен: {}: {}').format(name, why),
-                       'small', MUTED, wraplength=px(620), justify='left').pack(anchor='w', pady=(px(4), 0))
+                       'small', MUTED, wraplength=620).pack(anchor='w', pady=(4, 0))
         if not_mods or not available:
             self.label(self.mods_frame, _(
                 'To install a mod: extract its download, then move the folder that holds dvdroot_ps4 (or game folders '
@@ -6364,7 +4672,7 @@ class Launcher:
                 'Как установить мод: распакуйте скачанный архив и перенесите папку, в которой лежит dvdroot_ps4 (или '
                 'папки игры вроде chr, parts, map), в папку модов (её показывает «Открыть»), по папке на мод, затем '
                 'нажмите «Обновить». Мод появится здесь с переключателем.'),
-                'small', MUTED, wraplength=px(620), justify='left').pack(anchor='w', pady=(px(8), 0))
+                'small', MUTED, wraplength=620).pack(anchor='w', pady=(8, 0))
         chosen = load_json(DATA_DIR / 'patches.json', {})
         found = external_patches(Path(self.var('patches_dir', 'app').get() or DATA_DIR / 'patches'), PATCH_VERSION)
         old = {n: v.get() for n, v in self.patch_vars.items()}
@@ -6375,10 +4683,10 @@ class Launcher:
         for key, _path, meta in found:
             on = key in chosen.get('enabled', []) or (key not in chosen.get('disabled', []) and
                                                       meta.get('isEnabled', 'false').lower() == 'true')
-            var = tk.BooleanVar(value=old.get(key, on))
+            var = BooleanVar(value=old.get(key, on))
             self.patch_vars[key] = var
             author = meta.get('Author')
-            self.switch(self.patches_frame, var, key + (f'  —  {author}' if author else '')).pack(anchor='w', pady=px(3))
+            self.switch(self.patches_frame, var, key + (f'  —  {author}' if author else '')).pack(anchor='w', pady=3)
 
     def move_mod(self, index, step):
         other = index + step
@@ -6391,7 +4699,7 @@ class Launcher:
         for key, var in self.vars.items():
             try:
                 value = var.get()
-            except self.tk.TclError:  # an unfinished number in a spinbox
+            except TclError:  # an unfinished number in a field
                 value = APP_DEFAULTS.get(key, INI_DEFAULTS.get(key))
             if var.store == 'ini':
                 self.ini[key] = ('1' if value else '0') if key in INI_FLAGS else \
@@ -6511,7 +4819,7 @@ class Launcher:
                     if game_is_up(item):  # mods, patches and shaders are prepared; the window exists
                         self.run_up = True
                         self.set_running(True)
-                        self.status.configure(text=_('The game is running.', 'Игра запущена.'), fg=GOLD)
+                        self.status.configure(text='')  # the Stop button says that it runs
                         if self.app.get('close_on_play') and not self.close_scheduled:  # both GAME_UP_LINES arrive
                             self.close_scheduled = True
                             self.coop_release_server()  # the server stays for the game, then stops
@@ -6552,23 +4860,15 @@ class Launcher:
         self.root.after_idle(lambda: self.messagebox.showwarning('Bloodborne', text))
 
     def append(self, text):
-        self.log.configure(state='normal')
-        self.log.insert('end', text)
-        lines = int(self.log.index('end-1c').split('.')[0])
-        if lines > MAX_LOG_LINES:
-            self.log.delete('1.0', f'{lines - MAX_LOG_LINES}.0')
-        self.log.see('end')
-        self.log.configure(state='disabled')
+        self.log.write(text)
 
     def set_log(self, text):
-        self.log.configure(state='normal')
-        self.log.delete('1.0', 'end')
-        self.log.insert('end', text)
-        self.log.configure(state='disabled')
+        self.log.clear()
+        self.log.write(text)
 
     def copy_log(self):
         self.root.clipboard_clear()
-        self.root.clipboard_append(self.log.get('1.0', 'end'))
+        self.root.clipboard_append(self.log.get())
 
     def make_support_bundle(self):
         """Support bundle (Kaniel 2026-10-25): the logs, reports, settings and a network check in one zip
@@ -6581,7 +4881,7 @@ class Launcher:
         versions = {'Launcher': VERSION, 'Release': coop_release_version() or 'dev',
                     'Install': str(PORT_DIR), 'Co-op install': 'yes' if COOP_INSTALL else 'no',
                     'Game running': 'yes' if self.process is not None else 'no'}
-        texts = {'launcher-log.txt': self.log.get('1.0', 'end')}
+        texts = {'launcher-log.txt': self.log.get()}
         target = bbport_support.default_folder() / bbport_support.bundle_name()
         self.status.configure(text=_('Making the support bundle…', 'Собираем пакет для поддержки…'), fg=GOLD)
         threading.Thread(target=self.support_bundle_worker, args=(target, user, settings, versions, texts),
@@ -6640,12 +4940,12 @@ class Launcher:
 
     def dlc_field(self, parent):
         """The DLC entitlement label that goes to the game as BB_ADDCONT, and a button to forget it."""
-        holder = self.tk.Frame(parent, bg=CARD)
+        holder = Frame(parent)
         var = self.var('addcont', 'app')
         text = self.label(holder, '')
         text.pack(side='left')
         clear = self.button(holder, _('Clear', 'Сбросить'), lambda: var.set(''))
-        clear.pack(side='left', padx=(self.px(14), 0))
+        clear.pack(side='left', padx=(14, 0))
 
         def show(*_args):
             label = var.get().strip()
@@ -6687,29 +4987,24 @@ class Launcher:
     def build_pkg_dialog(self):
         """One window for the whole flow: choose files or scan a folder, see what each file is (ticked: the
         best game, the highest update, every DLC), pick the destination, Install."""
-        tk, px = self.tk, self.px
-        win = self.pkg_dialog = tk.Toplevel(self.root)
-        win.title(_('Install from PKG', 'Установка из PKG'))
-        win.configure(bg=PANEL)
-        win.transient(self.root)
-        body = tk.Frame(win, bg=PANEL)
-        body.pack(fill='both', expand=True, padx=px(26), pady=px(22))
-        self.label(body, _('Install from PKG', 'Установка из PKG'), 'h2', bg=PANEL).pack(anchor='w')
+        win = self.pkg_dialog = Toplevel(self.root)
+        body = Frame(win)
+        body.pack(fill='both', expand=True, padx=26, pady=22)
+        self.label(body, _('Install from PKG', 'Установка из PKG'), 'h2').pack(anchor='w')
         self.label(body, _('Choose the game .pkg, the update and the DLC, or scan a folder. The best files are ticked '
                            'for you.', 'Выберите .pkg игры, обновление и DLC или просканируйте папку. Лучшие файлы '
-                           'отмечаются сами.'), 'small', MUTED, PANEL, wraplength=px(620), justify='left').pack(
-            anchor='w', pady=(px(4), px(14)))
-        buttons = tk.Frame(body, bg=PANEL)
+                           'отмечаются сами.'), 'small', MUTED, wraplength=620).pack(
+            anchor='w', pady=(4, 14))
+        buttons = Frame(body)
         buttons.pack(anchor='w')
-        listing = tk.Frame(body, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        listing.pack(fill='x', pady=(px(14), 0))
-        note = self.label(body, '', 'small', MUTED, PANEL, wraplength=px(620), justify='left')
-        note.pack(anchor='w', pady=(px(10), 0))
-        where = tk.Frame(body, bg=PANEL)
-        where.pack(fill='x', pady=(px(14), 0))
-        self.label(where, _('Install into', 'Установить в'), 'body', MUTED, PANEL).pack(side='left', padx=(0, px(12)))
-        dest = tk.StringVar(value=str(Path(self.app.get('pkg_dir') or PORT_DIR / 'game')))
-        self.ttk.Entry(where, textvariable=dest, width=48).pack(side='left', fill='x', expand=True)
+        listing = Frame(body, look='box')  # shown once there is a file in it
+        note = self.label(body, '', 'small', MUTED, wraplength=620)
+        note.pack(anchor='w', pady=(10, 0))
+        where = Frame(body)
+        where.pack(fill='x', pady=(14, 0))
+        self.label(where, _('Install into', 'Установить в'), 'body', MUTED).pack(side='left', padx=(0, 12))
+        dest = StringVar(value=str(Path(self.app.get('pkg_dir') or PORT_DIR / 'game')))
+        Entry(where, textvariable=dest, width=48).pack(side='left', fill='x', expand=True)
         rows, ticks = [], {}
 
         def selected():
@@ -6751,28 +5046,32 @@ class Launcher:
                 widget.destroy()
             ticks.clear()
             first = preselect(rows)
+            if rows:
+                listing.pack(fill='x', pady=(14, 0), before=note)
+            else:
+                listing.pack_forget()
             for row in rows:
-                ticks[row['path']] = var = tk.BooleanVar(value=row['path'] in first)
+                ticks[row['path']] = var = BooleanVar(value=row['path'] in first)
                 var.trace_add('write', refresh)
             for row in rows[:10]:
-                line = tk.Frame(listing, bg=CARD)
-                line.pack(fill='x', padx=px(14), pady=px(6))
+                line = Frame(listing)
+                line.pack(fill='x', padx=14, pady=6)
                 if row['info']:
-                    Switch(self, line, ticks[row['path']]).pack(side='left')
+                    Switch(line, ticks[row['path']]).pack(side='left')
                 else:
-                    self.label(line, '✗', 'body_bold', BAD).pack(side='left', padx=(px(6), px(8)))
-                text = tk.Frame(line, bg=CARD)
-                text.pack(side='left', padx=(px(12), 0), fill='x', expand=True)
+                    self.label(line, '✗', 'body_bold', BAD).pack(side='left', padx=(6, 8))
+                text = Frame(line)
+                text.pack(side='left', padx=(12, 0), fill='x', expand=True)
                 self.label(text, row['path'].name, 'body').pack(anchor='w')
                 detail = (f"{pkg_description(row['info'])}  ·  {size_text(row['info']['size'])}" if row['info']
                           else row['error'])
                 if where_from and row['path'].parent != where_from:
                     detail += f"  ·  {short_path(row['path'].parent, 60)}"
-                self.label(text, detail, 'small', MUTED if row['info'] else BAD, wraplength=px(520), justify='left').pack(
+                self.label(text, detail, 'small', MUTED if row['info'] else BAD, wraplength=520).pack(
                     anchor='w')
             if len(rows) > 10:
                 self.label(listing, _('{} more files are not shown.', 'Ещё файлов не показано: {}.').format(len(rows) - 10),
-                           'small', MUTED).pack(anchor='w', padx=px(14), pady=(0, px(8)))
+                           'small', MUTED).pack(anchor='w', padx=14, pady=(0, 8))
             refresh()
 
         def choose():
@@ -6810,28 +5109,19 @@ class Launcher:
             win.destroy()
             self.start_install(infos, folder)
 
-        self.button(where, _('Browse…', 'Обзор…'), browse, bg=PANEL).pack(side='left', padx=(px(8), 0))
+        self.button(where, _('Browse…', 'Обзор…'), browse).pack(side='left', padx=(8, 0))
         dest.trace_add('write', refresh)
-        choose_button = self.button(buttons, _('Choose PKG files…', 'Выбрать файлы PKG…'), choose, 'primary', bg=PANEL)
+        choose_button = self.button(buttons, _('Choose PKG files…', 'Выбрать файлы PKG…'), choose, 'primary')
         choose_button.pack(side='left')
-        scan_button = self.button(buttons, _('Scan a folder…', 'Найти в папке…'), scan, bg=PANEL)
-        scan_button.pack(side='left', padx=(px(8), 0))
-        foot = tk.Frame(body, bg=PANEL)
-        foot.pack(fill='x', pady=(px(18), 0))
-        install = self.button(foot, _('Install', 'Установить'), go, 'primary', bg=PANEL)
+        scan_button = self.button(buttons, _('Scan a folder…', 'Найти в папке…'), scan)
+        scan_button.pack(side='left', padx=(8, 0))
+        foot = Frame(body)
+        foot.pack(fill='x', pady=(18, 0))
+        install = self.button(foot, _('Install', 'Установить'), go, 'primary')
         install.pack(side='right')
         install.configure(state='disabled')
-        self.button(foot, _('Cancel', 'Отмена'), win.destroy, bg=PANEL).pack(side='right', padx=(0, px(8)))
-        win.bind('<Escape>', lambda _e: win.destroy())
+        self.button(foot, _('Cancel', 'Отмена'), win.destroy).pack(side='right', padx=(0, 8))
         win.parts = {'choose': choose_button, 'scan': scan_button, 'install': install, 'rows': rows, 'ticks': ticks, 'dest': dest}
-        win.update_idletasks()
-        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - win.winfo_reqwidth()) // 2)
-        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_reqheight()) // 3)
-        win.geometry(f'+{x}+{y}')
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
 
     def start_install(self, infos, dest):
         """Checks PkgTool and the free space, then extracts on a helper thread."""
@@ -6941,33 +5231,30 @@ class Launcher:
 
     def show_install_card(self, title, detail=''):
         """The card above the footer that follows the installation (it also shows how it ended)."""
-        tk, px = self.tk, self.px
         if self.install_hide:
             self.root.after_cancel(self.install_hide)
             self.install_hide = None
         if not self.install_card:
-            self.install_card = tk.Frame(self.root, bg=CARD, highlightthickness=1, highlightbackground=ACCENT)
-            body = tk.Frame(self.install_card, bg=CARD)
-            body.pack(padx=px(20), pady=px(14))
-            head = tk.Frame(body, bg=CARD)
+            self.install_card = Frame(self.root, look='card')
+            body = Frame(self.install_card)
+            body.pack(padx=20, pady=14)
+            head = Frame(body)
             head.pack(fill='x')
             self.install_title = self.label(head, '', 'body_bold')
             self.install_title.pack(side='left')
-            self.install_spin = Spinner(self, head, 16, CARD)
-            self.install_detail = self.label(body, '', 'small', MUTED, wraplength=px(520), justify='left', anchor='w')
-            self.install_detail.pack(fill='x', pady=(px(6), px(10)))
-            self.install_bar = Bar(self, body, 520)
+            self.install_spin = Spinner(head, size=16)
+            self.install_detail = self.label(body, '', 'small', MUTED, wraplength=520)
+            self.install_detail.pack(fill='x', pady=(6, 10))
+            self.install_bar = Bar(body, width=520)
             self.install_close = self.button(body, _('Close', 'Закрыть'), self.hide_install_card)
         self.install_close.pack_forget()
-        self.install_card.configure(highlightbackground=ACCENT)
+        self.install_card.configure(line='gold')
         self.install_title.configure(text=title, fg=TEXT)
         self.install_detail.configure(text=detail)
-        self.install_spin.pack(side='right', padx=(px(16), 0))
-        self.install_spin.start()
-        self.install_bar.frac = self.install_bar.shown = 0.0
-        self.install_bar.draw(0.0)
+        self.install_spin.pack(side='right', padx=(16, 0))
+        self.install_bar.set(0.0)
         self.install_bar.pack(anchor='w')
-        self.install_card.place(relx=0.5, rely=1.0, y=-px(104), anchor='s')
+        self.install_card.place(relx=0.5, rely=1.0, y=-104, anchor='s')
         self.install_card.lift()
 
     def hide_install_card(self):
@@ -6987,7 +5274,7 @@ class Launcher:
         self.status.configure(text=_('Installing from PKG… {}%', 'Установка из PKG… {}%').format(int(fraction * 100)), fg=GOLD)
 
     def install_done(self, game, error):
-        """On the Tk thread when the helper thread ends: the game folder is set (and the ready check
+        """On the window's thread when the helper thread ends: the game folder is set (and the ready check
         refreshed) after a success; a failure keeps PkgTool's last lines in the card and the log."""
         self.installing, self.install_proc = False, None
         self.set_running(False)
@@ -7004,14 +5291,14 @@ class Launcher:
             ok = True
             self.append(f'{title}: {detail}\n')
             self.collect()
-        self.install_bar.set(1.0 if ok else self.install_bar.frac)
-        self.install_spin.stop()
+        if ok:
+            self.install_bar.set(1.0)
         self.install_spin.pack_forget()
         self.install_bar.pack_forget()
         self.install_title.configure(text=('✓ ' if ok else '✗ ') + title, fg=OK if ok else BAD)
         self.install_detail.configure(text=detail)
-        self.install_card.configure(highlightbackground=OK if ok else BAD)
-        self.install_close.pack(anchor='e', pady=(self.px(10), 0))
+        self.install_card.configure(line=OK if ok else BAD)
+        self.install_close.pack(anchor='e', pady=(10, 0))
         if ok:
             self.install_hide = self.root.after(15000, self.hide_install_card)
         self.refresh_status()
@@ -7020,12 +5307,19 @@ class Launcher:
     # --- updates of the co-op release (Kaniel 2026-10-16) ----------------------------------------
 
     def coop_check_now(self):
-        """The bottom bar's Check for updates: says on the status line what it found."""
+        """The side column's Check for updates: what it found shows under it."""
         if self.updating:
             return
-        self.check_button.configure(state='disabled')
-        self.status.configure(text=_('Checking for updates…'), fg=MUTED)
+        self.side.set_checking(True)
+        self.update_say(_('Checking for updates…'))
         threading.Thread(target=self.coop_check_update, args=(True,), daemon=True).start()
+
+    def update_say(self, text='', color=MUTED, seconds=0):
+        """What the update has to say, under the version in the side column; for SECONDS, or until the next."""
+        self.side.set_note(text, color)
+        if self.update_note_job:
+            self.root.after_cancel(self.update_note_job)
+        self.update_note_job = self.root.after(seconds * 1000, self.update_say) if seconds else None
 
     def coop_check_update(self, manual=False, auto=False):
         """Helper thread: the newest release of this repository (every release, pre-releases too); a newer
@@ -7038,30 +5332,27 @@ class Launcher:
             release, failure = None, error
 
         def show():
-            self.check_button.configure(state='normal')
+            self.side.set_checking(False)
             if failure:
                 if manual:
                     text = _('Could not check for updates: {}', 'Не удалось проверить обновления: {}').format(failure)
                     self.update_line.configure(text=text, fg=BAD)
-                    self.status.configure(text=text, fg=BAD)
+                    self.update_say(text, BAD, seconds=20)
                 return
             if not release:
                 if manual:
                     text = (_('You have the latest version.', 'У вас последняя версия.') if current else
                             _('This build has no release version.', 'У этой сборки нет версии релиза.'))
                     self.update_line.configure(text=text, fg=MUTED)
-                    self.status.configure(text=text, fg=MUTED)
+                    self.update_say(text, OK if current else MUTED, seconds=8)
                 return
             self.update_release = release
             text = _('Update to v{}', 'Обновить до v{}').format(release['version'])
             self.update_button.configure(text=text)
-            if not self.update_button.canvas.winfo_manager():
-                self.check_button.canvas.pack_forget()
-                self.update_button.pack(side='right', padx=(0, self.px(12)), after=self.play_button.canvas)
+            self.show_update_button()
             self.update_line.configure(text=_('Version {} is available.', 'Доступна версия {}.').format(
                 release['version']), fg=GOLD)
-            if manual:
-                self.status.configure(text=self.update_line.cget('text'), fg=GOLD)
+            self.update_say(self.update_line.cget('text'), GOLD)
             if auto and self.var('auto_update', 'app').get() and not self.process:
                 self.coop_install_update()
         self.ui_calls.put(show)
@@ -7073,14 +5364,14 @@ class Launcher:
         if not release or self.updating:
             return
         if self.process:
-            self.status.configure(text=_('Close the game first: the update replaces its files.',
-                                         'Сначала закройте игру: обновление заменяет её файлы.'), fg=CAUTION)
+            self.update_say(_('Close the game first: the update replaces its files.',
+                              'Сначала закройте игру: обновление заменяет её файлы.'), CAUTION)
             return
         self.updating = True
         self.update_button.configure(state='disabled')
         self.play_button.configure(state='disabled')
         self.set_running(False, preparing=True)
-        self.status.configure(text=_('Downloading v{}…', 'Загрузка v{}…').format(release['version']), fg=GOLD)
+        self.update_say(_('Downloading v{}…', 'Загрузка v{}…').format(release['version']), GOLD)
         # The card says what is going on until the setup's own window takes over (Kaniel 2026-10-20: the
         # launcher seemed gone during an update).
         self.show_install_card(_('Updating to v{}', 'Обновление до v{}').format(release['version']),
@@ -7089,8 +5380,8 @@ class Launcher:
         def progress(fraction):
             def show():
                 self.install_bar.set(fraction)
-                self.status.configure(text=_('Downloading v{}… {}%', 'Загрузка v{}… {}%').format(
-                    release['version'], int(fraction * 100)))
+                self.update_say(_('Downloading v{}… {}%', 'Загрузка v{}… {}%').format(
+                    release['version'], int(fraction * 100)), GOLD)
             self.ui_calls.put(show)
 
         def work():
@@ -7117,7 +5408,7 @@ class Launcher:
         self.hide_install_card()
         self.update_button.configure(state='normal')
         self.play_button.configure(state='normal')
-        self.status.configure(text=_('The update failed: {}', 'Обновление не удалось: {}').format(error), fg=BAD)
+        self.update_say(_('The update failed: {}', 'Обновление не удалось: {}').format(error), BAD)
 
     def coop_run_setup(self, setup):
         try:
@@ -7126,8 +5417,7 @@ class Launcher:
         except OSError as error:
             self.coop_update_failed(error)
             return
-        self.status.configure(text=_('Installing the update; the launcher opens again when it is done…',
-                                     'Установка обновления; лаунчер откроется снова, когда она закончится…'), fg=GOLD)
+        self.update_say()
         self.install_bar.set(1.0)
         self.install_detail.configure(text=update_install_note())
         # the setup's window (bbport_coop.setup_command: /SILENT shows its progress) is up before this one goes
@@ -7162,20 +5452,18 @@ class Launcher:
         """A card that slides down into the top right corner of the page, offering the new release."""
         if self.update_box:
             return
-        tk, px = self.tk, self.px
         text = _('Version {} is available.', 'Доступна версия {}.').format(version)
-        box = tk.Frame(self.content, bg=CARD, highlightthickness=1, highlightbackground=ACCENT)
-        row = tk.Frame(box, bg=CARD)
-        row.pack(padx=px(14), pady=px(8))
+        box = Frame(self.content, look='card', line='gold')
+        row = Frame(box)
+        row.pack(padx=14, pady=8)
         self.update_label = self.label(row, text, 'body_bold')
         self.update_label.pack(side='left')
-        self.update_bar = Bar(self, row, 120)
+        self.update_bar = Bar(row, width=120)
         self.update_button = self.button(row, _('Update', 'Обновить'), lambda: self.install_update(version, url, page),
                                          'primary')
-        self.update_button.pack(side='left', padx=(px(14), 0))
-        self.button(row, _("What's new", 'Что нового'), lambda: webbrowser.open(page)).pack(side='left', padx=(px(8), 0))
-        box.place(relx=1.0, x=-px(24), y=-px(80), anchor='ne')
-        self.motion.tween('update-card', 380, -px(80), px(16), lambda y: box.place_configure(y=int(y)))
+        self.update_button.pack(side='left', padx=(14, 0))
+        self.button(row, _("What's new", 'Что нового'), lambda: webbrowser.open(page)).pack(side='left', padx=(8, 0))
+        box.place(relx=1.0, x=-24, y=16, anchor='ne')
         self.update_box = box
         if not self.process:
             self.status.configure(text=text, fg=GOLD)
@@ -7193,7 +5481,7 @@ class Launcher:
                 'настройки останутся.').format(version)):
             return
         self.update_button.configure(state='disabled')
-        self.update_bar.pack(side='left', padx=(self.px(12), 0), before=self.update_button.canvas)
+        self.update_bar.pack(side='left', padx=(12, 0), before=self.update_button)
 
         def progress(percent):
             self.update_label.configure(text=_('Downloading version {}… {}%', 'Загрузка версии {}… {}%').format(
@@ -7249,7 +5537,7 @@ class Launcher:
         """Bloodborne.lnk on the desktop: Bloodborne.exe, which starts the game (or this launcher
         while no game folder is chosen)."""
         if FROZEN:
-            target, arguments, icon = str(PORT_DIR / 'Bloodborne.exe'), '', f'{sys.executable},0'
+            target, arguments, icon = str(PORT_DIR / 'Bloodborne.exe'), '', f"{PORT_DIR / 'BLauncher.exe'},0"
         else:  # a source tree: the launcher script with the windowless Python
             pythonw = Path(sys.executable).with_name('pythonw.exe')
             target = str(pythonw if pythonw.exists() else sys.executable)
@@ -7333,7 +5621,6 @@ class Launcher:
             pass
         if self.installing:
             self.stop()
-        self.motion.close()
         self.root.destroy()
 
 
@@ -7671,12 +5958,12 @@ def restart_without_redirection_guard():
     except OSError:
         return False
     windows = os.environ.get('SystemRoot', r'C:\Windows')
-    subprocess.Popen([str(Path(windows) / 'explorer.exe'), sys.executable])
+    subprocess.Popen([str(Path(windows) / 'explorer.exe'), str(PORT_DIR / 'BLauncher.exe')])
     return True
 
 
 def main():
-    """start_launcher, with any failure (Tcl that cannot start, --play, the uninstaller, an update) written to
+    """start_launcher, with any failure (a window that cannot open, --play, the uninstaller, an update) written to
     user/log/launcher-errors.txt and shown: frozen and windowed, an uncaught error was only PyInstaller's popup,
     and before the window no log was kept at all (Kaniel 2026-10-27: "writes 0 logs")."""
     try:
@@ -7722,8 +6009,8 @@ def start_launcher():
     bbport_coop.use_system_certificates()
     if args and args[0] in ('--run', '--script'):
         sys.exit(run_role(args))
-    if FROZEN and not args and redirection_guarded() and restart_without_redirection_guard():
-        sys.exit(0)
+    if args == ['--relaunch']:  # BLauncher.exe asks before it opens a window
+        sys.exit(0 if redirection_guarded() and restart_without_redirection_guard() else 1)
     if args[:1] == ['--coop-uninstall']:
         # The uninstaller: the host's servers stop, the game view goes as links, never the game behind
         # them, and what the launcher made goes with it (bbport_coop.uninstall).
@@ -7760,13 +6047,14 @@ def start_launcher():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on scaled displays
     except (AttributeError, OSError):
         pass
-    log = open_launcher_errors()  # before Tk: a crash while Tcl starts leaves its trace too
+    log = open_launcher_errors()  # before the window: a crash on the way to it leaves its trace too
     try:
-        import tkinter as tk
-        from tkinter import filedialog, messagebox, ttk
-        root = tk.Tk()
+        root = bbport_window.Window(bbport_window.parent_link() or bbport_window.child_link(
+            bbport_window.window_program(PORT_DIR)))
         keep_launcher_errors(root, log)
-        Launcher(root, tk, ttk, filedialog, messagebox)
+        messagebox, filedialog = bbport_window.modules(root)
+        messagebox.words = lambda: (_('OK'), _('Cancel', 'Отмена'), _('Yes', 'Да'), _('No', 'Нет'))
+        Launcher(root, messagebox, filedialog)
         root.mainloop()
     finally:
         if log is not None:  # main() appends what went wrong to the same file

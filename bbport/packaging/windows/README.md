@@ -30,9 +30,12 @@ bash packaging/windows/package.sh  # dist/bbport-windows/ and .zip: BLauncher.ex
 ```
 
 `run.py` is the Windows `run.sh` (same variables; works from a plain Windows Python too).
-The package freezes the launcher with PyInstaller (a private venv in `out/pyenv`, from a
-python.org Python) into `BLauncher.exe`, which also runs `run.py` (`--run`), the preparation
-scripts (`--script`) and the game without the window (`--play`): players need no Python.
+The launcher is two programs. `BLauncher.exe` is its window (`launcher-ui`, Rust and GPUI): the package builds
+it with cargo, which needs [rustup](https://rustup.rs) and Visual Studio's C++ build tools. Its logic is
+`launcher/bbport_launcher_win.py`, frozen with PyInstaller (a private venv in `out/pyenv`, from a python.org
+Python) into `_internal\BLauncherCore.exe`. That one also runs `run.py` (`--run`), the preparation scripts
+(`--script`) and the game without the window (`--play`), which `BLauncher.exe` passes on: players need no Python.
+From a source tree build the window once (`cargo build --release` in `launcher-ui`), then start the script above.
 `Bloodborne.exe` (`packaging/windows/play.c`) is a small native program that runs
 `BLauncher.exe --play` from its folder and waits for it, for players who want to start the
 game directly with the saved settings.

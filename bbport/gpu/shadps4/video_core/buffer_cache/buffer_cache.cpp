@@ -28,6 +28,7 @@
 #include "video_core/buffer_cache/buffer_cache.h"
 #include "video_core/buffer_cache/memory_tracker.h"
 #include "video_core/buffer_cache/region_definitions.h"
+#include "video_core/buffer_cache/twin_runs.h"
 #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
@@ -380,18 +381,11 @@ void ForEachTwinRun(VAddr begin, VAddr end, Func&& func) {
         thread_local std::vector<u8> guest_bytes;
         guest_bytes.resize(to - from);
         Core::Memory::Instance()->ReadBacking(from, guest_bytes.data(), to - from);
-        const u8* guest = guest_bytes.data();
-        const u8* twin = it->second.data() + (from - start);
-        VAddr run = from;
-        bool same = guest[0] == twin[0];
-        for (VAddr at = from + 1; at <= to; ++at) {
-            const bool now_same = at < to && guest[at - from] == twin[at - from];
-            if (at == to || now_same != same) {
-                func(run, at, same ? TwinRun::Unchanged : TwinRun::Changed);
-                run = at;
-                same = now_same;
-            }
-        }
+        ForEachTwinDifference(from, guest_bytes.data(), it->second.data() + (from - start),
+                              to - from, [&](u64 first, u64 last, bool changed) {
+                                  func(from + first, from + last,
+                                       changed ? TwinRun::Changed : TwinRun::Unchanged);
+                              });
         cursor = to;
     }
     if (cursor < end) {

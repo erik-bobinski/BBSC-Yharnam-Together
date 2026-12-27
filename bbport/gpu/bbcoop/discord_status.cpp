@@ -267,7 +267,7 @@ std::string ActivityJson(const Core::Bloodborne::PartyPanel& panel, const bbcoop
     std::string activity = "{\"details\":" + Json(details) + ",\"state\":" + Json(state);
     activity += fmt::format(",\"timestamps\":{{\"start\":{}}}", started);
     activity += ",\"assets\":{\"large_image\":\"yharnam\",\"large_text\":" +
-                Json("Yharnam Together") + "}";
+                Json("syan's Better Co-op") + "}";
     if (lobby.in_team && lobby.team[0] != '\0') {
         // One party for the whole team (Discord groups its members), and the secret to join it.
         activity += fmt::format(",\"party\":{{\"id\":{},\"size\":[{},{}]}}",

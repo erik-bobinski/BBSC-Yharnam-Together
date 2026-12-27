@@ -162,7 +162,9 @@ void TickMapTripArrival(bool loading) {
     map_trip = {};
 }
 
-void StartMapTrip(s32 point) {
+} // namespace
+
+void Coop::StartMapTrip(s32 point) {
     if (IsPartyGuestRole() && InPartySession()) {
         // A guest's own lamp trip, as from a lamp (the session's guest trip and its arrival).
         guest_trip_point = point;
@@ -179,6 +181,8 @@ void StartMapTrip(s32 point) {
     LOG_INFO(Debug, "Bloodborne map screen: travels to {} ({:#x}), at the lamp={}", point,
              map_trip.progress.target_map, map_trip.planned.has_value());
 }
+
+namespace {
 
 MapScreenView ReadMapScreenNow(bool loading) {
     MapScreenView view;

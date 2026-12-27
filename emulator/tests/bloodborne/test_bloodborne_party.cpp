@@ -218,13 +218,28 @@ TEST(MemberPresence, AShownCopyForgetsAnEarlierDeath) {
 // character the game has just made gets PresenceNewCharacterMs to reach its member first.
 TEST(MemberPresence, ANewCharacterGetsTimeToReachItsMember) {
     constexpr s64 Made = 10'000;
-    EXPECT_FALSE(PresenceHides(Made + 3'500, Made, Made + 100)) << "just made: not yet";
-    EXPECT_FALSE(PresenceHides(Made + PresenceNewCharacterMs - 1, Made, Made + 100));
-    EXPECT_TRUE(PresenceHides(Made + PresenceNewCharacterMs, Made, Made + 100))
+    EXPECT_FALSE(PresenceHides(Made + 3'500, Made, Made + 100, false)) << "just made: not yet";
+    EXPECT_FALSE(PresenceHides(Made + PresenceNewCharacterMs - 1, Made, Made + 100, false));
+    EXPECT_TRUE(PresenceHides(Made + PresenceNewCharacterMs, Made, Made + 100, false))
         << "still by no member once it had its time";
     constexpr s64 Old = 0;
-    EXPECT_FALSE(PresenceHides(50'000 + PresenceGraceMs - 1, Old, 50'000)) << "a sprint's grace";
-    EXPECT_TRUE(PresenceHides(50'000 + PresenceGraceMs, Old, 50'000)) << "a member gone";
+    EXPECT_FALSE(PresenceHides(50'000 + PresenceGraceMs - 1, Old, 50'000, false))
+        << "a sprint's grace";
+    EXPECT_TRUE(PresenceHides(50'000 + PresenceGraceMs, Old, 50'000, false)) << "a member gone";
+}
+
+// 2026-12-26: a guest's way from the Dream into the host's Nightmare took 20 s. Its character, made
+// at the map's origin as it joined, was hidden after 15 s, shown again as the guest arrived, and
+// the host never saw a body. One that still waits at the origin is not hidden for a long load.
+TEST(MemberPresence, AJoiningMembersCharacterWaitsAtTheOriginThroughALongLoad) {
+    EXPECT_TRUE(WaitsAtOrigin(LampPosition{0.0f, 0.0f, 0.0f}));
+    EXPECT_TRUE(WaitsAtOrigin(LampPosition{0.1f, -0.2f, 0.0f}));
+    EXPECT_FALSE(WaitsAtOrigin(LampPosition{-16.0f, -2.0f, 3.0f})) << "left by a lamp: hidden soon";
+    EXPECT_FALSE(WaitsAtOrigin(std::nullopt));
+    constexpr s64 Made = 10'000;
+    EXPECT_FALSE(PresenceHides(Made + PresenceNewCharacterMs, Made, Made, true));
+    EXPECT_FALSE(PresenceHides(Made + 60'000, Made, Made, true)) << "a minute's load";
+    EXPECT_TRUE(PresenceHides(Made + PresenceArrivingMs, Made, Made, true)) << "it never came";
 }
 
 // Kaniel's playtest 2026-10-16: krolebord joined in place and never saw Lisara (her task stayed at

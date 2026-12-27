@@ -1,22 +1,21 @@
 # SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Draws the setup's wizard images (tools/release/art) in the launcher's look: the hunter logo over
-the night street on slate, no box-and-disc icons (Kaniel 2026-10-17: the installer matches the
-launcher). Rerun when the logo or the launcher art changes:
+"""Draws the setup's wizard images (tools/release/art) in the launcher's look: the logo over the
+Cathedral Ward on slate, no box-and-disc icons. Rerun when the logo or the launcher art changes:
 
   py -3.12 tools/release/setup_art.py
 """
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 ART = Path(__file__).resolve().parent / 'art'
-LOGO = ROOT / 'website' / 'public' / 'icon-512.png'
+LOGO = Path(__file__).resolve().parent / 'logo-512.png'
 SKYLINE = ROOT / 'bbport' / 'launcher' / 'art' / 'side-skyline.png'
 
 # bbport_launcher_win.py: BG, PANEL, the sky over the moon and the gold rule
-BG, PANEL, SKY, GOLD_DIM = (13, 15, 19), (18, 21, 26), (24, 32, 44), (125, 107, 72)
+BG, PANEL, SKY, GOLD_DIM = (13, 15, 19), (18, 21, 26), (42, 16, 48), (125, 107, 72)
 
 # Inno Setup 6.6's image areas at 100% .. 250% DPI (WizardImageFile 164:314, WizardSmallImageFile square)
 WIZARD_SIZES = [(202, 386), (269, 515), (336, 643), (430, 824), (534, 1022)]
@@ -28,15 +27,7 @@ def mix(a, b, t):
 
 
 def cut_logo(side):
-    """The logo without its square of ground: everything joined to a corner and close to BG goes."""
-    logo = Image.open(LOGO).convert('RGBA')
-    near = Image.eval(ImageChops.difference(logo.convert('RGB'), Image.new('RGB', logo.size, BG)).convert('L'),
-                      lambda v: 255 if v < 14 else 0)
-    for corner in ((0, 0), (logo.width - 1, 0), (0, logo.height - 1), (logo.width - 1, logo.height - 1)):
-        ImageDraw.floodfill(near, corner, 128)
-    ground = near.point(lambda v: 255 if v == 128 else 0).filter(ImageFilter.GaussianBlur(1.5))
-    logo.putalpha(ImageChops.invert(ground))
-    return logo.resize((side, side), Image.LANCZOS)
+    return Image.open(LOGO).convert('RGBa').resize((side, side), Image.LANCZOS).convert('RGBA')
 
 
 def wizard_image(w, h):

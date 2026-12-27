@@ -10,6 +10,7 @@
 #include "core/bloodborne_re.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_send_pace.h"
+#include "core/bloodborne_sound_log.h"
 #include "core/bloodborne_team.h"
 #include "core/bloodborne_titles.h"
 #include "core/bloodborne_trade.h"
@@ -1996,12 +1997,15 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallLampsStayLitAtRegistration(base, image_size);
     InstallDeferredBossItems(base, image_size);
     InstallKeepLocalFlags(base, image_size);
+    InstallScriptEffects(base, image_size);
     InstallItemModuleDiagnostics(base, image_size);
     InstallItemButtonDiagnostics(base, image_size);
     InstallPartyDeath(base, image_size);
     InstallOwnHitCount(base, image_size);
     InstallTrading(base, image_size);
     InstallCoopCamera(base, image_size);
+    InstallSoundLog(base, image_size);
+    InstallSoundSteps(base, image_size);
     InstallLoadWatch(base, image_size);
     InstallSharedDreamRolls(base, image_size);
     StartSaveBackups();

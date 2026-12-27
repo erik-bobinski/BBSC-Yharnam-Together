@@ -181,7 +181,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "fsr4_invert_jitter") {
         v.fsr4_invert_jitter = i != 0;
     } else if (key == "model_lod") {
-        v.model_lod = std::clamp(i, -2, 2);
+        v.model_lod = std::clamp(i, -2, 1); // 2 left floors out (scripts/patches.py)
     } else if (key == "live_resolution") {
         v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);
     } else if (key == "output_res") {

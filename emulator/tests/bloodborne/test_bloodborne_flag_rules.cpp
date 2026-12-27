@@ -201,6 +201,19 @@ TEST(BloodborneFlagRules, PredicatesFollowTheTable) {
     }
 }
 
+// 2026-12-27, rig cell-talk: the flag "this player stands at Brador's door" stayed off for both.
+// The game carries out every event's "set flag" where KeepLocalFlagsFromOthers sits, so keeping the
+// flag as it was refused this game's own event too. Only the flags such events set pass there.
+TEST(BloodborneFlagRules, AnEventOfThisGameSetsItsPlaceFlags) {
+    for (const s32 flag : {73500410, 72410393, 72800310, 73500338}) {
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag << ": never the other player's";
+        EXPECT_TRUE(SetByOwnEvent(flag)) << flag;
+    }
+    for (const s32 flag : {12105041, 12907224, 72100101, 13504866}) {
+        EXPECT_FALSE(SetByOwnEvent(flag)) << flag;
+    }
+}
+
 TEST(BloodborneFlagRules, RowsNestOrStayApart) {
     for (size_t earlier = 0; earlier < FlagTable.size(); ++earlier) {
         const FlagRange& inner = FlagTable[earlier];
@@ -624,6 +637,37 @@ TEST(BloodborneFlagRules, TheDollsGiveAndTheShopMessengersAreEachPlayersOwn) {
     // The insight messenger's (12105043-12105045) and the Doll's other flags stay the host's.
     for (const s32 flag : {12100121, 12100123, 12105042, 12105043, 12105045}) {
         EXPECT_EQ(RuleFor(flag).owner, FlagOwner::Host) << flag;
+    }
+}
+
+// 2026-12-26: a guest talked to Brador through his cell door; once the host had walked away, the
+// prompt only flashed. Flag 73500410 says "the player stands here", and it was the host's.
+TEST(BloodborneFlagRules, StandingAtBradorsDoorIsEachPlayersOwn) {
+    for (const s32 flag : {73500410, 72410393, 72800310, 73500338}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::PerPlayer) << flag;
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag;
+        EXPECT_FALSE(CarriesToGuestWorld(flag)) << flag;
+    }
+    EXPECT_EQ(RuleFor(73500409).owner, FlagOwner::Host);
+    EXPECT_EQ(RuleFor(73500411).owner, FlagOwner::Host);
+}
+
+// 2026-12-26, two players in a chalice dungeon: the bath's shop messengers rose and played their
+// tune again and again, as the Dream's once did. m29 12905235 (a slot per bath) is the Dream's
+// 12105040, and 12907224 its "shop menu open" flag: each player's own. The chalice view's other
+// flags stay each game's own through the session (LastRows).
+TEST(BloodborneFlagRules, AChaliceBathsShopMessengersAreEachPlayersOwn) {
+    for (const s32 flag : {12905235, 12905236, 12905237, 12905238, 12907224}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::PerPlayer) << flag;
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag;
+        EXPECT_FALSE(KeepsLocalFlag(false, flag)) << flag;
+        EXPECT_FALSE(CarriesToGuestWorld(flag)) << flag;
+        EXPECT_FALSE(TakesHostMapFlag(flag)) << flag;
+        EXPECT_FALSE(SharedWithParty(flag)) << flag;
+        EXPECT_FALSE(IsWorldFlag(flag)) << flag;
+    }
+    for (const s32 flag : {12905234, 12905239, 12907223, 12907225}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::Session) << flag;
     }
 }
 

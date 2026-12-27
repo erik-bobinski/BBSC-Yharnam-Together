@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The bug report's parts that need no game (F9, gpu/shim/bbport_glitch_report.h): its small pictures
-// (bbport_jpeg.h), what it leaves out of what a player sends (bbport_report_scrub.h), what it kept
-// from before the press (bbport_report_history.h) and the event flags (bbport_report_flags.h).
+// The bug report's parts that need no game (F9, gpu/shim/bbport_glitch_report.h): its small
+// pictures (bbport_jpeg.h), what it leaves out of what a player sends (bbport_report_scrub.h), what
+// it kept from before the press (bbport_report_history.h, bbport_report_sound.h) and the event
+// flags (bbport_report_flags.h).
 //   ninja -C out/gpu bug-report-test && out/gpu/bug-report-test.exe [folder for the pictures]
 // With a folder the pictures go there too, for a decoder to read (tests/test_bug_report.py).
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +15,7 @@
 #include "bbport_report_flags.h"
 #include "bbport_report_history.h"
 #include "bbport_report_scrub.h"
+#include "bbport_report_sound.h"
 
 namespace {
 int failures = 0;
@@ -179,8 +182,46 @@ void EventFlags() {
 }
 } // namespace
 
+/// The sound before the press: the newest seconds, oldest first, and two .wav files of it. With a
+/// folder they go there, for a decoder to read.
+void Played(const char* folder) {
+    BbReport::Sound sound{1};
+    std::vector<float> stereo;
+    for (int i = 0; i < 60000; ++i) { // 1.25 s: the first quarter is gone
+        const float v = 0.5f * std::sin(float(i) * 0.05f);
+        stereo.push_back(v), stereo.push_back(i >= 12000 ? -v : 1.0f);
+    }
+    for (size_t at = 0; at < stereo.size(); at += 512) {
+        sound.Add(std::span{stereo}.subspan(at, std::min<size_t>(512, stereo.size() - at)));
+    }
+    const std::vector<int16_t> played = sound.Take();
+    Check(played.size() == 96000, "a second of stereo");
+    Check(played[1] == int16_t(-stereo[24000] * 32767.0f) &&
+              played.back() == int16_t(stereo.back() * 32767.0f),
+          "the newest second, oldest first");
+    sound.Dry(9000);
+    Equal(sound.DryText(10500), "the sound output ran dry 1 times: -1.500\n", "when it ran dry");
+    const std::string plain = BbReport::PlainWav(played), small = BbReport::SmallWav(played);
+    Check(plain.starts_with("RIFF") && plain.size() > 192000 && small.starts_with("RIFF"),
+          "two .wav files");
+    Check(small.size() < plain.size() / 3, "the one to send is a quarter of it");
+    uint32_t whole = 0;
+    std::memcpy(&whole, small.data() + 4, 4);
+    Check(whole + 8 == small.size(), "its length in its head");
+    if (folder) {
+        for (const auto& [name, data] :
+             {std::pair{"/plain.wav", &plain}, std::pair{"/small.wav", &small}}) {
+            if (FILE* f = std::fopen((std::string{folder} + name).c_str(), "wb")) {
+                std::fwrite(data->data(), 1, data->size(), f);
+                std::fclose(f);
+            }
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     Pictures(argc > 1 ? argv[1] : nullptr);
+    Played(argc > 1 ? argv[1] : nullptr);
     LeavesOut();
     Before();
     EventFlags();

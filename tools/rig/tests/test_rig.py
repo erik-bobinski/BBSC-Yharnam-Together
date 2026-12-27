@@ -47,7 +47,7 @@ VERBS = {
     "team-screen", "team-ready", "team-start", "team-alone",  # the team screen's buttons
     "team-worlds",  # its world list
     "title-press", "title-wait", "title-shot", "title-keys", "keys",  # the port's menu keys
-    "menu-invite", "menu-kick", "menu-join", "menu-leave",  # the team menu in game
+    "menu-create", "menu-invite", "menu-kick", "menu-join", "menu-leave",  # the team menu in game
     "menu-invade", "menu-invade-leave", "menu-allow-invaders", "wait-invader",  # invasions
     "trade-give", "trade-stock", "trade-offer", "trade-answer", "expect-held", "wait-trade",
     "trade-socket", "expect-socketed",
@@ -56,6 +56,8 @@ VERBS = {
     "watch-unseen",  # a story NPC never drawn after a load
     "use-lamp", "travel-answer", "expect-rot",  # Kaniel 2026-10-25: the host rules
     "death-mode", "wait-death-mode", "free-camera", "lamp-use",  # Kaniel 2026-10-25: spectating
+    "camera", "live",  # pictures from an exact place, steps given while the game runs
+    "look", "clear",
     "watch-effects", "wait-bullets",  # 2026-10-25: a boss's spells in every game
     # 1.3.2 (BBSC): open teams, codes and quick match from the title; duels between teams.
     "team-open", "team-join-open", "team-wait-open", "team-code-share", "team-join-code",

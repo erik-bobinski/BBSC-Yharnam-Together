@@ -3649,7 +3649,8 @@ bool RunTeamTitleVerb(const AutoplayCommand& command, bool begun, double elapsed
 
 bool RunTeamMenuVerb(const AutoplayCommand& command, bool begun, double elapsed,
                      std::string& failure) {
-    // menu-invite <online id> [timeout], menu-kick <online id> [timeout], menu-join [timeout],
+    // menu-create [timeout] (a team, when there is none: after a server restart), menu-invite
+    // <online id> [timeout], menu-kick <online id> [timeout], menu-join [timeout],
     // menu-leave [timeout]. Invasions: menu-invade [timeout] (in the target's world),
     // menu-invade-leave [timeout] (home), menu-allow-invaders <0|1> [timeout] (the leader's
     // toggle), wait-invader <0|1> [timeout] (an invader in this team's world or not).
@@ -3687,6 +3688,12 @@ bool RunTeamMenuVerb(const AutoplayCommand& command, bool begun, double elapsed,
         if (!done && lobby && lobby->has_team() && ask) {
             asked_at = elapsed;
             TeamLobbyRequest(bbcoop::TeamRequest::INVITE, member);
+        }
+    } else if (command.verb == "menu-create") {
+        done = lobby && lobby->has_team();
+        if (!done && lobby && ask) {
+            asked_at = elapsed;
+            TeamLobbyRequest(bbcoop::TeamRequest::CREATE, {});
         }
     } else if (command.verb == "menu-kick" && !command.args.empty()) {
         const std::string member = BoardMemberOfOnlineId(command.args[0]);
