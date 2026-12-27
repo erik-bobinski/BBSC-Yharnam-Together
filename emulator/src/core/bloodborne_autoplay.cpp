@@ -2815,6 +2815,7 @@ constexpr auto AutoplayVerbs = std::to_array<std::pair<std::string_view, Autopla
     {"title-wait", AutoplayTeamVerb},
     {"title-shot", AutoplayTeamVerb},
     {"title-keys", AutoplayTeamVerb},
+    {"menu-create", AutoplayTeamMenuVerb},
     {"menu-invite", AutoplayTeamMenuVerb},
     {"menu-kick", AutoplayTeamMenuVerb},
     {"menu-join", AutoplayTeamMenuVerb},
