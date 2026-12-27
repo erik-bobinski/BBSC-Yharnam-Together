@@ -44,6 +44,21 @@ pub mod frames {
 
     thread_local!(static SEEN: RefCell<(Option<Instant>, BTreeMap<&'static str, (u32, f32)>)> = const { RefCell::new((None, BTreeMap::new())) });
 
+    thread_local!(static BEGUN: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) });
+
+    /// The whole frame, from its first part's render to its last one's paint: all our work, without the wait
+    /// for the graphics card.
+    pub fn begin() {
+        BEGUN.set(Some(Instant::now()));
+    }
+
+    pub fn end() {
+        if let Some(begun) = BEGUN.take() {
+            let page = SEEN.with_borrow_mut(|(_, parts)| parts.remove("page drawn")).is_some();
+            count(if page { "frame with the page" } else { "frame" }, begun);
+        }
+    }
+
     /// Counts one drawing of PART, which began at START.
     pub fn count(part: &'static str, start: Instant) {
         SEEN.with_borrow_mut(|(since, parts)| {
@@ -409,6 +424,8 @@ impl Render for Echoes {
                     glow(window, x, y, size * 1.8, 10., fade(colour, seen * 0.7));
                     dot(window, x, y, size * 1.05, fade(hex(0xfff8f0), seen * 0.95));
                 }
+                #[cfg(feature = "pictures")]
+                frames::end();
             },
         )
         .absolute()

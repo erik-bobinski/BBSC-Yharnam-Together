@@ -144,9 +144,9 @@ class LookTests(unittest.TestCase):
     def test_home_lists_every_releases_patch_notes(self):
         # Kaniel 2026-10-20: the latest release's notes in the banner, then every earlier one in a row
         self.app.patch_notes = [
-            {'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['Chalices together'], 'known': ['Root chalices']},
-            {'version': '0.3.18-local', 'date': '19 Oct 2026', 'notes': ['Crash reports'], 'known': []},
-            {'version': '0.1.0', 'date': '13 Oct 2026', 'notes': ['First co-op'], 'known': []}]
+            {'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['Chalices together'], 'known': ['Root chalices'], 'leads': [8]},
+            {'version': '0.3.18-local', 'date': '19 Oct 2026', 'notes': ['Crash reports'], 'known': [], 'leads': []},
+            {'version': '0.1.0', 'date': '13 Oct 2026', 'notes': ['First co-op'], 'known': [], 'leads': []}]
         self.app.render_news(launcher.NEWS)
         self.settle()
         texts = self.home_texts()
@@ -157,6 +157,14 @@ class LookTests(unittest.TestCase):
         for stale in (launcher.NEWS['title'], launcher.NEWS['intro']):
             self.assertNotIn(stale, texts, 'the notes stand in its place')
         self.assertLess(joined.index('Crash reports'), joined.index('First co-op'), 'newest first')
+
+    def test_the_first_words_of_a_note_stay_bold_through_the_kept_copy(self):
+        found = bbport_coop.release_notes([{'tag_name': 'v1.6.0', 'published_at': '2026-12-27T08:00:00Z',
+                                            'body': "**What's new**\n\n- **Loading ends.** No more waiting.\n- Plain\n"}])
+        kept = launcher.valid_patch_notes(json.loads(json.dumps(found)))
+        self.assertEqual((kept[0]['notes'], kept[0]['leads']), (['Loading ends. No more waiting.', 'Plain'], [13, 0]))
+        del found[0]['leads']  # as an earlier launcher kept it
+        self.assertEqual(launcher.valid_patch_notes(found)[0]['leads'], [])
 
 
 
@@ -311,6 +319,7 @@ class CoopSettingsTests(unittest.TestCase):
                 self.app.coop_check_server()
                 self.settle()
             self.assertEqual(self.app.coop_server_line.cget('text'), 'Running')
+            self.assertTrue(self.app.server_stop.winfo_ismapped() and not self.app.server_start.winfo_ismapped())
             # 2026-10-22: the server ran while nothing answered the game's port 20443, and the host's
             # game failed to acquire the server information under a green "Running".
             with mock.patch.object(bbport_coop, 'server_state', return_value='no_backend'):
@@ -321,6 +330,7 @@ class CoopSettingsTests(unittest.TestCase):
                 self.app.coop_check_server()
                 self.settle()
             self.assertEqual(self.app.coop_server_line.cget('text'), 'Not running: press Start server to host')
+            self.assertTrue(self.app.server_start.winfo_ismapped() and not self.app.server_stop.winfo_ismapped())
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=False), \
                 mock.patch.object(bbport_coop, 'server_state', return_value='stopped'):
             self.app.coop_check_server()

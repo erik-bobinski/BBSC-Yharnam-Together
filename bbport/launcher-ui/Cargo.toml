@@ -39,3 +39,5 @@ inherits = "release"
 lto = "off"
 incremental = true
 codegen-units = 16
+strip = false
+debug = "line-tables-only"

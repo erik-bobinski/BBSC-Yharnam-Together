@@ -62,6 +62,24 @@ pub struct Launcher {
     emblem: Arc<Image>,
 }
 
+#[cfg(feature = "pictures")]
+fn film(mut file: std::fs::File, frames: u32, start: Instant, window: &mut Window) {
+    use std::io::Write as _;
+    window.on_next_frame(move |window, cx| {
+        match window.render_to_image() {
+            Ok(picture) => drop(file.write_all(picture.as_raw())),
+            Err(error) => return eprintln!("no film: {error:#}"),
+        }
+        if frames > 1 {
+            window.refresh();
+            film(file, frames - 1, start, window);
+        } else {
+            eprintln!("film ended after {:.2} s, {:?}", start.elapsed().as_secs_f32(), window.viewport_size());
+        }
+        let _ = cx;
+    });
+}
+
 fn styled<E: Styled>(element: E, name: &str) -> E {
     let style = text_style(name);
     let element = if style.family == theme::SERIF { element.font_features(theme::level_digits()) } else { element };
@@ -299,8 +317,13 @@ impl Launcher {
                     }
                 }
             }),
+            #[cfg(feature = "pictures")]
+            Order::Film { path, frames } => match std::fs::File::create(&path) {
+                Ok(file) => film(file, frames, Instant::now(), window),
+                Err(error) => eprintln!("no film: {error}"),
+            },
             #[cfg(not(feature = "pictures"))]
-            Order::Shot { .. } | Order::Hover { .. } | Order::Click { .. } | Order::Wheel { .. } | Order::Keys { .. } => {}
+            Order::Film { .. } | Order::Shot { .. } | Order::Hover { .. } | Order::Click { .. } | Order::Wheel { .. } | Order::Keys { .. } => {}
         }
     }
 
@@ -396,7 +419,10 @@ impl Launcher {
             let element = if matches!(first, 'r' | 'b') { element.justify_end() } else { element };
             return element.children(items);
         }
-        let rest = self.packed(rest, cx).flex_1().min_w_0().min_h_0();
+        // What is left goes to the widgets of this run that expand, else to the rest.
+        let taken = kids[..run].iter().any(|kid| matches!(kid.place, Some(Place::Pack { e: true, .. })));
+        let rest = self.packed(rest, cx).min_w_0().min_h_0();
+        let rest = if taken { rest.flex_none() } else { rest.flex_1() };
         let rest = if down { rest.w_full() } else { rest.h_full() };
         match first {
             't' | 'l' => element.children(items).child(rest),
@@ -428,7 +454,9 @@ impl Launcher {
             (true, true) => holder.flex_1().min_h_0(),
             (true, false) => holder.flex_1(),
             (false, true) => holder.flex_none(),
-            (false, false) => holder,
+            // A control keeps its width; text and boxes give way in a narrow window.
+            (false, false) if matches!(kid.kind.as_str(), "label" | "frame" | "entry" | "combo") => holder,
+            (false, false) => holder.flex_none(),
         };
         holder.child(element).into_any_element()
     }
@@ -1200,7 +1228,7 @@ impl Render for Launcher {
             None => div().size_full().flex().items_center().justify_center().pl(px(night::WIDTH)).child(turning(34., theme::LANTERN)),
         };
         #[cfg(feature = "pictures")]
-        night::frames::count("launcher", begun);
+        night::frames::count("page drawn", begun);
         let capture = self.capture;
         styled(div().id("launcher"), "body")
             .size_full()

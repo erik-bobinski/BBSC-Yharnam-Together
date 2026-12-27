@@ -1616,7 +1616,8 @@ def valid_patch_notes(data):
     def texts(value):
         return [t for t in value if isinstance(t, str) and t.strip()] if isinstance(value, list) else []
     return [{'version': r['version'], 'date': r.get('date') if isinstance(r.get('date'), str) else '',
-             'notes': texts(r.get('notes')), 'known': texts(r.get('known'))}
+             'notes': texts(r.get('notes')), 'known': texts(r.get('known')),
+             'leads': [n if isinstance(n, int) else 0 for n in r['leads']] if isinstance(r.get('leads'), list) else []}
             for r in data if isinstance(r, dict) and isinstance(r.get('version'), str) and
             (bbport_coop.version_key(r['version'])[0] or (0,)) >= OWN_SINCE] if isinstance(data, list) else []
 
@@ -1634,16 +1635,13 @@ def fetch_patch_notes():
 
 
 # ---------------------------------------------------------------------------------------------
-# The window, in the colours of the game's team screen and team loading screen: dark slate stone,
-# parchment text, gold frames and ornaments (Kaniel 2026-10-16). Everything that
-# moves goes through Motion; BB_LAUNCHER_ANIMATIONS=0 (or the Animations switch) turns it off.
+# What is in the window. BB_LAUNCHER_ANIMATIONS=0 (or the Animations switch) turns off all that moves there.
 
-# Names of the window's colours (launcher-ui/src/theme.rs has them).
+# Names of its colours (launcher-ui/src/theme.rs has them).
 TEXT, MUTED, DIM, GOLD = 'text', 'muted', 'dim', 'gold'
 OK, BAD, CAUTION = 'ok', 'bad', 'caution'
 
 
-ART_DIR = PORT_DIR / 'launcher' / 'art'  # the pictures shipped beside the launcher
 
 
 def short_path(path, limit=44):
@@ -2025,8 +2023,9 @@ class Launcher:
             row = self.server_row = Frame(icons)
             row.pack(side='left', padx=(8, 0))
             Frame(row, look='line', width=1, height=24).pack(side='left', padx=(0, 14))
-            self.button(row, _('Start server', 'Запустить сервер'), self.coop_start_servers).pack(side='left')
-            self.button(row, _('Stop server', 'Остановить сервер'), self.coop_stop_servers).pack(side='left', padx=(8, 0))
+            self.server_start = self.button(row, _('Start server', 'Запустить сервер'), self.coop_start_servers)
+            self.server_stop = self.button(row, _('Stop server', 'Остановить сервер'), self.coop_stop_servers)
+            self.show_server_button(False)
             self.coop_server_line = self.label(line, '', 'small', MUTED, one_line=True)
             self.coop_server_line.pack(side='left', padx=(0, 14))
         self.busy = Spinner(line, size=16)
@@ -2034,8 +2033,22 @@ class Launcher:
         self.status.pack(side='left', fill='x', expand=True)
         self.footer = footer
 
+    def show_server_button(self, runs):
+        """Start server or Stop server, whichever does something now: both and a line did not fit beside each other."""
+        shown, hidden = (self.server_stop, self.server_start) if runs else (self.server_start, self.server_stop)
+        hidden.pack_forget()
+        shown.pack(side='left')
+
+    def show_update_button(self):
+        """Update, once a newer release is out; not while the game runs, which has to be closed for it."""
+        if self.update_release and not self.process:
+            self.update_button.pack(side='right', padx=(0, 4), after=self.play_button)
+        else:
+            self.update_button.pack_forget()
+
     def set_running(self, running, preparing=False):
         """The footer while the game runs: Stop appears, PLAY rests, a spinner shows during start-up."""
+        self.show_update_button()
         if running:
             self.stop_button.pack(side='right', padx=(0, 4))
             self.play_button.configure(state='disabled')
@@ -2144,7 +2157,7 @@ class Launcher:
         releases = getattr(self, 'patch_notes', None) or []
         latest = releases[0] if releases else None
         points, known = (latest['notes'], latest['known']) if latest else (news['notes'], [])
-        leads = latest.get('leads', []) if latest else []  # none in a copy an earlier launcher kept
+        leads = latest['leads'] if latest else []  # empty in a copy an earlier launcher kept
         if latest:
             news = dict(news, kicker=_('Patch notes'), version=f"v{latest['version']}", date=latest['date'],
                         title=_("What's new in v{}").format(latest['version']), intro='')
@@ -2178,7 +2191,7 @@ class Launcher:
                 head = '   ·   '.join(part for part in (f"v{release['version']}", release['date']) if part)
                 self.label(earlier, head, 'small_bold', GOLD).grid(
                     row=self.next_row(earlier), column=0, columnspan=2, sticky='w', pady=(22, 2))
-                for note, lead in zip(release['notes'], release.get('leads', []) + [0] * len(release['notes'])):
+                for note, lead in zip(release['notes'], release['leads'] + [0] * len(release['notes'])):
                     self.news_point(earlier, self.next_row(earlier), note, lead=lead)
                 for note in release['known']:
                     self.news_point(earlier, self.next_row(earlier), _('Known issue: {}').format(note), MUTED)
@@ -3364,6 +3377,7 @@ class Launcher:
         self.coop_server_line.configure(text=_('Starting…', 'Запуск…'), fg=MUTED)
         host_ip = self.coop['host_ip']
         self.server_starting = True
+        self.show_server_button(True)
 
         def work():
             try:
@@ -3435,6 +3449,7 @@ class Launcher:
                 if self.coop_help is not None:
                     self.ui_calls.put(self.coop_help_refresh_public)
             stopped = bbport_coop.stop_servers(PORT_DIR)
+            self.ui_calls.put(lambda: self.show_server_button(False))
             self.ui_calls.put(lambda: self.coop_server_line.configure(
                 text=_('Stopped ({})', 'Остановлен ({})').format(stopped), fg=MUTED))
         threading.Thread(target=work, daemon=True).start()
@@ -3461,6 +3476,7 @@ class Launcher:
                 text, color = '', MUTED  # a guest's server is the host's
             if not self.server_starting:
                 self.ui_calls.put(lambda: self.coop_server_line.configure(text=text, fg=color))
+                self.ui_calls.put(lambda: self.show_server_button(state != 'stopped'))
         finally:
             self.server_checking = False
 
@@ -5022,8 +5038,7 @@ class Launcher:
             anchor='w', pady=(4, 14))
         buttons = Frame(body)
         buttons.pack(anchor='w')
-        listing = Frame(body, look='box')
-        listing.pack(fill='x', pady=(14, 0))
+        listing = Frame(body, look='box')  # shown once there is a file in it
         note = self.label(body, '', 'small', MUTED, wraplength=620)
         note.pack(anchor='w', pady=(10, 0))
         where = Frame(body)
@@ -5072,6 +5087,10 @@ class Launcher:
                 widget.destroy()
             ticks.clear()
             first = preselect(rows)
+            if rows:
+                listing.pack(fill='x', pady=(14, 0), before=note)
+            else:
+                listing.pack_forget()
             for row in rows:
                 ticks[row['path']] = var = BooleanVar(value=row['path'] in first)
                 var.trace_add('write', refresh)
@@ -5364,8 +5383,7 @@ class Launcher:
             self.update_release = release
             text = _('Update to v{}', 'Обновить до v{}').format(release['version'])
             self.update_button.configure(text=text)
-            if not self.update_button.winfo_manager():
-                self.update_button.pack(side='right', padx=(0, 12), after=self.play_button)
+            self.show_update_button()
             self.update_line.configure(text=_('Version {} is available.', 'Доступна версия {}.').format(
                 release['version']), fg=GOLD)
             if manual:

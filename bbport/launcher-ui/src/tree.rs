@@ -149,6 +149,8 @@ pub enum Order {
     Click { id: Id },
     Wheel { id: Id, lines: f32 },
     Keys { keys: String },
+    /// FRAMES pictures one after another, as raw RGBA in one file.
+    Film { path: String, frames: u32 },
 }
 
 #[derive(Debug, Deserialize)]

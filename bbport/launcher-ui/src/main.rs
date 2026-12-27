@@ -28,6 +28,8 @@ use night::{Echoes, Night, Stage};
 use view::{CAPTION, Launcher};
 
 const TITLE: &str = "syan's Better Co-op";
+/// The width of the minimize, maximize and close buttons, as Windows has them.
+const BUTTON: f32 = 46.;
 
 /// The whole window: the night, the launcher over it, the echoes over both, and the window's buttons.
 /// Each is drawn again only when it changed itself.
@@ -39,10 +41,12 @@ struct Root {
 
 impl Render for Root {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "pictures")]
+        night::frames::begin();
         let whole = || StyleRefinement::default().absolute().size_full();
         let button = |area: WindowControlArea, icon: &'static str| {
             let close = area == WindowControlArea::Close;
-            div().id(icon).w(px(46.)).h(px(CAPTION)).flex().items_center().justify_center().window_control_area(area)
+            div().id(icon).w(px(BUTTON)).h(px(CAPTION)).flex().items_center().justify_center().window_control_area(area)
                 .text_color(theme::MUTED)
                 .hover(|style| style.bg(if close { theme::hex(0xc4372f).into() } else { theme::veil(0.10) }))
                 .child(svg().data(&theme::icon(icon)).size(px(16.)).text_color(theme::hex(0xd8d1e4)))
@@ -53,8 +57,9 @@ impl Render for Root {
             .relative()
             .bg(theme::PAGE)
             .child(self.night.clone())
-            .child(div().absolute().top_0().left_0().right_0().h(px(CAPTION)).window_control_area(WindowControlArea::Drag))
             .child(self.launcher.clone().cached(whole()))
+            // Over the launcher: also the co-op page and a dialog can be dragged by it.
+            .child(div().absolute().top_0().left_0().right(px(3. * BUTTON)).h(px(CAPTION)).window_control_area(WindowControlArea::Drag))
             .child(self.echoes.clone())
             .child(
                 div().absolute().top_0().right_0().flex()
