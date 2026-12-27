@@ -627,6 +627,13 @@ void SetSpectateCamera(u32 handle, std::string_view name);
 void CoopCameraTurn(float x, float y);
 bool ToggleFreeCameraNow(bool forced);
 bool FreeCameraOn();
+// The rig's camera (bloodborne_autoplay.cpp, camera): held where it is put, over every other one,
+// with no hint on the screen. `fov` in radians, up to down; 0 the game's own. Nothing: gone.
+struct PlacedCamera {
+    std::array<float, 3> at{};
+    float heading = 0.0f, pitch = 0.0f, fov = 0.0f;
+};
+void PlaceCamera(const std::optional<PlacedCamera>& camera);
 
 void TickAutoplay();
 // The rig's watch-unseen check (bloodborne_autoplay.cpp), after the co-op tick.

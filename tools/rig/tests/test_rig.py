@@ -56,6 +56,8 @@ VERBS = {
     "watch-unseen",  # a story NPC never drawn after a load
     "use-lamp", "travel-answer", "expect-rot",  # Kaniel 2026-10-25: the host rules
     "death-mode", "wait-death-mode", "free-camera", "lamp-use",  # Kaniel 2026-10-25: spectating
+    "camera", "live",  # pictures from an exact place, steps given while the game runs
+    "look", "clear",
     "watch-effects", "wait-bullets",  # 2026-10-25: a boss's spells in every game
     # 1.3.2 (BBSC): open teams, codes and quick match from the title; duels between teams.
     "team-open", "team-join-open", "team-wait-open", "team-code-share", "team-join-code",
