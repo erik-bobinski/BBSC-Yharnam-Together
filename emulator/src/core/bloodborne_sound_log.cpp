@@ -78,9 +78,40 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
     }
 }
 
+// EventSystemI::update (slot 17 of its vtable, 0x052CEAD0): push rbp; mov rbp, rsp; push r15; push
+// r14; push r13; push r12; push rbx; sub rsp, 0x18. The game's one call a frame, on its own thread.
+constexpr u64 SoundUpdateOffset = 0x00D1E250;
+constexpr std::array<u8, 17> SoundUpdate{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41,
+                                         0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xEC, 0x18};
+SoundSteps sound_steps;
+
+// True: no update this frame, and the game hears that it went well (0).
+bool PS4_SYSV_ABI SkipSoundUpdate(u64, const GuestRegisterSnapshot*) {
+    return !sound_steps.Runs(std::chrono::duration_cast<std::chrono::microseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count());
+}
+
 } // namespace
 
 namespace Coop {
+
+void InstallSoundSteps(u64 base, u64 image_size) {
+    const char* setting = std::getenv("BB_SOUND_STEPS"); // 0: an update a frame, as the game asks
+    if (setting != nullptr && *setting == '0') {
+        LOG_INFO(Debug, "Bloodborne sounds step once a frame (BB_SOUND_STEPS=0)");
+        return;
+    }
+    if (SoundUpdateOffset + SoundUpdate.size() > image_size ||
+        !InstallCoopHook(reinterpret_cast<void*>(base + SoundUpdateOffset), SoundUpdate, 0,
+                         SkipSoundUpdate)) {
+        LOG_ERROR(Debug, "Bloodborne sound update hook unavailable; layered sounds are hollow "
+                         "above 30 FPS");
+        coop_features.Skipped("sound steps", SiteFailure(base, image_size, SoundUpdateOffset));
+        return;
+    }
+    coop_features.On("sound steps");
+}
 
 void InstallSoundLog(u64 base, u64 image_size) {
     if (SoundStartOffset + SoundStart.size() > image_size ||

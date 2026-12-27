@@ -114,6 +114,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"packet guard", false},
     {"co-op camera", false},
     {"sound log", false},
+    {"sound steps", false},
     {"boss fight deaths", false},
     {"boss tempo", false},
     {"shared dream rolls", false},
@@ -531,6 +532,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     // FMOD's EventI::start and getInfo: the sounds a bug report lists.
     {"sound start", "sound log", CoopSiteKind::Hook, 0x00DDCA00,
      "55 48 89 E5 41 57 41 56 53 48 83 EC 28"},
+    {"sound update", "sound steps", CoopSiteKind::Hook, 0x00D1E250,
+     "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC 18"},
     {"sound info", "sound log", CoopSiteKind::Call, 0x00DDBA30,
      "55 48 89 E5 41 57 41 56 41 55 41 54 53"},
     // Event command 2004:8, before its call of the add-effect virtual.

@@ -2005,6 +2005,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallTrading(base, image_size);
     InstallCoopCamera(base, image_size);
     InstallSoundLog(base, image_size);
+    InstallSoundSteps(base, image_size);
     InstallLoadWatch(base, image_size);
     InstallSharedDreamRolls(base, image_size);
     StartSaveBackups();
