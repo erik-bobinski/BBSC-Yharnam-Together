@@ -38,7 +38,9 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 18 | [A guest can talk to Brador only while the host stands there](#18-a-guest-can-talk-to-brador-only-while-the-host-stands-there) | not tried yet, cause read from the scripts | a little, no talk |
 | 19 | [Sent back to the Dream on arrival](#19-sent-back-to-the-dream-on-arrival) | not tried yet, cause proven by the logs | a little, travel again |
 | 20 | [Living Failures: a guest misses the revived ones and the purple sky](#20-living-failures-a-guest-misses-the-revived-ones-and-the-purple-sky) | not tried yet, cause read from the scripts | **yes, a guest can hardly help in the fight** |
-| 21 | [Found by reading the code, not tested](#21-found-by-reading-the-code-not-tested) | - | - |
+| 21 | [Crash: the connection to the graphics card is lost](#21-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
+| 22 | [A long thin triangle across the Hunter's Dream](#22-a-long-thin-triangle-across-the-hunters-dream) | not yet, seen once | no, only looks wrong |
+| 23 | [Found by reading the code, not tested](#23-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -393,7 +395,10 @@ loads (`LampTripsLeftOn`).
 **Cause, from the scripts and the guest's two reports.** Two m35_00 events ask for a player of type 0 (4:3), which a
 guest is not, so they do their work in the host's game only:
 - 13505662 switches on the generators 3503814-3503817 (2003:3), which bring dead failures (3500851-3500854) back. In the
-  guest's log each of the four died once and never came back; the host's kills and unkills of them went on.
+  guest's log each of the four died once and never came back. In the host's log of the same fight they came back nine
+  times in a minute and a half.
+  Bringing back on a guest what the host's generator brought back exists already (`BroughtBackByTheHost`), but it leaves
+  out boss-sized enemies (`IsBossSized`), and the failures count as such.
 - 13504865 gives the local player SpEffect 8035 and switches on the map effect 3503854 (2006:2) while a failure casts.
 
 **Fix idea:** let both run for a guest, each game its own (as `let_guests_wake_ambushes` and `LOCAL_EVENTS` do). For the
@@ -402,7 +407,34 @@ Then list every event with a 4:3 type 0 check that draws or spawns something: mo
 **Reproduce:** two players, the guest watches the failures rise and the sky during the meteors.
 **Evidence:** the guest's F9 reports of 23:07:59 and 23:09:14, `EVIDENCE/evidence/issues/living-failures`.
 
-## 21. Found by reading the code, not tested
+## 21. Crash: the connection to the graphics card is lost
+
+2026-12-26 23:15:02, build `80cbfc5c` (1.6.0-test.8), guest, in the Hunter's Dream: the game closed.
+**Known:** the log ends with "Device lost during submit" (`vk_scheduler.cpp:1102`, thread `bb:VkRecorder1`). The graphics
+driver gave up on our device, and the port stops then. RTX 5070, driver 621.14, about 46 frames/s before it, no graphics
+error in the 10 minutes before. Seen once. This is not bug 17, although that game also had many leaked blocks
+(95,644 at 23:09).
+**Not known:** why. A command of ours the card could not finish, a driver reset, an unstable card or another program can all
+do this. The overlay of Overwolf was loaded into that game (`ow-graphics-vulkan.dll`); nothing shows it is the cause.
+**Next:** read the lines after `GPU: device lost` in that run's console log (`user/log/older`): `ReportDeviceLost` prints
+what the driver says about the fault there. Windows' event log shows whether the driver was reset at that time.
+**Evidence:** `EVIDENCE/evidence/crash-guest-1226-2315` (dump and log, without the console).
+
+## 22. A long thin triangle across the Hunter's Dream
+
+2026-12-26 23:14, build `80cbfc5c` (1.6.0-test.8): a thin bluish line runs diagonally across the picture and stays in its
+place in the world. Seen once, only looks wrong.
+**Known:** one map object (`m21_00_00_00_000010.flver.dcx`) has two wrong bytes in its index data in the game's own memory,
+61 bytes apart: 0x3f instead of 0x00 (index 231 reads 16260 instead of 132, which pulls one corner far away) and 0xd3
+instead of 0x47. The file on disk is right, and so are the object's vertices. 98 other objects of the map have no
+wrong bytes.
+**Not known:** what wrote them: the game, the port or the loading. *Guess:* the same kind of damage as bug 1, where a
+command list in the game's memory was broken.
+**For now:** leaving the area and coming back should load the object again (not tested).
+**Next:** compare the map objects in memory with their files after each load, to catch the moment it happens.
+**Evidence:** `EVIDENCE/evidence/issues/dream-line`.
+
+## 23. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
