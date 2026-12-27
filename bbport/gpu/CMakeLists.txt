@@ -471,6 +471,10 @@ target_link_libraries(cache-storage-test PRIVATE bbgpu)
 if (WIN32)
     target_link_libraries(cache-storage-test PRIVATE onecore) # CreateFileMapping2, used by the library's memory code
 endif()
+# The guest's writes next to the GPU's (buffer_cache/twin_runs.h).
+add_executable(twin-runs-test EXCLUDE_FROM_ALL ../tests/test_twin_runs.cpp)
+target_compile_options(twin-runs-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(twin-runs-test PRIVATE shadps4)
 add_executable(pm4-resync-test EXCLUDE_FROM_ALL ../tests/test_pm4_resync.cpp)
 target_compile_options(pm4-resync-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(pm4-resync-test PRIVATE ..)

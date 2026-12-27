@@ -39,7 +39,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 19 | [Sent back to the Dream on arrival](#19-sent-back-to-the-dream-on-arrival) | not tried yet, cause proven by the logs | a little, travel again |
 | 20 | [Living Failures: a guest misses the revived ones and the purple sky](#20-living-failures-a-guest-misses-the-revived-ones-and-the-purple-sky) | not tried yet, cause read from the scripts | **yes, a guest can hardly help in the fight** |
 | 21 | [Crash: the connection to the graphics card is lost](#21-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
-| 22 | [A long thin triangle across the Hunter's Dream](#22-a-long-thin-triangle-across-the-hunters-dream) | not yet, seen once | no, only looks wrong |
+| 22 | [Shapes torn into streaks, lines and flickering sheets](#22-shapes-torn-into-streaks-lines-and-flickering-sheets) | not tried yet, cause read from three reports | **yes, strong flashing** |
 | 23 | [Headstones do nothing after a guest takes over as host](#23-headstones-do-nothing-after-a-guest-takes-over-as-host) | not tried yet, cause read from the report | a little, travel by the map |
 | 24 | [Found by reading the code, not tested](#24-found-by-reading-the-code-not-tested) | - | - |
 
@@ -421,19 +421,33 @@ do this. The overlay of Overwolf was loaded into that game (`ow-graphics-vulkan.
 what the driver says about the fault there. Windows' event log shows whether the driver was reset at that time.
 **Evidence:** `EVIDENCE/evidence/crash-guest-1226-2315` (dump and log, without the console).
 
-## 22. A long thin triangle across the Hunter's Dream
+## 22. Shapes torn into streaks, lines and flickering sheets
 
-2026-12-26 23:14, build `80cbfc5c` (1.6.0-test.8): a thin bluish line runs diagonally across the picture and stays in its
-place in the world. Seen once, only looks wrong.
-**Known:** one map object (`m21_00_00_00_000010.flver.dcx`) has two wrong bytes in its index data in the game's own memory,
-61 bytes apart: 0x3f instead of 0x00 (index 231 reads 16260 instead of 132, which pulls one corner far away) and 0xd3
-instead of 0x47. The file on disk is right, and so are the object's vertices. 98 other objects of the map have no
-wrong bytes.
-**Not known:** what wrote them: the game, the port or the loading. *Guess:* the same kind of damage as bug 1, where a
-command list in the game's memory was broken.
-**For now:** leaving the area and coming back should load the object again (not tested).
-**Next:** compare the map objects in memory with their files after each load, to catch the moment it happens.
-**Evidence:** `EVIDENCE/evidence/issues/dream-line`.
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), one session of one player, 90 FPS:
+- 23:14, Hunter's Dream: a thin bluish line diagonally across the picture, in one place in the world.
+- 23:26, garden after the Living Failures (m35_00): about 75 small debris shapes drawn as long parallel streaks.
+- 23:31, same place: the same shapes flash across the whole screen, many times a second.
+**For now:** leave the area and load it again, so the shape loads anew (likely, not tested). `BB_GPU_WRITE_TWINS=0` turns
+the cause off, for a test.
+
+**Cause, from the reports:** `BB_GPU_WRITE_TWINS` (`buffer_cache.cpp`, on by default in `run.py`). The game writes into memory
+the GPU wrote before; the port keeps the older bytes (the "twin") and uploads only what differs from them. It compared
+byte by byte, so a new byte equal to the old one counted as not written, and the GPU's leftover byte stayed.
+- 23:26: the index list `0x1143947b00` (36 indices, 14 corners) is right in the game's memory. The GPU's copy has 5 wrong
+  bytes, each a 0 high byte: 0 became 23808. Its vertices have 7 more. All 12 are in words whose other bytes did arrive.
+- 23:31: the same 5 wrong bytes are now in the game's memory too. Reading back from the GPU (`DownloadMemory`) uses the
+  same comparison and wrote them there. The wrong corners lie in memory that changes all the time: the flashing.
+- 23:14: two wrong bytes in the index list of `m21_00_00_00_000010.flver.dcx`, in the game's memory, the file is right.
+  That is the state after the read-back; *likely* the same cause.
+**Fix written, not tested in game:** a word (4 bytes, the least a shader writes) with one changed byte counts as written
+(`twin_runs.h`, `twin-runs-test`; the test fails with the old rule).
+**Left open:** a whole word that happens to equal the old one is still kept. Forgetting what the GPU wrote once the game
+frees the memory would cover that too (`NoteFreshRange` does so, but only with `BB_GUEST_IN_PLACE`).
+**Reproduce:** not tried yet. Load areas over each other for long at 90 FPS, and count index lists that reach past their
+corners on the GPU (`tools/re/glitch_draws.py`: "indices past"), with the old and the new rule.
+*Guess:* bug 1 (commands broken in the game's memory) could come from the same read-back. Its list lacks whole pieces, which
+this does not explain.
+**Evidence:** `EVIDENCE/evidence/issues/dream-line`, `EVIDENCE/evidence/issues/streaks`.
 
 ## 23. Headstones do nothing after a guest takes over as host
 
