@@ -35,7 +35,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 15 | [Brador attacks from one player's game only](#15-brador-attacks-from-one-players-game-only) | not tried yet, seen once | yes, he cannot be hit |
 | 16 | [A door throws a teammate up for a moment](#16-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 17 | [Crash on a trip after hours of play](#17-crash-on-a-trip-after-hours-of-play) | not tried yet, seen once | **yes, the game closes** |
-| 18 | [Found by reading the code, not tested](#18-found-by-reading-the-code-not-tested) | - | - |
+| 18 | [A guest can talk to Brador only while the host stands there](#18-a-guest-can-talk-to-brador-only-while-the-host-stands-there) | not tried yet, cause read from the scripts | a little, no talk |
+| 19 | [Found by reading the code, not tested](#19-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -341,7 +342,26 @@ at 30 and 90 FPS, alone and with a second player, and compare the growth.
 **Fix ideas:** give the blocks back where they are forgotten; until then a bigger pool for that list.
 **Evidence:** `EVIDENCE/evidence/crash-1226-2244` (dump, log, `lst.py` reads the list from the dump).
 
-## 18. Found by reading the code, not tested
+## 18. A guest can talk to Brador only while the host stands there
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), Brador's cell (m35_00, near -330 1497 -790). The guest talked to him
+through the door. Once the host had walked away, the talk prompt only flashed and pressing the button did nothing.
+**For now:** the host comes to the door too.
+
+**Cause, from the scripts and the guest's report**
+- His talk (`t350505`, entity 3500901) works through the door while flag 73500410 is on: "the player is close". m35_00
+  event 13500942 turns it on inside region 3502902 and off outside.
+- That event ends at once for a player who is not of type 0 (4:3, then 1000:2), so it runs in the host's game only. The
+  flag reaches the guest by the game's flag sync and says where the *host* stands.
+- In the report the flag went off as the host left. From then on the guest's talk started over about 25 times a second
+  (flag 73500414 in the log).
+
+**Fix idea:** as for the shop messengers: let 13500942 run for a guest, each game's own (`LOCAL_EVENTS`), and make flag
+73500410 per player. Then look for other talks with a "player is close" flag; `near.py` lists events of that shape.
+**Reproduce:** host and guest at the cell door, the host walks away, the guest talks.
+**Evidence:** `EVIDENCE/evidence/issues/brador-talk`.
+
+## 19. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
