@@ -292,14 +292,15 @@ Seen again 25 minutes later after a trip to the Dream; Brador stands there, visi
   The hits are off in both games (a plain switch, no such check), so nobody can hit him.
 - He did not invade: neither player has goods 4015, and flags 13505910 and 13505911 never came on.
 
-**Not known:** why his AI does not keep its order 30 when the guest's game runs him. The order goes to the AI object,
-or to the network controller while another game runs him (`0x01318670`).
+- The effect is also what holds him back: his AI (`006520_battle.lua`) only waits while he has 5560. Without it he
+  attacks as soon as the guest's game runs him, which is when the host walks away.
+
 **For now, not tested:** the guest takes the lamp first and the host follows once the guest is in.
 **Reproduce:** two players without the key, the host loads the Nightmare Grand Cathedral lamp 15 s before the guest,
 both walk down. Then the other way round.
 **Fix idea:** on a guest, a script's effect on an enemy (2004:8, handler `0x017BAB93`) is applied in this game only,
-as the function's fifth argument (r8b = 1) does: no check and nothing sent. The same script runs in every game. Then
-look at the AI order. Other enemies that wait with an effect profit too.
+as the function's fifth argument (r8b = 1) does: no check and nothing sent. The same script runs in every game.
+Other enemies that wait with an effect profit too.
 **Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122`, `guest-2140` are the guest's), `EVIDENCE/issues/ghost`
 (`cases.py` disassembles a script command, `par.py` prints an event with its values).
 
