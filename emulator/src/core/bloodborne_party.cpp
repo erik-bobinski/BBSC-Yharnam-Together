@@ -1633,6 +1633,20 @@ std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s
     return clear;
 }
 
+std::vector<s32> LampTripsLeftOn(const std::function<bool(s32)>& on) {
+    constexpr s32 LampTripBase = 70000100; // 7MMM01LL: map code MMM, lamp LL
+    std::vector<s32> left;
+    for (s32 map = LampMapFirst; map <= LampMapLast; ++map) {
+        for (s32 lamp = 0; lamp < LampsPerMap; ++lamp) {
+            const s32 flag = LampTripBase + map * 10000 + lamp;
+            if (IsLampTravelFlag(flag) && on(flag)) {
+                left.push_back(flag);
+            }
+        }
+    }
+    return left;
+}
+
 bool IsBulkFlagChange(size_t changed_flags) {
     return changed_flags > 64;
 }

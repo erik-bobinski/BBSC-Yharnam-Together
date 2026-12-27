@@ -957,6 +957,25 @@ void ClearStuckDollLevelUpFlag() {
              DollLevelUpFlag, GetCurrentPackedMap());
 }
 
+// See LampTripsLeftOn: before the map's events start, or the lamp's takes the player to the Dream.
+void ClearLampTripsLeftOn() {
+    if (!party_controller) {
+        return;
+    }
+    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    std::string cleared;
+    for (const s32 flag : LampTripsLeftOn(EventFlagOn)) {
+        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
+        cleared += fmt::format(" {}", flag);
+    }
+    if (!cleared.empty()) {
+        LOG_INFO(Debug,
+                 "Bloodborne party: trips to the Dream left on by a guest's lamp trip cleared as "
+                 "map {:#x} loads:{}",
+                 GetCurrentPackedMap(), cleared);
+    }
+}
+
 namespace {
 
 void TakeWorldBeforeMapItems() {
@@ -964,6 +983,7 @@ void TakeWorldBeforeMapItems() {
     RepairRitualAltars();
     ClearLightRequestsThatLitNothing();
     ClearStuckDollLevelUpFlag();
+    ClearLampTripsLeftOn();
     static std::chrono::steady_clock::time_point last{};
     static OncePerTrip trip_load;
     const auto now = std::chrono::steady_clock::now();

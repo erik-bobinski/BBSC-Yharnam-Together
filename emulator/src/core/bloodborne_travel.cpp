@@ -456,6 +456,9 @@ void PS4_SYSV_ABI RestInsteadOfLampTravel(u64, GuestRegisterSnapshot* registers)
             guest_lamp_touch_at = now + std::chrono::milliseconds{500};
             guest_lamp_trip_at = now + std::chrono::seconds{3};
             guest_trip_point = HuntersDreamWarpPoint;
+            // The flag stays off: event 7200, which turns it off again, ends for a client, and it
+            // took the player to the Dream the next time it hosted (LampTripsLeftOn).
+            registers->rax = reinterpret_cast<u64>(no_talk_flag_range.data());
         }
         return;
     }

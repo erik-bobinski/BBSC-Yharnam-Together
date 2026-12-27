@@ -36,7 +36,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 16 | [A door throws a teammate up for a moment](#16-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 17 | [Crash on a trip after hours of play](#17-crash-on-a-trip-after-hours-of-play) | not tried yet, seen once | **yes, the game closes** |
 | 18 | [A guest can talk to Brador only while the host stands there](#18-a-guest-can-talk-to-brador-only-while-the-host-stands-there) | not tried yet, cause read from the scripts | a little, no talk |
-| 19 | [Found by reading the code, not tested](#19-found-by-reading-the-code-not-tested) | - | - |
+| 19 | [Sent back to the Dream on arrival](#19-sent-back-to-the-dream-on-arrival) | not tried yet, cause proven by the logs | a little, travel again |
+| 20 | [Found by reading the code, not tested](#20-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -361,7 +362,26 @@ through the door. Once the host had walked away, the talk prompt only flashed an
 **Reproduce:** host and guest at the cell door, the host walks away, the guest talks.
 **Evidence:** `EVIDENCE/evidence/issues/brador-talk`.
 
-## 19. Found by reading the code, not tested
+## 19. Sent back to the Dream on arrival
+
+Seen many times, also with the original BBSC. 2026-12-26, build `80cbfc5c` (1.6.0-test.8): the host travelled to the
+Research Hall lamp by the map, knelt down at once without a button pressed, and was in the Hunter's Dream.
+**For now:** travel again. It happens once per lamp.
+
+**Cause, proven by the host's log**
+- A lamp's "travel to the Hunter's Dream" sets a flag (7MMM01LL, here 73500100). Common event 7200 turns it off and
+  makes the trip, but ends for a client. A guest's trip is made by our code (`RestInsteadOfLampTravel`), so the
+  flag stayed on, in the save too.
+- That player had used this lamp as a guest 73 minutes earlier. Now a host, the event ran as the map loaded, found the
+  flag on and made the trip.
+- Both players' saves had three more of these on: 72500101, 73200103, 73400102 and 72600101, 72600102, 73300101.
+
+**Fix, written, not tested in a game:** a guest's trip no longer sets the flag, and flags left on are cleared as any map
+loads (`LampTripsLeftOn`).
+**Reproduce:** a guest takes a lamp to the Dream, both leave the team, that player hosts and travels to the same lamp.
+**Evidence:** `EVIDENCE/evidence/issues/lamp-bounce`.
+
+## 20. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when

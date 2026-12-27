@@ -1147,6 +1147,12 @@ bool RefusesLampLight(s32 flag, std::optional<bool> lamp_character_off);
 // (its active flag off): the request lit nothing, or it came from another player's world. Cleared
 // as the map loads, so its event 7100 lights the lamp again.
 std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s32)>& on);
+// The lamps' "travel to the Hunter's Dream" flags that are on as a map loads (IsLampTravelFlag,
+// every map's: a map's neighbours load with it). Common event 7200 turns one off as it makes the
+// trip, but ends for a client, so a guest's lamp trip left it on, in its save too. Once that player
+// hosted (or played alone) and the lamp's map loaded, the event took it to the Dream at once
+// (2026-12-26: 73 minutes after the guest's trip). A trip still under way has its flag off by then.
+std::vector<s32> LampTripsLeftOn(const std::function<bool(s32)>& on);
 // Kaniel's playtest 2026-10-25: right after the team connected nobody could level up at the
 // Doll. Her talk (m21_00 t210304) sets 6700 as her level-up menu opens and plays only her words
 // while it is on; the team's world held the host's 6700 on and put it in every save. No talk is
