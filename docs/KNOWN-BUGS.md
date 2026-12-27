@@ -32,7 +32,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 12 | [Chalice shop messengers rise again and again](#12-chalice-shop-messengers-rise-again-and-again) | not tried, cause read from the event files | no, animation and sound only |
 | 13 | [Some sounds play twice](#13-some-sounds-play-twice) | not tried yet | a little, a boss sounds wrong |
 | 14 | [A teammate who joins stays invisible](#14-a-teammate-who-joins-stays-invisible) | not tried yet, seen a few times | yes, until a rejoin |
-| 15 | [Found by reading the code, not tested](#15-found-by-reading-the-code-not-tested) | - | - |
+| 15 | [Brador attacks from one player's game only](#15-brador-attacks-from-one-players-game-only) | not tried yet, seen once | yes, he cannot be hit |
+| 16 | [Found by reading the code, not tested](#16-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -272,7 +273,35 @@ slow the guest's load to more than 15 s. Look at the host's screen: the logs say
 **Not in the report:** `memory.bin` leaves out the heap with the characters, so their state is not saved.
 **Evidence:** `EVIDENCE/evidence/issues/invisible-1226`.
 
-## 15. Found by reading the code, not tested
+## 15. Brador attacks from one player's game only
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), the corridor below the Nightmare Grand Cathedral
+(m35_00, about -375 1513 -790). **What the players see:** the guest sees Brador and is attacked, the host sees
+only a wisp of smoke. Both are hit, neither can hit him. He stops while the host is near and attacks again once
+the host walks away.
+
+**Known, from the scripts and the host's three reports**
+- He is entity 3500936 (character 0x1003c008). m35_00 event 13505902 keeps him waiting: invisible (SpEffect
+  5560), invincible, hits off. He comes once *the local player* holds goods 4015 (Underground Cell Inner
+  Chamber Key), flag 13505910 is on (event 13505900, the same key) and the player walks through the corridor.
+- In the host's game he still waited: flags 13505910-13505913 and 1730 (his death) are off, and the
+  host's world posts him as on, with his hits off (bits 0x10).
+
+**Likely**
+- The guest has the key and the host has not, so he came in the guest's game only.
+- The nearer player's game runs an enemy: near the host he stands still, away from the host the guest's game runs him.
+- `HitsLikeTheHost` gives the guest's copy the host's "hits off", and `HostNearStates` keeps it after the
+  host has left, so the guest's hits do not count either.
+
+**Not known:** how he started in the guest's game. Both events also want the player to be of type 0 (4:3), which a
+white phantom is not. He also stands where he invades, so he may never have been put into waiting there. The
+guest's log tells: look for `characters' hits like the host has them` and the flags above.
+**Fix idea:** one answer for the team: he comes in every game once he comes in the host's, or once any member has
+the key; never in a guest's alone. Look for other hunters whose event asks for the local player's items (3:4).
+**Reproduce:** two players in that corridor, the key only with the guest (`trade-stock goods:4015 1`).
+**Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (host's reports, `par.py` prints an event with its values).
+
+## 16. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
