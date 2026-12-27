@@ -6,7 +6,7 @@ name: Deploy files
 
 on:
   push:
-    branches: [main, hosted-server]
+    branches: [hosted-server]
     paths:
       - server/**
       - backend/ss_info_template.xml
