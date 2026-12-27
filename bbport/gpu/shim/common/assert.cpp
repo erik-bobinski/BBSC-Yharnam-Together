@@ -9,6 +9,9 @@
 // bb-probe (probe.c): set while the port restarts itself through run.sh. The device fd is closed
 // before exec; Vulkan calls failing then are not errors: this thread waits for the exec instead.
 extern "C" __attribute__((weak)) volatile int runtime_restarting; // absent in the tests
+// bbport: user/log/crash-*.txt, .dmp and -before.txt, as for a crash: a check that stopped the game
+// left one line in the log and nothing about who failed it (a guest's game, 2026-12-25).
+extern "C" __attribute__((weak)) void bbcoop_crash_report(void* exception_pointers);
 
 // bbport: set by the pipeline cache. A speculative shader translation (draw preparation ahead
 // of the GPU thread) reads descriptors the game may still be rewriting; a check failing on such
@@ -27,6 +30,9 @@ void assert_fail_impl() {
     }
     std::fflush(stdout);
     std::fputs("STOP: GPU library assertion failed (see GPU log above)\n", stderr);
+    if (&bbcoop_crash_report) {
+        bbcoop_crash_report(nullptr);
+    }
     std::_Exit(23);
 }
 

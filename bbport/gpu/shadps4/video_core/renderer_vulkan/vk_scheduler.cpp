@@ -355,6 +355,21 @@ void Scheduler::TraceDirectRecording(void* caller) {
     callers.clear();
 }
 
+void Scheduler::NoteLargeRecordData(size_t bytes) {
+    // No command of the game needs this much: a size read from freed memory.
+    constexpr size_t Unlikely = size_t{256} << 20;
+    if (bytes > Unlikely) {
+        LOG_CRITICAL(Render_Vulkan, "{} bytes of data for one recorded command", bytes);
+    }
+    ASSERT(bytes <= Unlikely);
+    static std::atomic<u32> notes{0};
+    if (notes.fetch_add(1, std::memory_order_relaxed) < 20) {
+        LOG_WARNING(Render_Vulkan,
+                    "{} bytes of data for one recorded command, more than a chunk of {} holds",
+                    bytes, RecordChunk::Capacity);
+    }
+}
+
 std::unique_ptr<RecordChunk> Scheduler::AcquireChunk() {
     std::scoped_lock lk{recorder_mutex};
     if (free_chunks.empty()) {

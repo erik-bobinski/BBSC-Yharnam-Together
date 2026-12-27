@@ -620,6 +620,7 @@ public:
         }
         last = command;
         used = offset + sizeof(Command);
+        spilling = false;
         PrefetchAhead();
         return true;
     }
@@ -635,6 +636,34 @@ public:
         return storage + offset;
     }
 
+    /// Room kept for the command that uses the data stored before it.
+    static constexpr size_t CommandRoom = 1024;
+    [[nodiscard]] static constexpr bool Fits(size_t bytes) noexcept {
+        return bytes + CommandRoom <= Capacity;
+    }
+
+    /// Room for `bytes` of the next command's data and the command. False: take the next chunk
+    /// first. More than a chunk holds goes beside it (`spill`), until that command is pushed.
+    [[nodiscard]] bool Reserve(size_t bytes) noexcept {
+        const bool fits = Fits(bytes);
+        if (Capacity - used < (fits ? bytes : 0) + CommandRoom) {
+            return false;
+        }
+        spilling = spilling || !fits;
+        return true;
+    }
+    [[nodiscard]] bool Spilling() const noexcept {
+        return spilling;
+    }
+
+    /// Reserved storage for a command's data, which lives as long as the chunk's commands.
+    void* Store(size_t bytes, size_t align) {
+        if (spilling) {
+            return spill.emplace_back(std::make_unique<std::byte[]>(bytes)).get();
+        }
+        return Allocate(bytes, align);
+    }
+
     void Execute(vk::CommandBuffer cmdbuf) {
         for (CommandBase* command = first; command;) {
             CommandBase* const next = command->next;
@@ -644,6 +673,8 @@ public:
         }
         first = last = nullptr;
         used = 0;
+        spill.clear();
+        spilling = false;
     }
 
     [[nodiscard]] bool Empty() const noexcept {
@@ -690,6 +721,8 @@ private:
     size_t used = 0;
     CommandBase* first{};
     CommandBase* last{};
+    std::vector<std::unique_ptr<std::byte[]>> spill;
+    bool spilling = false;
 };
 
 class Scheduler {
@@ -877,11 +910,21 @@ public:
         if (!IsRecordingDeferred()) {
             return;
         }
-        ASSERT(bytes + 1024 <= RecordChunk::Capacity);
-        if (RecordChunk::Capacity - CurrentChunk().Size() < bytes + 1024) {
+        // bbport: more than a chunk holds (a flush of over 1354 image barriers; each mip and
+        // layer of a texture can bring its own, Image::GetBarriers) stopped the game here: a
+        // guest's, seconds after a wipe's reload (2026-12-25). It goes beside the chunk.
+        if (!RecordChunk::Fits(bytes)) {
+            NoteLargeRecordData(bytes);
+        }
+        if (!CurrentChunk().Reserve(bytes)) {
             RetireChunk();
+            const bool reserved = CurrentChunk().Reserve(bytes);
+            ASSERT(reserved);
         }
     }
+
+    /// Says in the log that a command's data did not fit a chunk, the first few times.
+    static void NoteLargeRecordData(size_t bytes);
 
     /// Copies `data` into recording storage that lives until the command that uses it has
     /// been recorded (the same chunk). With threaded recording off, returns `data` itself.
@@ -893,8 +936,12 @@ public:
         }
         // Room for the data and the command that follows it, so both stay in one chunk.
         const size_t bytes = data.size_bytes();
-        ReserveRecordData(bytes + alignof(T));
-        auto* dst = static_cast<T*>(CurrentChunk().Allocate(bytes, alignof(T)));
+        // A command's spans reserved together (ReserveRecordData) spill together.
+        if (!CurrentChunk().Spilling()) {
+            ReserveRecordData(bytes + alignof(T));
+        }
+        static_assert(alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+        auto* dst = static_cast<T*>(CurrentChunk().Store(bytes, alignof(T)));
         std::memcpy(dst, data.data(), bytes);
         return {dst, data.size()};
     }
