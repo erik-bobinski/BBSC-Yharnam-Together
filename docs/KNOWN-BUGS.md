@@ -1,0 +1,226 @@
+# Known bugs
+
+Every open bug we have met, with what is known, how to make it happen and where to look. Read the
+entry before you work on one, so nobody repeats a test or a wrong theory.
+
+**Keep it up to date**
+
+- New bug: add an entry, even when it was seen once. Write down the build, the mods and the time.
+- Say how sure you are: *proven* (changing the cause makes the bug come and go), *likely*, *guess*.
+- Write down what you ruled out, and how many tries that is based on.
+- Reproduce a bug in the real game before you fix it. Rare bug: say how long you tried.
+- Fixed: remove the entry in the pull request that fixes it.
+- This repository is public: no names, addresses, account ids or personal folders.
+
+Evidence is on the maintainer's test PC, not in the repository, under `C:/temp/bbsc-stability`
+(called `EVIDENCE` below). F9 reports are explained in [BBPORT.md](BBPORT.md) under "Bug reports (F9)";
+read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py REPORT`.
+
+| # | Bug | Can we make it happen? | Bad for players? |
+|---|---|---|---|
+| 1 | [Freeze on a loading screen, drawing commands scrambled](#1-freeze-on-a-loading-screen-drawing-commands-scrambled) | not yet, seen once | yes, restart needed |
+| 2 | [Players stay apart after a connection drop of 20 s or more](#2-players-stay-apart-after-a-connection-drop-of-20-s-or-more) | yes, every time | yes |
+| 3 | [Players stay apart after the server restarts](#3-players-stay-apart-after-the-server-restarts) | yes, every time | yes |
+| 4 | [Crash or freeze before the title screen](#4-crash-or-freeze-before-the-title-screen) | yes, about 1 in 46 starts | a little, start again |
+| 5 | [Green beams across the screen](#5-green-beams-across-the-screen) | not yet, seen once | a little, 7 seconds |
+| 6 | [Crash after a wipe in a chalice dungeon](#6-crash-after-a-wipe-in-a-chalice-dungeon) | no, 12 tries | yes, fix is in #9 but not proven |
+| 7 | [Restarted guest lands on another map (only with #12)](#7-restarted-guest-lands-on-another-map-only-with-12) | 1 in 7 | yes, check before merging #12 |
+| 8 | [A shared flag is lost while a neighbouring map loads](#8-a-shared-flag-is-lost-while-a-neighbouring-map-loads) | the lost message yes, harm no | no harm seen |
+| 9 | [Two hunters slide together](#9-two-hunters-slide-together) | sometimes | no |
+| 10 | [Small difference in boss echoes](#10-small-difference-in-boss-echoes) | not tried, seen once | no |
+| 11 | [Freeze right after loading in, tests only](#11-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
+| 12 | [Found by reading the code, not tested](#12-found-by-reading-the-code-not-tested) | - | - |
+
+## 1. Freeze on a loading screen, drawing commands scrambled
+
+**What the player sees:** a loading screen that never ends. The sound goes on. Waiting does not help.
+
+**Seen:** once, 2026-12-26 18:47, real session of two, 1.6.0-test.8 (80cbfc5c), the host loading into
+layer three of an Ailing Loran chalice. In no older log of either player. Bug 5 happened 20 minutes
+earlier in the same run.
+
+**Known**
+
+- The console prints `Bad PM4 packet` three times (submission 12034065, a command list of 0x75c
+  bytes), then no frame is shown again and the game's main thread never ticks again.
+- The list lacks pieces: a register packet `c0016900` without its two values, a DMA packet
+  `c0055000 60000000 29e3c200` cut off after 3 of its 7 dwords.
+- The same broken list is in the game's own memory (guest `0x104ac21d34`), and a second one at
+  `0x104b451208`. The list we decode is a copy made when the game submits it (`BB_COPY_GPU_BUFFERS`,
+  on by default), so the damage was there **before** the submit.
+  The check for lists changed after the submit found none.
+- All heaps had plenty of room. This is not the endless loading screen fixed in #8.
+- The same trip, after a restart with the same mods, loaded fine (1 of 1). So it does not happen every
+  time; it rules nothing out.
+
+**Not known:** what damaged the list. *Guess:* a lost packet held the signal the game waits for.
+
+**New in that session, none proven:** the third-party patch Better Menus 1.1 (adds code to the game),
+test.8 itself (graphics changes since 59cad49b: only `vk_runtime` and `vk_scheduler`, #9), and a mod
+that swaps the player's action script (the least likely).
+
+**How to catch it:** one more report of the same kind shows the damage again, not who did it.
+
+1. Two test games, no sound, travel between chalice layers again and again, half of the runs with
+   Better Menus. Count loads, not hours.
+2. Run with `BB_WRITE_LOG=1`: at a bad packet the console then lists which of *our* writes landed in
+   that list. None listed means the game's own threads or a patch wrote it. It slows the game a
+   little and can hide a race; `BB_WRITE_LOG=2` logs the targets earlier.
+3. Worth adding: check each list when it is submitted and, at the first bad one, save the lists
+   around it and what every thread is doing. The automatic report comes 15 seconds too late for that.
+
+**Read first:** "Fixed: guest heap corruption with the draw pipeline" in `bbport/docs/parallel_gpu.md`.
+There the game was told too early that the GPU was done, and reused memory still in use. Same kind of
+damage, so an early signal is a good first suspect.
+
+**Code:** `bbport/gpu/shadps4/video_core/amdgpu/liverpool.cpp` (`ReportBadPacket`, `SubmitGfx`),
+`bbport/gpu/shim` (`bbport_write_log`, `bbport_free_check`).
+**Evidence:** `EVIDENCE/evidence/freeze-1226` (two reports, two dumps, logs);
+`EVIDENCE/issues/pm4scan.py` and `pm4where.py` find the lists in `memory.bin`.
+
+## 2. Players stay apart after a connection drop of 20 s or more
+
+**What the player sees:** after a longer drop the two never get back together by themselves.
+**For now:** only the player who dropped restarts their game. Going to the title screen hangs.
+
+**Tried in the real game** (two test players, a build with the code of test.8)
+
+| Drop | Result |
+|---|---|
+| 15 s | back together (1 of 1) |
+| 20 s, 30 s, 90 s, host or guest | never again (5 of 5, waited 2.5 to 4 minutes) |
+| 30 s, then the dropped player restarts | works (1 of 1) |
+| 30 s, then both restart | works (1 of 1) |
+| 30 s, then title screen, or leave and join in the menu | fails (1 each) |
+
+**Cause, likely:** the server signs a silent player out after about 12 seconds. A request the game had
+sent is then never answered, so its matching waits for good, and after signing in again the game does
+not send `ContextStart` a second time.
+
+**Fix idea, one for bugs 2 and 3:** answer the requests still open when the link dies, and start the
+matching context again after a new sign-in.
+
+**Code:** `emulator/src/core/libraries/np/np_matching2/np_matching2_mm.cpp` (`MmContextStart`),
+`emulator/src/core/libraries/np/np_handler.cpp` (`DisconnectUser`, `MarkForReconnect`, `TryReconnect`),
+`server/src/server_link.cpp`, `server/src/cmd_matching.cpp` (`CmdContextStart`,
+`CleanupMatchingOnDisconnect`).
+**Tests:** `EVIDENCE/issues/go.py` with the `cut-*` and `drop*` cases of `cases.py`.
+
+## 3. Players stay apart after the server restarts
+
+**What the player sees:** the server restarts in the middle of play, and nobody can join again.
+**For now:** both players restart their games (worked 2 of 2).
+
+Waiting, inviting from the in-game menu, or only the guest restarting does not help (1 try each).
+Going to the title screen hangs in both games (2 of 2, over 8 minutes); without a server restart the
+same way back works.
+
+Cause, fix idea and code: see bug 2. **Tests:** the `server-restart-*` cases.
+
+## 4. Crash or freeze before the title screen
+
+**What the player sees:** the game closes or hangs while starting. Nothing is lost.
+**For now:** start it again.
+
+**How often:** 8 of 366 test starts (4 crashes, 4 freezes), all in games without a picture that ran
+beside others. None in 14 starts with a picture.
+
+**Cause, crash proven by its stack, freeze likely the same:** `IrqController` in
+`bbport/gpu/shadps4/core/platform.h` calls `irq_contexts.try_emplace(irq)` on an `unordered_map` from
+several threads without a lock (`Register`, `RegisterOnce`, `Unregister`, `Signal`).
+
+**Fix idea:** a lock around the map, or a fixed array, as the ids are known.
+**Tests:** the `boot` case with `--times`; about 150 clean starts are needed to trust a fix.
+A console line with `GpuCommandProcessor` alone is normal, not this bug.
+**Evidence:** `EVIDENCE/evidence/issues/startup-crash`.
+
+## 5. Green beams across the screen
+
+**What the player sees:** bright green beams, for a moment the whole screen green. Goes away by itself.
+
+**Seen:** once, 2026-12-26 18:28, same run as bug 1, in a chalice dungeon, about 4 seconds after both
+bosses died and 2 seconds after the player was picked up. It lasted about 7 seconds.
+
+**Known:** it looks like one effect's particles stretched across the view. 90 FPS throughout, all heaps
+had room, no draw was skipped, and the log says nothing at that moment.
+**Ruled out:** the old flashes from full heaps (#2).
+**Not known:** which effect, and why. F9 was pressed 3 seconds after it ended, and the graphics data is
+only saved at the press, so those three frames are healthy. They are good to compare with
+(`glitch_draws.py NEW --than THIS`).
+
+**How to catch it:** players cannot press F9 fast enough. The game already takes a small picture every
+half second; if it compared them, it could save the graphics data itself when the colours jump, and
+put it into the report if F9 follows within a minute. In this report the green part of the picture
+went from 0.1 % to 54 % between two of those pictures.
+
+**Evidence:** `EVIDENCE/evidence/green-1226`.
+
+## 6. Crash after a wipe in a chalice dungeon
+
+**What the player sees:** the guest's game closed about 13 seconds after both died and respawned.
+
+**Seen:** once, 2026-12-25 22:29, build 59cad49b, layer two of Cursed Pthumerian Defilement.
+**Known:** the game stopped at the check in `Scheduler::ReserveRecordData`
+(`bbport/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h`): one command had more than 128 KiB of
+data. *Guess:* very many image barriers at once.
+**State:** #9 lets such a command through. 12 wipes in the same dungeon with the guest's settings did
+not crash, but no oversized command came up either, so the fix is **not proven**.
+**Not tested:** the guest's game had the mod Stake of Marika 2.1 (respawn points at bosses) installed,
+the 12 wipes ran without it.
+**Next:** if a log shows #9's line about an oversized command, the cause has come up and was survived.
+**Evidence:** `EVIDENCE/friend-crash-1225`.
+
+## 7. Restarted guest lands on another map (only with #12)
+
+In the rig's `team-guest-restart` the restarted guest needed a second join and loaded another map than
+the host: 1 of 7 runs with #12. Without #12 the same way back worked 19 of 19 times. Cause unknown.
+**Next:** run it at least 20 times with #12 before merging that one.
+
+## 8. A shared flag is lost while a neighbouring map loads
+
+Each game compares its flags every 3 seconds and sends the changes. More than 64 changes at once are
+taken for a map load and dropped (`ActOnFlagChanges` in `bloodborne_flags_store.cpp`,
+`IsBulkFlagChange` in `bloodborne_party.cpp`). A neighbouring map sets 60 to 90 flags, so a flag set
+in the same 3 seconds, such as entering a boss fog, is dropped too and never sent again.
+
+**In the real game no harm was seen:** the guest entered Gascoigne's fog first 59 times, the host knew
+every time. In about 17 of them our message was dropped and the game's own sync did the job. Another
+rig run did miss the flag 12414800 in 2 of 4 tries; that could not be repeated.
+**Not tested:** doors and lamps, and the fogs of Ludwig and Hemwick, where a map also loads close by.
+**Fix idea:** count the changes per map instead of all together.
+**Test trap:** only the first visit after a game start brings the big batch, and story flags must be
+set before the guest joins.
+
+## 9. Two hunters slide together
+
+Two hunters who arrive on the same spot sometimes slide the same way (15 m seen) until one of them
+moves. Each game pushes its own hunter away from where it sees the other, a moment late. Players find
+it harmless. A fix must not move anybody who stands on an elevator.
+
+## 10. Small difference in boss echoes
+
+2026-12-26, Amygdala in Cursed Pthumerian Defilement: the host got 132,502 echoes, the guest 132,210.
+
+The boss reward is the same sum for both (function at `0x1335400`), and our patch "boss reward echo
+rate" (`bloodborne_patch_sites.h`) gives the guest all of it instead of the game's 50 %. Runes add 10 % or more and overkill 20 %, so neither
+makes 292. *Guess:* a second small reward that only the host got.
+**Next:** press F9 within about 20 minutes of a boss on both PCs and compare the
+`Bloodborne echoes:` lines in `detail.txt`.
+
+## 11. Freeze right after loading in, tests only
+
+2 of 15 test games with a picture froze for good right after loading into the world. The main thread
+was stuck in `NtDxgkSubmitPresentToHwQueue` inside the NVIDIA driver, with the window in the background
+and four games running. None of the players' 12 freeze dumps look like this.
+**Evidence:** `EVIDENCE/evidence/issues/world-freeze`.
+
+## 12. Found by reading the code, not tested
+
+- **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
+  game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
+  the player removes a mod from the game folder. For now: delete `event-patch` in the co-op folder.
+- **The check on joining misses most mods.** It compares the event files, the game program and the
+  gameplay settings. Other changed files (maps, `gameparam`, scripts) go unnoticed.
+- **An update replaces `server/shadnet.cfg`** with the release's, so a host's own server settings are lost.
+- **`KeepLocalFlagsFromOthers` also refuses per-player flags that the player's own event script sets.**
+  Only matters with mods that change event scripts.

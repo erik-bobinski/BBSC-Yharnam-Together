@@ -18,16 +18,17 @@
 #endif
 ; The name (Kaniel 2026-10-20), and its short form for the folder and the shortcuts (no colon in a path).
 #define AppName "Yharnam Together: Bloodborne Seamless Co-op"
-#define ShortName "Yharnam Together"
+#define ShortName "Yharnam Together Fork"
 
 [Setup]
-AppId={{6E0B4C2A-3F7D-4B8E-9A51-2C8D7E4F1B63}
+; This fork's own: with the project's ({6E0B4C2A-...}) its setup would go over an official install.
+AppId={{4F981083-F806-45F8-A9D7-B76501C050DB}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
-AppPublisherURL=https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together
-AppSupportURL=https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together/issues
+AppPublisherURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
+AppSupportURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
 ; D:\Games\Yharnam Together, or C:\Games\Yharnam Together without a fixed D: drive (Kaniel 2026-10-20). Not Program Files:
 ; writing there needs an administrator, and the launcher's own update runs the setup without one. An
 ; install that exists keeps its folder (UsePreviousAppDir), however old.

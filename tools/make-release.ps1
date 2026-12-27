@@ -48,7 +48,7 @@ param(
     [switch]$AllowDirty,
     [switch]$Publish,
     [switch]$Prerelease,
-    [string]$Repo = "Amanises-Yharnam-Together/BBSC-Yharnam-Together"
+    [string]$Repo = "erik-bobinski/BBSC-Yharnam-Together"
 )
 . "$PSScriptRoot\build-lock.ps1"
 Invoke-UnderBuildLock $PSCommandPath $PSBoundParameters "make-release"
@@ -265,7 +265,10 @@ if (Test-Path (Join-Path $gameEvents "common.emevd.dcx")) {
     Remove-Item -Recurse -Force $made
     Write-Host "  event-reference.json: $($files.Count) event files from $gameEvents"
 } else {
-    Write-Host "  No game events at $gameEvents (-GameDir): the release has no event-reference.json, so setup cannot tell players whether their event files match" -ForegroundColor Yellow
+    # A build without the game (GitHub's) takes the list made on a PC with it.
+    py -3.12 -I (Join-Path $PSScriptRoot "release\event_reference.py") write (Join-Path $release "event-reference.json")
+    if ($LASTEXITCODE -ne 0) { throw "no event files at $gameEvents (-GameDir), and tools\release\event-reference.json does not fit" }
+    Write-Host "  event-reference.json: tools\release's list (no game at $gameEvents)"
 }
 
 $built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")

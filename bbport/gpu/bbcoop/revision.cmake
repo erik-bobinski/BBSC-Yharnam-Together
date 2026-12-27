@@ -52,7 +52,9 @@ if (NOT jj_failed AND working_copy MATCHES "^([0-9a-f]+) (true|false) ?(.*)$")
 else()
     execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${SOURCE}"
                     OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    execute_process(COMMAND git status --porcelain --untracked-files=no WORKING_DIRECTORY "${SOURCE}"
+    # The build itself patches a submodule's files (gpu/patches): no change of the source's.
+    execute_process(COMMAND git status --porcelain --untracked-files=no --ignore-submodules=dirty
+                    WORKING_DIRECTORY "${SOURCE}"
                     OUTPUT_VARIABLE changes OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if (NOT changes STREQUAL "")
         set(dirty TRUE)
