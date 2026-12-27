@@ -171,7 +171,9 @@ if [[ ${BB_PRODUCTION:-0} == 1 ]]; then
 fi
 # Legacy CPU (Intel 3rd generation and older): the translation plan scripts/cpu_compat.py applies.
 mkdir -p "$dest/tools" && cp tools/legacy-cpu-plan.json "$dest/tools/"
-cp run.py LICENSE README.md packaging/windows/README-Windows.txt "$dest/"
+# Not the port's own README.md and README-Windows.txt: they describe it without the co-op (another server,
+# another project's downloads). Players have the release's READ ME FIRST.txt and CREDITS.txt.
+cp run.py LICENSE "$dest/"
 if [[ -d fsr4_shaders ]]; then cp -r fsr4_shaders "$dest/"; fi
 # Shader packs (scripts/shader_pack.py): a first start with a matching graphics card preloads them.
 if [[ -d shader_packs ]]; then cp -r shader_packs "$dest/"; fi
