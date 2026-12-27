@@ -245,7 +245,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v7
         with:
-          name: YharnamTogether-${{ steps.version.outputs.version }}
+          name: syans-Better-Co-op-${{ steps.version.outputs.version }}
           path: |
             C:\bb\release\*.exe
             C:\bb\release\*.zip
@@ -270,7 +270,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
-          name: YharnamTogether-${{ needs.windows.outputs.version }}
+          name: syans-Better-Co-op-${{ needs.windows.outputs.version }}
           path: release
       - name: Release
         env:
@@ -279,4 +279,4 @@ jobs:
           (cd release && sha256sum -c ./*.sha256)
           python3 tools/release/next_release.py notes "$VERSION" notes.md
           gh release create "v$VERSION" release/* --target "$GITHUB_SHA" \
-            --title "Yharnam Together (BBSC fork) v$VERSION" --notes-file notes.md
+            --title "syan's Better Co-op v$VERSION" --notes-file notes.md

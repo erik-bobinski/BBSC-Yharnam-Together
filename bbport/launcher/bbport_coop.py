@@ -306,7 +306,9 @@ def missing(settings):
 # Kaniel 2026-11-04: password only (the server's own accounts, a name and a password: bbport_auth.py).
 
 # The public server's address, once it runs: https only, its directory or the server itself.
-GLOBAL_SERVER = 'https://seamlesshunt.com'
+# None: the original project's (seamlesshunt.com) is for its own release, which does not play with this one.
+# A 'global_server' setting still names one, for a server of our own some day.
+GLOBAL_SERVER = ''
 GLOBAL_CLOSED_TEXT = 'The public server is not open yet.'
 # A new id on a Global server without a sign-in, or an old or signed-out secret (the server's
 # link_server.cpp AccountFirst).
@@ -466,8 +468,7 @@ def server_ids_of(saved):
 # ships here, by its name as typed (server_key): its operator reads it from shadNet's log or the admin
 # `key` command. Any other server's (a friend's home host) is trusted the first time, as the game's
 # log says it (p2p_sockets.cpp), and kept in coop.json's server_keys.
-# Kaniel's Fornex VPS (199.195.193.131), shadNet deployed 2026-11-05.
-KNOWN_SERVER_KEYS = {'https://seamlesshunt.com': 'e55f4f13d3845aa4eddeb0e12a9d143cb5f68af0a71e0dba111c688a1014c958'}
+KNOWN_SERVER_KEYS = {}
 LEARNED_KEY_LINE = "Server link: the server's key, trusted on first use: "
 OTHER_KEY_LINE = 'Server link: the server says another key than the one pinned'
 OTHER_KEY_TEXT = ("The server answered with another key than the one kept for it: someone else may be answering "
@@ -700,6 +701,8 @@ def read_settings(install):
         settings['server_keys'] = server_keys_of(saved)
         if not settings['global_name'] and isinstance(saved.get('discord_name'), str):
             settings['global_name'] = saved['discord_name']  # 1.3.2's first builds
+        if settings['server_type'] == 'global' and not global_url(settings):
+            settings['server_type'] = 'local'  # settings brought from the original project's release
         return settings
     except (OSError, ValueError, AttributeError):
         pass
@@ -842,7 +845,7 @@ def search_game(install, drives=None, homes=None, depth=5, budget_s=20.0, near=N
     # Beside the install, unless that is a folder of many programs: installed per user, the parents
     # are %LOCALAPPDATA%\Programs and %LOCALAPPDATA% (thousands of folders, walked with no time
     # limit while the launcher waited).
-    # A drive's root is left to the timed search below (the setup's default is D:\Games\Yharnam Together).
+    # A drive's root is left to the timed search below (the setup's default is D:\Games\syans Better Co-op).
     for folder in (install.parent, install.parent.parent):
         if folder.name.lower() not in CROWDED and folder.parent != folder:
             first.append(folder)
@@ -2072,11 +2075,11 @@ def allow_through_firewall(install, host):
 
 # --- updates (Kaniel 2026-10-16) ---------------------------------------------------------------
 # The launcher looks for a newer release of this repository: every release counts, pre-releases too
-# (everyone runs one build). A release carries YharnamTogether-v<version>-setup.exe (any -setup.exe counts) and its
+# (everyone runs one build). A release carries syans-Better-Co-op-v<version>-setup.exe (any -setup.exe counts) and its
 # .sha256; the update downloads both, checks the file against the sum, and runs the setup silently
 # into this install (it keeps user\), which starts the launcher again when it is done.
 # By repository id, not owner/name: the id survives a rename of the owner. This fork's
-# (erik-bobinski/BBSC-Yharnam-Together): the project's own releases (1405692683) do not play with it.
+# (erik-bobinski/syans-Better-Co-op): the project's own releases (1405692683) do not play with it.
 RELEASES_API = 'https://api.github.com/repositories/1508134850/releases?per_page=100'  # every one: Home's notes
 SETUP_SUFFIX = '-setup.exe'
 

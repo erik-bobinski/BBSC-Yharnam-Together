@@ -16,9 +16,9 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-; The name (Kaniel 2026-10-20), and its short form for the folder and the shortcuts (no colon in a path).
-#define AppName "Yharnam Together: Bloodborne Seamless Co-op"
-#define ShortName "Yharnam Together Fork"
+; The name, and its form for the folder and the shortcuts (no apostrophe in a path).
+#define AppName "syan's Better Co-op"
+#define ShortName "syans Better Co-op"
 
 [Setup]
 ; This fork's own: with the project's ({6E0B4C2A-...}) its setup would go over an official install.
@@ -27,9 +27,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
-AppPublisherURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
-AppSupportURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
-; D:\Games\Yharnam Together, or C:\Games\Yharnam Together without a fixed D: drive (Kaniel 2026-10-20). Not Program Files:
+AppPublisherURL=https://github.com/erik-bobinski/syans-Better-Co-op
+AppSupportURL=https://github.com/erik-bobinski/syans-Better-Co-op
+; D:\Games\syans Better Co-op, or C:\Games\syans Better Co-op without a fixed D: drive (Kaniel 2026-10-20). Not Program Files:
 ; writing there needs an administrator, and the launcher's own update runs the setup without one. An
 ; install that exists keeps its folder (UsePreviousAppDir), however old.
 DefaultDirName={code:DefaultInstallDir}
@@ -39,8 +39,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-; The file is named after Yharnam Together too (make-release.ps1 $setupName is the same).
-OutputBaseFilename=YharnamTogether-v{#AppVersion}-setup
+; make-release.ps1 $setupName is the same.
+OutputBaseFilename=syans-Better-Co-op-v{#AppVersion}-setup
 SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\BLauncher.exe
 UninstallDisplayName={#AppName}
@@ -167,9 +167,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "bbport.ini,mods.json,patches.json,\user\*,\savedata\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
-; The Start menu entries of the old name (before Yharnam Together); a desktop shortcut stays where it is.
-Type: files; Name: "{autoprograms}\Bloodborne Seamless Co-op.lnk"
-Type: files; Name: "{autoprograms}\Bloodborne Seamless Co-op - read me.lnk"
+; The Start menu entries of this fork's first name; a desktop shortcut stays where it is.
+Type: files; Name: "{autoprograms}\Yharnam Together Fork.lnk"
+Type: files; Name: "{autoprograms}\Yharnam Together Fork - read me.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#ShortName}"; Filename: "{app}\BLauncher.exe"; WorkingDir: "{app}"; Check: not PortableUpdate
@@ -189,19 +189,19 @@ Filename: "{app}\BLauncher.exe"; Parameters: "--coop-uninstall"; WorkingDir: "{a
 [CustomMessages]
 ; The note under the progress bar of the launcher's update (a silent setup shows that page alone):
 ; the launcher closed for it and opens again afterwards. In the launcher's languages; English for the rest.
-UpdateNote=Updating {#ShortName}. Don't close this window or start the game: the launcher opens again when it is done.
-russian.UpdateNote=Обновление {#ShortName}. Не закрывайте это окно и не запускайте игру: лаунчер откроется снова, когда оно закончится.
-arabic.UpdateNote=جارٍ تحديث {#ShortName}. لا تغلق هذه النافذة ولا تبدأ اللعبة: سيفتح المشغّل من جديد عند الانتهاء.
-spanish.UpdateNote=Actualizando {#ShortName}. No cierres esta ventana ni inicies el juego: el lanzador se abre de nuevo al terminar.
-brazilianportuguese.UpdateNote=Atualizando o {#ShortName}. Não feche esta janela nem inicie o jogo: o launcher abre de novo quando terminar.
-french.UpdateNote=Mise à jour de {#ShortName}. Ne fermez pas cette fenêtre et ne lancez pas le jeu : le lanceur se rouvre une fois terminé.
-german.UpdateNote={#ShortName} wird aktualisiert. Schließe dieses Fenster nicht und starte das Spiel nicht: Der Launcher öffnet sich wieder, wenn es fertig ist.
-italian.UpdateNote=Aggiornamento di {#ShortName}. Non chiudere questa finestra e non avviare il gioco: il launcher si riapre al termine.
-polish.UpdateNote=Aktualizacja {#ShortName}. Nie zamykaj tego okna i nie uruchamiaj gry: launcher otworzy się ponownie po zakończeniu.
-turkish.UpdateNote={#ShortName} güncelleniyor. Bu pencereyi kapatmayın ve oyunu başlatmayın: bittiğinde başlatıcı yeniden açılacak.
-chinesesimplified.UpdateNote=正在更新 {#ShortName}。请勿关闭此窗口或启动游戏：完成后启动器会重新打开。
-japanese.UpdateNote={#ShortName} を更新しています。このウィンドウを閉じたりゲームを起動したりしないでください。完了するとランチャーが再び開きます。
-korean.UpdateNote={#ShortName} 업데이트 중입니다. 이 창을 닫거나 게임을 시작하지 마세요. 완료되면 런처가 다시 열립니다.
+UpdateNote=Updating {#AppName}. Don't close this window or start the game: the launcher opens again when it is done.
+russian.UpdateNote=Обновление {#AppName}. Не закрывайте это окно и не запускайте игру: лаунчер откроется снова, когда оно закончится.
+arabic.UpdateNote=جارٍ تحديث {#AppName}. لا تغلق هذه النافذة ولا تبدأ اللعبة: سيفتح المشغّل من جديد عند الانتهاء.
+spanish.UpdateNote=Actualizando {#AppName}. No cierres esta ventana ni inicies el juego: el lanzador se abre de nuevo al terminar.
+brazilianportuguese.UpdateNote=Atualizando o {#AppName}. Não feche esta janela nem inicie o jogo: o launcher abre de novo quando terminar.
+french.UpdateNote=Mise à jour de {#AppName}. Ne fermez pas cette fenêtre et ne lancez pas le jeu : le lanceur se rouvre une fois terminé.
+german.UpdateNote={#AppName} wird aktualisiert. Schließe dieses Fenster nicht und starte das Spiel nicht: Der Launcher öffnet sich wieder, wenn es fertig ist.
+italian.UpdateNote=Aggiornamento di {#AppName}. Non chiudere questa finestra e non avviare il gioco: il launcher si riapre al termine.
+polish.UpdateNote=Aktualizacja {#AppName}. Nie zamykaj tego okna i nie uruchamiaj gry: launcher otworzy się ponownie po zakończeniu.
+turkish.UpdateNote={#AppName} güncelleniyor. Bu pencereyi kapatmayın ve oyunu başlatmayın: bittiğinde başlatıcı yeniden açılacak.
+chinesesimplified.UpdateNote=正在更新 {#AppName}。请勿关闭此窗口或启动游戏：完成后启动器会重新打开。
+japanese.UpdateNote={#AppName} を更新しています。このウィンドウを閉じたりゲームを起動したりしないでください。完了するとランチャーが再び開きます。
+korean.UpdateNote={#AppName} 업데이트 중입니다. 이 창을 닫거나 게임을 시작하지 마세요. 완료되면 런처가 다시 열립니다.
 
 [Code]
 // The launcher's GOLD and MUTED (bbport_launcher_win.py) as $bbggrr; the rest comes from the style.

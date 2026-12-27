@@ -1,21 +1,24 @@
 CREDITS AND LICENSES
 ====================
 
-Bloodborne Seamless Co-op (https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together) is free software under
-the GNU General Public License, version 2 or later (licenses\GPL-2.0-or-later.txt). It is built
-on the work of the projects below; each keeps its own license. No game files are included, and
-this project is not affiliated with Sony Interactive Entertainment or FromSoftware.
+syan's Better Co-op (https://github.com/erik-bobinski/syans-Better-Co-op) is free software under the
+GNU General Public License, version 2 or later (licenses\GPL-2.0-or-later.txt). It is a fork of
+Yharnam Together: Bloodborne Seamless Co-op, version 1.5.0, and changed since. Its makers are not
+part of this fork; please do not send them its bugs. It is built on the work of the projects below; each keeps its own license. No game files are included, and
+this project is not affiliated with Sony Interactive Entertainment or FromSoftware. The two pictures of Yharnam in
+the launcher and the setup are screenshots of Bloodborne, (C) Sony Interactive Entertainment, developed by
+FromSoftware; the license above does not cover them.
 
-MADE TOGETHER BY
+THE CO-OP THIS IS A FORK OF, MADE TOGETHER BY
   Yharnam Together (Kaniel)    https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together
   AMANISES (CLS_AMG)           https://github.com/CLSAMG22/BBSC
   Supermedo                    https://github.com/Supermedo/bloodborne_pc
 
-SUPPORTERS
+ITS SUPPORTERS
   Thank you for keeping this going:
   Fett750, abood, Kotori长尺, Prohorov Ilja, and one supporter who stayed anonymous.
 
-TESTERS
+ITS TESTERS
   fra98_ (framilano), Hardwater, Onesadeye, aboood888848, Fahad, Mob, lelial, J2mF, Kukar3x,
   Kaniel, Prohorov Ilja, .ζ͜长𐌏𐌕𐌏ᚱ𐌆, Lisara
 
@@ -80,7 +83,7 @@ BUNDLED COMPONENTS (licenses in the licenses folder)
                                       with Pillow
 
 The source code of everything here, and of the exact build in this release (VERSION.txt names
-the commit), is at https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together.
+the commit), is at https://github.com/erik-bobinski/syans-Better-Co-op.
 
 Bloodborne is developed by FromSoftware and published by Sony Interactive Entertainment. This is a
 free fan-made project; you need your own copy of the game.
