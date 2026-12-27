@@ -521,10 +521,41 @@ class GameViewTests(unittest.TestCase):
                 Path(view, *parts).write_bytes(b'x')
             settings = {'game': 'G', 'update': ''}
             settings['prepared'] = coop.prepared_key(settings)
-            with mock.patch.object(coop, 'events_current', return_value=True):
+            with mock.patch.object(coop, 'events_current', return_value=True), \
+                    mock.patch.object(coop, 'events_of_game', return_value=True):
                 self.assertFalse(coop.needs_prepare(install, settings))
                 (view / 'sce_module' / 'libc.prx').unlink()
                 self.assertTrue(coop.needs_prepare(install, settings))
+
+    def test_event_files_changed_in_the_game_folder_are_noticed(self):
+        """A mod taken out of the game's own folder: the co-op event files were still made from the mod's."""
+        with tempfile.TemporaryDirectory() as folder:
+            install, game, update = (Path(folder) / name for name in ('install', 'CUSA03173', 'CUSA03173-patch'))
+            for root in (game, update):
+                (root / 'dvdroot_ps4' / 'event').mkdir(parents=True)
+                (root / 'eboot.bin').write_bytes(b'eboot')
+            common, area = (game / 'dvdroot_ps4' / 'event' / name for name in ('common.emevd.dcx', 'm24.emevd.dcx'))
+            common.write_bytes(b'the game\'s')
+            area.write_bytes(b'with a mod')
+            (install / 'event-patch').mkdir(parents=True)
+            (install / 'event-patch' / 'manifest.json').write_text(json.dumps({'files': {
+                file.name: {'input_sha256': coop.file_sha256(file)} for file in (common, area)}}), encoding='utf-8')
+            settings = {'game': str(game), 'update': ''}
+            with mock.patch.object(coop, 'game_version', return_value=('CUSA03173', coop.GAME_VERSION)):
+                self.assertTrue(coop.events_of_game(install, settings))
+                area.write_bytes(b'as it was sold')
+                self.assertFalse(coop.events_of_game(install, settings), 'changed')
+                area.write_bytes(b'with a mod')
+                common.unlink()
+                self.assertFalse(coop.events_of_game(install, settings), 'gone')
+            common.write_bytes(b'the game\'s')
+            newer = update / 'dvdroot_ps4' / 'event' / 'm24.emevd.dcx'
+            newer.write_bytes(b'the update\'s')
+            settings['update'] = str(update)
+            with mock.patch.object(coop, 'game_version', return_value=('CUSA03173', '01.00')):
+                self.assertFalse(coop.events_of_game(install, settings), 'the update\'s file goes over the game\'s')
+                newer.write_bytes(b'with a mod')
+                self.assertTrue(coop.events_of_game(install, settings))
 
 
 class UninstallTests(unittest.TestCase):

@@ -19,7 +19,7 @@ def make_release(root: pathlib.Path, extra: tuple[str, ...] = (), leave_out: tup
             continue
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(LAUNCHER if relative == "BLauncher.exe"
+        path.write_bytes(LAUNCHER if relative in ("BLauncher.exe", "_internal/BLauncherCore.exe")
                          else PRODUCTION if relative == "scripts/build_info.json" else b"x")
 
 

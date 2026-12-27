@@ -20,7 +20,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 |---|---|---|---|
 | 1 | [Freeze on a loading screen, drawing commands scrambled](#1-freeze-on-a-loading-screen-drawing-commands-scrambled) | not yet, seen once | yes, restart needed |
 | 2 | [Green beams across the screen](#2-green-beams-across-the-screen) | not yet, seen once | a little, 7 seconds |
-| 3 | [Restarted guest lands on another map (only with #12)](#3-restarted-guest-lands-on-another-map-only-with-12) | 1 in 7 | yes, check before merging #12 |
+| 3 | [A guest who comes back quickly waits 31 seconds longer](#3-a-guest-who-comes-back-quickly-waits-31-seconds-longer) | yes, within 25 s | a little, a longer loading screen |
 | 4 | [A shared flag is lost while a neighbouring map loads](#4-a-shared-flag-is-lost-while-a-neighbouring-map-loads) | the lost message yes, harm no | no harm seen |
 | 5 | [Two hunters slide together](#5-two-hunters-slide-together) | sometimes | no |
 | 6 | [Small difference in boss echoes](#6-small-difference-in-boss-echoes) | not tried, seen once | no |
@@ -99,11 +99,21 @@ went from 0.1 % to 54 % between two of those pictures.
 
 **Evidence:** `EVIDENCE/evidence/green-1226`.
 
-## 3. Restarted guest lands on another map (only with #12)
+## 3. A guest who comes back quickly waits 31 seconds longer
 
-In the rig's `team-guest-restart` the restarted guest needed a second join and loaded another map than
-the host: 1 of 7 runs with #12. Without #12 the same way back worked 19 of 19 times. Cause unknown.
-**Next:** run it at least 20 times with #12 before merging that one.
+**What the player sees:** the guest's game crashed or was closed and started again at once. The team's loading
+screen stays up half a minute longer than usual, then all is well.
+
+**Known** (7 of 36 rig runs, with and without #12): when the guest joins again within about 25 seconds of its game going, the
+host's game still has the old connection from the same address. It answers the new connection's first packet with a bare
+acknowledgement and nothing more. The game gives up, and the second try 31 seconds later goes through. Later than 25
+seconds the first try always worked. In the guest's log: "joining with player slot" twice.
+
+**Make it happen:** rig scenario `team-guest-restart`; it depends on how fast the guest's game starts.
+**Fix idea:** drop the member's old connection when the server says it left (after 9 to 16 seconds), or when a new first
+packet comes from its address (`p2p_sockets.cpp`).
+**Fixed, was part of this:** a guest whose save stood on another map than the host stayed there after the second try,
+because a join into a world that already runs undoes the next trip. The trip starts again now.
 
 ## 4. A shared flag is lost while a neighbouring map loads
 
@@ -175,9 +185,6 @@ what the driver says about the fault there. Windows' event log shows whether the
 
 ## 10. Found by reading the code, not tested
 
-- **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
-  game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
-  the player removes a mod from the game folder. For now: delete `event-patch` in the co-op folder.
 - **The check on joining misses most mods.** It compares the event files, the game program and the
   gameplay settings. Other changed files (maps, `gameparam`, scripts) go unnoticed.
 - **`KeepLocalFlagsFromOthers` refuses every per-player flag an event script sets,** this game's own events too: the game

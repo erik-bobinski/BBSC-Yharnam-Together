@@ -294,6 +294,11 @@ class PatchGroupTests(unittest.TestCase):
         for name in patches.effect_patches({key: '1' for key in patches.EFFECTS} | {'model_lod': '2'}):
             self.assertIn(patches.GROUP_OF.get(name), ('effects', 'fps'), name)
 
+    def test_the_lowest_model_detail_that_left_floors_out_is_never_applied(self):
+        for saved, patch in (('2', 'Model LOD 1 (Lower)'), ('1', 'Model LOD 1 (Lower)'), ('0', None)):
+            chosen = [name for name in patches.effect_patches({'model_lod': saved}) if name.startswith('Model LOD')]
+            self.assertEqual(chosen, [patch] if patch else [], saved)
+
     def test_groups_write_disjoint_code(self):
         sites = {group: patches.patch_sites(XML, '01.09', names) for group, names in patches.PATCH_GROUPS.items()}
         for first in sites:

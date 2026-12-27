@@ -182,6 +182,13 @@ jobs:
         with:
           path: C:\bb\cache\fsr4
           key: fsr4-${{ hashFiles('bbport/tools/fetch_fsr4_assets.sh') }}
+      - name: The launcher's Rust crates, built before
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            bbport/launcher-ui/target
+          key: launcher-ui-${{ hashFiles('bbport/launcher-ui/Cargo.lock', 'bbport/launcher-ui/rust-toolchain.toml') }}
       - name: Inno Setup and the DLSS SDK
         shell: pwsh
         run: |

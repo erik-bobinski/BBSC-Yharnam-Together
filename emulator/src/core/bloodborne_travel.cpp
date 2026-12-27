@@ -1441,6 +1441,7 @@ void ResumeWhereTheGuestLeft(bool in_session) {
     static std::optional<LampPosition> loaded_at; // and the spot it stood on then
     static std::optional<std::chrono::steady_clock::time_point> loaded_since; // its first ready
     static std::chrono::steady_clock::time_point travel_started{};
+    static int trips = 0; // the resume's trips so far (ResumeTripAgain)
     static int for_slot = -1;
     if (!IsPartyGuestRole()) {
         return;
@@ -1560,6 +1561,7 @@ void ResumeWhereTheGuestLeft(bool in_session) {
             guest_trip_point = step.warp_point;
             guest_lamp_trip_at = now;
             travel_started = now;
+            trips = 1;
             phase = Phase::Travelling;
             LOG_INFO(Debug, "Bloodborne party: guest resumes on map {:#x}; travelling to {}",
                      point->map, step.warp_point);
@@ -1576,6 +1578,20 @@ void ResumeWhereTheGuestLeft(bool in_session) {
             LOG_INFO(Debug, "Bloodborne party: guest resumed at ({}, {}, {}) on map {:#x}",
                      target.position[0], target.position[1], target.position[2], map);
             EndTeamResume();
+        } else if (guest_trip_fixup_at &&
+                   ResumeTripAgain(target.map, map, settled,
+                                   guest_trip_planned ? &*guest_trip_planned : nullptr, at,
+                                   trips)) {
+            // The trip's load went elsewhere: its arrival has no lamp to move to here.
+            guest_trip_fixup_at.reset();
+            guest_trip_planned.reset();
+            guest_lamp_trip_at = now;
+            travel_started = now;
+            ++trips;
+            LOG_INFO(Debug,
+                     "Bloodborne party: the resume's trip to map {:#x} ended on {:#x}; again "
+                     "(trip {} of {})",
+                     target.map, map, trips, ResumeTripTries);
         } else if (now - travel_started > std::chrono::seconds{120}) {
             phase = Phase::Recording;
             EndTeamResume();

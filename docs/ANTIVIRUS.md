@@ -2,15 +2,16 @@
 
 v1.3.0's `BLauncher.exe` was flagged by Windows Defender as **Trojan:Win32/Bearfoos.A!ml** (player
 report 2026-10-26; Malwarebytes found it clean). The `!ml` suffix means Defender's cloud machine
-learning guessed, not that a signature matched. It happens often to PyInstaller programs: the launcher
-is a Python program frozen with PyInstaller, unsigned, and every release is a file Microsoft has never
-seen. Bearfoos's text ("executes commands from an attacker") is the family's generic description.
+learning guessed, not that a signature matched. It happens often to PyInstaller programs: that launcher
+was a Python program frozen with PyInstaller, unsigned, and every release is a file Microsoft has never
+seen. Today that is `_internal\BLauncherCore.exe`, the launcher's logic; `BLauncher.exe` is its window, a
+native program (`bbport/launcher-ui`), unsigned too. Bearfoos's text ("executes commands from an attacker") is the family's generic description.
 
 ## What the build does against it
 
 `bbport/packaging/windows/package.sh` freezes the launcher with:
 
-- a **version resource** (`version_info.py`): product, company, description, version, license. v1.3.0
+- a **version resource** (`version_info.py`; the window's is in `launcher-ui/build.rs`): product, company, description, version, license. v1.3.0
   had none, so nothing in the exe said what it was;
 - **`--noupx`**: PyInstaller packs with UPX whenever `upx.exe` is on PATH, a packer malware uses too;
 - a **pinned PyInstaller** (`pyinstaller_version`), so the bootloader only changes when we bump it.
@@ -25,8 +26,8 @@ options); until then, submit every release.
 1. Open <https://www.microsoft.com/en-us/wdsi/filesubmission> and sign in with a Microsoft account.
 2. Choose **Software developer** (results come faster and reach every Defender user).
 3. Product: **Microsoft Defender Antivirus (Windows 10/11)**.
-4. File: the release's `BLauncher.exe` (from `<Out>\BloodborneSeamlessCoop\`), and in a second
-   submission the setup `syans-Better-Co-op-v<version>-setup.exe`.
+4. File: the release's `_internal\BLauncherCore.exe` (from `<Out>\BloodborneSeamlessCoop\`), and in two more
+   submissions its `BLauncher.exe` and the setup `syans-Better-Co-op-v<version>-setup.exe`.
 5. "What do you believe this file is?": **Incorrectly detected as malware/malicious**.
 6. Detection name: `Trojan:Win32/Bearfoos.A!ml`. Definition version: Windows Security, Settings,
    About (or `Get-MpComputerStatus | Select AntivirusSignatureVersion` in PowerShell).

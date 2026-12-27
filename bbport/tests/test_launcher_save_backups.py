@@ -5,7 +5,6 @@ import ast
 import json
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +16,7 @@ import bbport_lang  # noqa: E402
 if sys.platform == 'win32':
     import bbport_coop
     import bbport_launcher_win as launcher
+    import bbport_window
 
 LAUNCHER = Path(__file__).resolve().parents[1] / 'launcher' / 'bbport_launcher_win.py'
 SLOT = Path('savedata/1/CUSA03173/SPRJ0005/userdata0000')
@@ -46,8 +46,6 @@ class TextTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
 class DialogTests(unittest.TestCase):
     def setUp(self):
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -70,16 +68,9 @@ class DialogTests(unittest.TestCase):
                       mock.patch.object(launcher, 'fetch_patch_notes', return_value=None)):
             patch.start()
             self.addCleanup(patch.stop)
-        for _attempt in range(5):
-            try:
-                self.root = tkinter.Tk()
-                break
-            except tkinter.TclError:
-                time.sleep(0.5)
-        else:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
-        self.app = launcher.Launcher(self.root, tkinter, ttk, filedialog, self.messagebox)
+        self.app = launcher.Launcher(self.root, self.messagebox, bbport_window.FileDialog(self.root))
         self.root.update()
 
     def write(self, relative, text, under=None):
@@ -92,7 +83,7 @@ class DialogTests(unittest.TestCase):
         self.write(SLOT, 'new', self.user / 'save-backups' / '20261024-231630')
         (self.user / 'save-backups' / '20261024-231630' / 'launcher.txt').write_text('before PLAY', encoding='utf-8')
         win = self.app.open_save_backups()
-        lines = win.parts['listing'].get(0, 'end')
+        lines = win.parts['listing'].get()
         self.assertEqual(len(lines), 2)
         self.assertIn('2026-10-24 23:16', lines[0])
         self.assertIn('Before PLAY', lines[0])
@@ -102,7 +93,7 @@ class DialogTests(unittest.TestCase):
 
     def test_no_backups_says_when_the_first_comes(self):
         win = self.app.open_save_backups()
-        self.assertEqual(win.parts['listing'].size(), 0)
+        self.assertEqual(win.parts['listing'].get(), ())
         self.assertIn('PLAY', win.parts['note'].cget('text'))
         self.assertEqual(win.parts['restore'].state, 'disabled')
 
@@ -110,10 +101,10 @@ class DialogTests(unittest.TestCase):
         self.write(SLOT, 'before the broken altar', self.user / 'save-backups' / '20261024-231630')
         self.write(SLOT, 'broken altar')
         win = self.app.open_save_backups()
-        win.parts['restore'].command()
+        win.parts['restore'].invoke()
         self.messagebox.askyesno.assert_called_once()
         self.assertEqual((self.user / SLOT).read_text(encoding='utf-8'), 'before the broken altar')
-        self.assertEqual(win.parts['listing'].size(), 2, 'the saves it replaced are listed too')
+        self.assertEqual(len(win.parts['listing'].get()), 2, 'the saves it replaced are listed too')
         self.assertIn('2026-10-24 23:16', win.parts['note'].cget('text'))
 
     def test_no_restore_while_the_game_runs(self):
@@ -121,7 +112,7 @@ class DialogTests(unittest.TestCase):
         self.write(SLOT, 'now')
         self.app.process = mock.Mock()
         win = self.app.open_save_backups()
-        win.parts['restore'].command()
+        win.parts['restore'].invoke()
         self.messagebox.askyesno.assert_not_called()
         self.assertEqual((self.user / SLOT).read_text(encoding='utf-8'), 'now')
         self.app.process = None

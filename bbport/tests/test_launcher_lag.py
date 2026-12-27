@@ -13,14 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 if sys.platform == 'win32':
     import bbport_coop
     import bbport_launcher_win as launcher
+    import bbport_window
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
 class CoopCardTypingTests(unittest.TestCase):
     def setUp(self):
         import tempfile
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -49,16 +48,9 @@ class CoopCardTypingTests(unittest.TestCase):
                       mock.patch.object(bbport_coop, 'find_game_folder', side_effect=counting_find)):
             patch.start()
             self.addCleanup(patch.stop)
-        for _attempt in range(5):  # Tk now and then cannot find its scripts right after another window closed
-            try:
-                self.root = tkinter.Tk()
-                break
-            except tkinter.TclError:
-                time.sleep(0.5)
-        else:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
-        self.app = launcher.Launcher(self.root, tkinter, ttk, filedialog, messagebox)
+        self.app = launcher.Launcher(self.root, *bbport_window.modules(self.root))
         self.settle()
 
     def settle(self, seconds=0.6):
@@ -83,49 +75,6 @@ class CoopCardTypingTests(unittest.TestCase):
         self.settle()
         self.assertNotIn('.', [str(folder) for folder in self.looked_in])
         self.assertIsNone(self.app.coop_game_info())
-
-
-class FakeRoot:
-    """What Motion asks of the Tk root: a window shown, focused or not."""
-
-    def __init__(self, focused):
-        self.focused, self.calls = focused, []
-        self.tk = self
-
-    def call(self, *args):
-        return '.' if self.focused else ''
-
-    def winfo_viewable(self):
-        return True
-
-    def state(self):
-        return 'normal'
-
-    def after(self, ms, fn):
-        self.calls.append(ms)
-        return len(self.calls)
-
-
-@unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
-class AnimationTests(unittest.TestCase):
-    def ticks(self, focused):
-        root, frames = FakeRoot(focused), []
-        motion = launcher.Motion(root, Exception, True)
-        motion.loop('embers', 33, frames.append)
-        motion.tick()
-        motion.close()
-        return frames, root.calls[-1]
-
-    def test_the_banner_moves_while_the_launcher_has_the_focus(self):
-        frames, delay = self.ticks(focused=True)
-        self.assertEqual(len(frames), 1)
-        self.assertLess(delay, 100)
-
-    def test_the_banner_rests_while_another_window_has_the_focus(self):
-        # The game, or anything else, in front: no drawing 30 times a second behind it.
-        frames, delay = self.ticks(focused=False)
-        self.assertEqual(frames, [])
-        self.assertGreaterEqual(delay, 300)
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')

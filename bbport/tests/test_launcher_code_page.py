@@ -73,9 +73,9 @@ class StartupFailureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory) / CYRILLIC.rsplit('\\', 1)[1]
             shown = []
-            # tkinter that cannot start (Tcl's library not found): no window ever opens in this test.
+            # The window's program is not there: no window ever opens in this test.
             with mock.patch.object(launcher, 'DATA_DIR', data), \
-                    mock.patch.dict(sys.modules, {'tkinter': None}), \
+                    mock.patch.object(launcher.bbport_window, 'window_program', lambda _port: data / 'no-window.exe'), \
                     mock.patch.object(launcher, 'load_app_settings', lambda: dict(launcher.APP_DEFAULTS)), \
                     mock.patch.object(launcher, 'show_error_box', lambda text: shown.append(text), create=True), \
                     mock.patch.object(sys, 'argv', ['BLauncher.exe']):
@@ -83,7 +83,7 @@ class StartupFailureTests(unittest.TestCase):
                     launcher.main()
             log = data / 'user' / 'log' / 'launcher-errors.txt'
             self.assertNotEqual(stop.exception.code, 0)
-            self.assertIn('tkinter', log.read_text(encoding='utf-8'))
+            self.assertIn('FileNotFoundError', log.read_text(encoding='utf-8'))
             self.assertEqual(len(shown), 1)
             self.assertIn(str(log), shown[0])
 
@@ -110,7 +110,6 @@ class StartupFailureTests(unittest.TestCase):
             def broken(_settings):
                 raise OSError('could not start run.py')
             with mock.patch.object(launcher, 'DATA_DIR', data), \
-                    mock.patch.dict(sys.modules, {'tkinter': None}), \
                     mock.patch.object(launcher, 'load_app_settings', lambda: settings), \
                     mock.patch.object(launcher, 'play_without_window', broken), \
                     mock.patch.object(launcher, 'show_error_box', lambda text: shown.append(text), create=True), \

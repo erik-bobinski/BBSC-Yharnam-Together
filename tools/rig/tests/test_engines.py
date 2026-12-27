@@ -112,7 +112,7 @@ class EngineTest(unittest.TestCase):
                              {"https://ss4.scej-network.jp:20443": "http://127.0.0.1:20453"},
                              "the game server is the rig's backend")
             settings = (port.role_dir("host") / "bbport.ini").read_text(encoding="utf-8")
-            for line in ("output_res=1280x720", "upscaler=off", "model_lod=2", "skip_intro=1",
+            for line in ("output_res=1280x720", "upscaler=off", "model_lod=1", "skip_intro=1",
                          "effect_ssao=0", "live_resolution=0"):
                 self.assertIn(line, settings.splitlines())
             # Kaniel 2026-10-20 (his PC froze under the rig): every run is 720p and lowest, also

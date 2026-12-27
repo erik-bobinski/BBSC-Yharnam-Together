@@ -42,22 +42,25 @@ for module in argparse base64 bisect collections contextlib hashlib json re shut
               urllib.request ctypes.wintypes binascii datetime http.server secrets sqlite3 uuid zlib; do
     hidden+=(--hidden-import "$module")
 done
-# The bundled workspace Python has a complete Tcl/Tk runtime, but its Tcl discovery
-# is not usable while PyInstaller analyses the venv.  Include it explicitly so the
-# frozen launcher does not silently lose tkinter (and therefore fail on startup).
-pybase=$(out/pyenv/Scripts/python.exe -c 'import sys; print(sys.base_prefix)')
 # --noupx: PyInstaller packs with UPX whenever upx.exe is on PATH, and malware uses that packer too.
+# The logic's program sits among its own files, in _internal: a player sees one BLauncher.exe, the window.
+rm -rf out/pyi-dist
 out/pyenv/Scripts/python.exe -m PyInstaller --noconfirm --clean --log-level WARN --windowed --noupx \
-    --name BLauncher --icon "$(cygpath -w "$PWD/launcher/bloodborne.ico")" --distpath out/pyi-dist \
+    --name BLauncherCore --contents-directory . --icon "$(cygpath -w "$PWD/launcher/bloodborne.ico")" --distpath out/pyi-dist \
     --version-file "$(cygpath -w "$PWD/out/blauncher-version.txt")" \
     --workpath out/pyi-work --specpath out/pyi-work --paths "$(cygpath -w "$PWD/scripts")" \
     --paths "$(cygpath -w "$PWD/tools")" --hidden-import fetch_fsr4vk --hidden-import bbport_icons --hidden-import truststore \
-    --hidden-import tkinter --hidden-import tkinter.ttk --hidden-import tkinter.filedialog \
-    --hidden-import tkinter.messagebox --runtime-hook "$(cygpath -w "$PWD/packaging/windows/tk_runtime_hook.py")" \
-    --add-binary "$pybase\\DLLs\\_tkinter.pyd;." --add-binary "$pybase\\DLLs\\tcl86t.dll;." \
-    --add-binary "$pybase\\DLLs\\tk86t.dll;." --add-data "$pybase\\tcl\\tcl8.6;_tcl_data" \
-    --add-data "$pybase\\tcl\\tk8.6;_tk_data" "${hidden[@]}" \
+    --exclude-module tkinter "${hidden[@]}" \
     "$(cygpath -w "$PWD/launcher/bbport_launcher_win.py")"
+
+# The launcher's window (launcher-ui: Rust and GPUI, built with Microsoft's linker): BLauncher.exe. rustup
+# fetches the compiler rust-toolchain.toml names.
+cargo=$(command -v cargo || echo "$(cygpath -u "$USERPROFILE")/.cargo/bin/cargo")
+export BB_RELEASE_VERSION=${BB_RELEASE_VERSION:-0.0.0}
+(cd launcher-ui && "$cargo" build --release --locked)
+window=launcher-ui/target
+if [[ -n ${CARGO_TARGET_DIR:-} ]]; then window=$(cygpath -u "$CARGO_TARGET_DIR"); fi
+out/pyenv/Scripts/python.exe launcher-ui/licenses.py out/launcher-crates.txt "$(cygpath -w "$cargo")"
 
 # PkgTool (maxton/LibOrbisPkg v0.2, LGPL-3.0, shipped unmodified) extracts the game from the .pkg files the
 # launcher's "Install from PKG" takes. The zip is cached in out/pkgtool-cache, so rebuilds work offline.
@@ -132,15 +135,11 @@ echo "$xess_dll_sha256 *out/xess/bin/libxess.dll" | sha256sum -c --status - ||
 dest=out/stage/bbport-windows
 rm -rf -- out/stage
 mkdir -p "$dest/bin" "$dest/launcher"
-cp -r out/pyi-dist/BLauncher/. "$dest/"
-# PyInstaller's Tcl probe rejects the portable workspace Python even though its
-# runtime is complete.  The native extension and Tcl/Tk data are added above;
-# install the pure-Python tkinter package beside them as the final component.
-pybase_u=$(cygpath -u "$pybase")
-cp -r "$pybase_u/Lib/tkinter" "$dest/_internal/"
+cp "$window/release/BLauncher.exe" "$dest/"
+mkdir -p "$dest/_internal"
+cp -r out/pyi-dist/BLauncherCore/. "$dest/_internal/"
 llvm-strip -o "$dest/Bloodborne.exe" out/bb-play.exe
 cp launcher/bloodborne.ico launcher/bloodborne.png "$dest/launcher/"
-cp -r launcher/art "$dest/launcher/"  # the launcher's painted pictures
 # The executables without debug information (out/ keeps the symbols for crash reports).
 for exe in bb-probe.exe bb-gpu-capabilities.exe; do
     llvm-strip --strip-debug -o "$dest/bin/$exe" "out/$exe"
@@ -191,6 +190,8 @@ mkdir -p "$dest/licenses"
 cp gpu/third_party/wepoll/LICENSE "$dest/licenses/wepoll-LICENSE.txt"
 cp gpu/third_party/httplib/LICENSE "$dest/licenses/cpp-httplib-LICENSE.txt"
 cp packaging/windows/licenses/*.txt "$dest/licenses/"
+# The launcher's window: its fonts (Open Font License) and the Rust crates in it, GPUI first of all.
+cp launcher-ui/fonts/*-LICENSE.txt out/launcher-crates.txt "$dest/licenses/"
 for package in protobuf abseil-cpp openssl zlib; do
     license=/clang64/share/licenses/$package/LICENSE
     if [[ -f $license ]]; then cp "$license" "$dest/licenses/$package-LICENSE.txt"; fi

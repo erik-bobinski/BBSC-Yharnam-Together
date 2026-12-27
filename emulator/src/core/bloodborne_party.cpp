@@ -1837,6 +1837,12 @@ bool WaitsForTeamSession(bool team_load, bool in_session, s64 waited_ms) {
     return team_load && !in_session && waited_ms < TeamSessionWaitMs;
 }
 
+bool ResumeTripAgain(u32 target_map, u32 map, bool settled, const LampPoint* planned,
+                     const std::optional<LampPosition>& at, int trips) {
+    return settled && map != target_map && planned != nullptr && ArrivalNeedsMove(planned, at) &&
+           trips < ResumeTripTries;
+}
+
 std::optional<ResumePoint> HostPlaceOf(std::span<const MemberVitals> board, std::string_view host) {
     if (host.empty()) {
         return std::nullopt;
