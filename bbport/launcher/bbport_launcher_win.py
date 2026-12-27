@@ -1558,8 +1558,8 @@ def console_encoding():
 # The home page's banner. Its news are this fork's own releases (fetch_patch_notes), never those of the
 # project it comes from.
 RELEASES_WEB = 'https://github.com/erik-bobinski/syans-Better-Co-op/releases'
-# The co-op connection help's links: the website's Radmin VPN guide and Radmin's own download page.
-RADMIN_GUIDE = 'https://bloodborne.seamlesscoop.dev/docs/radmin'
+# The co-op connection help's links: this repository's own guide and Radmin's download page.
+CONNECT_GUIDE = 'https://github.com/erik-bobinski/syans-Better-Co-op#2-connect-to-each-other-everyone'
 RADMIN_DOWNLOAD = 'https://www.radmin-vpn.com'
 NEWS = {
     'kicker': 'Seamless Co-op',
@@ -2850,8 +2850,8 @@ class Launcher:
 
     def build_coop_help(self):
         """How the players reach the host, in the co-op card's place (Kaniel 2026-10-21: players got lost at
-        the VPN step): the Radmin VPN steps of the website's guide, this PC's VPN address with a button that
-        makes it the host's, what to check when nothing connects, and the full guide with pictures."""
+        the VPN step): the Radmin VPN steps, this PC's VPN address with a button that makes it the host's, what
+        to check when nothing connects, and the full guide (the README's, for Tailscale too)."""
         card = self.card(self.coop_help_holder, _('How to connect', 'Как подключиться'), pad=32)
         card.frame.pack_configure(padx=0, pady=0)
         card.columnconfigure(0, minsize=28)  # the steps' numbers
@@ -2905,8 +2905,8 @@ class Launcher:
         buttons.grid(row=self.next_row(card), column=0, columnspan=2, sticky='we', pady=(20, 0))
         self.button(buttons, _('Get Radmin VPN', 'Скачать Radmin VPN'),
                     lambda: webbrowser.open(RADMIN_DOWNLOAD)).pack(side='left')
-        self.button(buttons, _('Full guide with pictures', 'Подробная инструкция с картинками'),
-                    lambda: webbrowser.open(RADMIN_GUIDE)).pack(side='left', padx=(8, 0))
+        self.button(buttons, _('Full guide', 'Подробная инструкция'),
+                    lambda: webbrowser.open(CONNECT_GUIDE)).pack(side='left', padx=(8, 0))
         self.button(buttons, _('Back', 'Назад'), self.close_coop_help, 'primary', width=150).pack(side='right')
         return card.frame
 
