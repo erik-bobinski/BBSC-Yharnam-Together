@@ -455,7 +455,10 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
                 prep_worker.stages.clear();
                 prep_worker.failed = false;
                 sel.draw_indirect_params = {};
-                if (pipeline_cache.PrepareGraphicsPipeline(sel)) {
+                // A draw of type None draws nothing: the rasterizer skips it (FilterDraw), and there
+                // is no pipeline for it (2026-12-27: preparing one stopped the game at its start).
+                if (regs->primitive_type != AmdGpu::PrimitiveType::None &&
+                    pipeline_cache.PrepareGraphicsPipeline(sel)) {
                     draw.reg_checksum = checksum;
                     draw.key = sel.graphics_key;
                     draw.num_stages = static_cast<u32>(prep_worker.stages.size());

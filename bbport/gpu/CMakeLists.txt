@@ -256,6 +256,7 @@ set(BBCOOP_SOURCES ${BBCOOP_SOURCES}
     ${BB_EMULATOR_SRC}/core/bloodborne_duel_game.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_spectate.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_camera.cpp
+    ${BB_EMULATOR_SRC}/core/bloodborne_sound_log.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_map.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_map_screen.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_boards.cpp

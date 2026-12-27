@@ -39,6 +39,12 @@ class SetupLeavesSaves(unittest.TestCase):
             for place in SAVE_PLACES:
                 self.assertIn(f'\\{place}\\*', patterns, line)
 
+    def test_an_update_keeps_the_hosts_server_settings(self):
+        whole, settings = self.sections['Files']
+        self.assertIn('\\server\\shadnet.cfg', re.search(r'Excludes: "([^"]*)"', whole).group(1).split(','))
+        self.assertIn('server\\shadnet.cfg"', settings)
+        self.assertIn('Flags: onlyifdoesntexist', settings)
+
     def test_no_section_deletes_in_the_saves(self):
         for name in ('InstallDelete', 'UninstallDelete'):
             for line in self.sections.get(name, []):

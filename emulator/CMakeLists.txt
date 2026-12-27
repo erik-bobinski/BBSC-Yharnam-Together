@@ -986,6 +986,8 @@ if (ARCHITECTURE STREQUAL "x86_64")
              src/core/bloodborne_spectate.cpp
              src/core/bloodborne_spectate.h
              src/core/bloodborne_camera.cpp
+             src/core/bloodborne_sound_log.cpp
+             src/core/bloodborne_sound_log.h
              src/core/bloodborne_map.cpp
              src/core/bloodborne_map.h
              src/core/bloodborne_map_screen.cpp

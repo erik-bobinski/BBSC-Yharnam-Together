@@ -164,7 +164,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; The saves least of all (red, 2026-11-06: "I updated with the installer and lost our save files"):
 ; whatever a staged folder holds, nothing is ever written into user\ (the saves are in it) or a
 ; savedata folder beside it, and no section of this script deletes there (tools\release\tests\test_setup_saves.py).
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "bbport.ini,mods.json,patches.json,\user\*,\savedata\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The host's own server settings: only where there are none yet (2026-12-27: every update put the release's back).
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "bbport.ini,mods.json,patches.json,\user\*,\savedata\*,\server\shadnet.cfg"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\server\shadnet.cfg"; DestDir: "{app}\server"; Excludes: "\user\*,\savedata\*"; Flags: onlyifdoesntexist
 
 [InstallDelete]
 ; The Start menu entries of this fork's first name; a desktop shortcut stays where it is.

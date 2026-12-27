@@ -25,10 +25,9 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 5 | [Two hunters slide together](#5-two-hunters-slide-together) | sometimes | no |
 | 6 | [Small difference in boss echoes](#6-small-difference-in-boss-echoes) | not tried, seen once | no |
 | 7 | [Freeze right after loading in, tests only](#7-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
-| 8 | [Some sounds play twice](#8-some-sounds-play-twice) | not tried yet | a little, a boss sounds wrong |
-| 9 | [A door throws a teammate up for a moment](#9-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
-| 10 | [Crash: the connection to the graphics card is lost](#10-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
-| 11 | [Found by reading the code, not tested](#11-found-by-reading-the-code-not-tested) | - | - |
+| 8 | [A door throws a teammate up for a moment](#8-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
+| 9 | [Crash: the connection to the graphics card is lost](#9-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
+| 10 | [Found by reading the code, not tested](#10-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -142,31 +141,12 @@ makes 292. *Guess:* a second small reward that only the host got.
 2 of 15 test games with a picture froze for good right after loading into the world. The main thread
 was stuck in `NtDxgkSubmitPresentToHwQueue` inside the NVIDIA driver, with the window in the background
 and four games running. None of the players' 12 freeze dumps look like this.
+2026-12-27: two more, both at 30 FPS with the window hidden (`BB_WINDOW_HIDDEN=1`), out of 4 such starts; none in about 25
+at 90 FPS that night. The driver never let go of one of the processes: it could not be ended and kept 5 GB until the PC
+restarts. So test at 30 FPS without a picture where that is enough.
 **Evidence:** `EVIDENCE/evidence/issues/world-freeze`.
 
-## 8. Some sounds play twice
-
-2026-12-26, build `80cbfc5c` (1.6.0-test.8), Loran Darkbeast in a chalice dungeon, two players, 90 FPS.
-**What the player hears:** some of the boss's roars and blasts sound wrong, as if played more than once.
-
-**Measured in a recording of 120 s:** in 8 places, 1 to 3 s each, the game's sound holds a second copy of
-itself, exactly 512 samples (10.7 ms) later and about as loud. Nothing of the kind in between.
-**Ruled out:** the sound output playing old blocks again (see the top of `bbport/src/runtime_audio.c`). That
-would give stretches that match the sound 512 samples earlier almost fully; the match is even and partial,
-as with two copies mixed. *Likely:* the game starts the same sound twice, in two frames in a row (11.1 ms
-at 90 FPS; its mixer works in blocks of 512).
-**Not known:** what starts it twice. It could be the frame rate, co-op (both games play a forced animation,
-as in the limb break events m29 12904723-12904727), or the game itself.
-**Tried, 2026-12-27:** Darkbeast Paarl (m23_00), 125 s of fight each, alone at 30 FPS and with two players at 90 FPS: no copy
-at 512 samples (1 of 449 and 0 of 492 half seconds). So it is not every boss, nor co-op or the frame rate alone.
-Players have heard it at random in other places too, so it need not be the boss. These recordings came from games without a
-picture, whose frames are steady; a drawn game with uneven frames was not tried.
-**Next:** a detector in the game would find it in normal play: compare the sound with itself 512 samples earlier (`EVIDENCE/issues/sound.py`)
-and log the moment with the frame times. Or the Loran one in its chalice with `BB_AUDIO=none BB_AUDIO_DUMP=path` (writes the sound without playing it): one
-player against two, and 30 against 90 FPS. Look for the 512 sample copy with `echo.py`.
-**Evidence:** `EVIDENCE/issues/darkbeast` (`echo.py`, `stale.py`), `EVIDENCE/evidence/issues/darkbeast`.
-
-## 9. A door throws a teammate up for a moment
+## 8. A door throws a teammate up for a moment
 
 2026-12-26, build `80cbfc5c` (1.6.0-test.8), Research Hall (m35_00, door o351002_0002 near -336 1557 -801). The host
 opened a door that swings towards the one who opens it. The guest saw the host jump to the top of the door and drop back.
@@ -180,7 +160,7 @@ not known whether the original game's co-op does this too.
 **Fix idea:** no collision between a teammate's copy and the door while the copy plays the door's animation.
 **Evidence:** `EVIDENCE/evidence/issues/clocktower-jump` (`sheet.jpg`).
 
-## 10. Crash: the connection to the graphics card is lost
+## 9. Crash: the connection to the graphics card is lost
 
 2026-12-26 23:15:02, build `80cbfc5c` (1.6.0-test.8), guest, in the Hunter's Dream: the game closed.
 **Known:** the log ends with "Device lost during submit" (`vk_scheduler.cpp:1102`, thread `bb:VkRecorder1`). The graphics
@@ -193,14 +173,13 @@ do this. The overlay of Overwolf was loaded into that game (`ow-graphics-vulkan.
 what the driver says about the fault there. Windows' event log shows whether the driver was reset at that time.
 **Evidence:** `EVIDENCE/evidence/crash-guest-1226-2315` (dump and log, without the console).
 
-## 11. Found by reading the code, not tested
+## 10. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
   the player removes a mod from the game folder. For now: delete `event-patch` in the co-op folder.
 - **The check on joining misses most mods.** It compares the event files, the game program and the
   gameplay settings. Other changed files (maps, `gameparam`, scripts) go unnoticed.
-- **An update replaces `server/shadnet.cfg`** with the release's, so a host's own server settings are lost.
 - **`KeepLocalFlagsFromOthers` refuses every per-player flag an event script sets,** this game's own events too: the game
   carries them all out in one place. The ones the game's own scripts need are marked `FlagSetByOwnEvent`. Only matters
   with mods that change event scripts.

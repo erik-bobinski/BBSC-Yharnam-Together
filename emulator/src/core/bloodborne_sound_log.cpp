@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// The newest sounds the game started, kept for a bug report (F9): a sound bug is over before anyone
+// can look, and the recording alone does not say whether the game started a sound twice or its
+// mixer played one twice. Every sound of the game is an FMOD event, started by EventI::start.
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "common/logging/log.h"
+#include "core/bloodborne_re_internal.h"
+#include "core/bloodborne_sound_log.h"
+#include "core/cpu_patches.h"
+
+namespace Core::Bloodborne {
+
+namespace {
+
+// EventI::start (slot 2 of its vtable, 0x052D9500): push rbp; mov rbp, rsp; push r15; push r14;
+// push rbx; sub rsp, 0x28. The event is in rdi.
+constexpr u64 SoundStartOffset = 0x00DDCA00;
+constexpr std::array<u8, 13> SoundStart{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41,
+                                        0x56, 0x53, 0x48, 0x83, 0xEC, 0x28};
+// EventI::getInfo (slot 4): (event, int* index, char** name, FMOD_EVENT_INFO* info), any of the
+// last three null. For index and name it only reads the event.
+constexpr u64 SoundInfoOffset = 0x00DDBA30;
+constexpr std::array<u8, 13> SoundInfo{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41,
+                                       0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
+
+constexpr size_t MostSounds = 4096; // a minute and more of a fight
+constexpr size_t MostName = 64;
+
+std::mutex sounds_mutex;
+std::deque<StartedSound> sounds;
+u64 sound_info = 0;
+
+void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
+    using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
+    StartedSound sound{.ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count(),
+                       .event = registers->rdi};
+    const char* name = nullptr;
+    s32 index = -1;
+    // An event that is gone has no definition (+0xF8): start refuses it, so there is no name to
+    // ask.
+    if (HasMemoryAccess(sound.event, 0x1A0, MemoryProt::CpuRead) &&
+        reinterpret_cast<GetInfo>(sound_info)(sound.event, &index, &name, nullptr) == 0 &&
+        name != nullptr && HasMemoryAccess(reinterpret_cast<u64>(name), 1, MemoryProt::CpuRead)) {
+        sound.name.assign(name, strnlen(name, MostName));
+    } else {
+        sound.name = "no name";
+    }
+    // The rig's: every start as it comes, for a test that also writes the sound (BB_AUDIO_DUMP).
+    static std::FILE* const file = [] {
+        const char* path = std::getenv("BB_SOUND_LOG");
+        return path != nullptr && *path != '\0' ? std::fopen(path, "w") : nullptr;
+    }();
+    std::scoped_lock lock{sounds_mutex};
+    if (file != nullptr) {
+        std::fprintf(file, "%lld %#llx %s\n", static_cast<long long>(sound.ms),
+                     static_cast<unsigned long long>(sound.event), sound.name.c_str());
+        std::fflush(file);
+    }
+    sounds.push_back(std::move(sound));
+    if (sounds.size() > MostSounds) {
+        sounds.pop_front();
+    }
+}
+
+// EventSystemI::update (slot 17 of its vtable, 0x052CEAD0): push rbp; mov rbp, rsp; push r15; push
+// r14; push r13; push r12; push rbx; sub rsp, 0x18. The game's one call a frame, on its own thread.
+constexpr u64 SoundUpdateOffset = 0x00D1E250;
+constexpr std::array<u8, 17> SoundUpdate{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41,
+                                         0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xEC, 0x18};
+SoundSteps sound_steps;
+
+// True: no update this frame, and the game hears that it went well (0).
+bool PS4_SYSV_ABI SkipSoundUpdate(u64, const GuestRegisterSnapshot*) {
+    return !sound_steps.Runs(std::chrono::duration_cast<std::chrono::microseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count());
+}
+
+} // namespace
+
+namespace Coop {
+
+void InstallSoundSteps(u64 base, u64 image_size) {
+    const char* setting = std::getenv("BB_SOUND_STEPS"); // 0: an update a frame, as the game asks
+    if (setting != nullptr && *setting == '0') {
+        LOG_INFO(Debug, "Bloodborne sounds step once a frame (BB_SOUND_STEPS=0)");
+        return;
+    }
+    if (SoundUpdateOffset + SoundUpdate.size() > image_size ||
+        !InstallCoopHook(reinterpret_cast<void*>(base + SoundUpdateOffset), SoundUpdate, 0,
+                         SkipSoundUpdate)) {
+        LOG_ERROR(Debug, "Bloodborne sound update hook unavailable; layered sounds are hollow "
+                         "above 30 FPS");
+        coop_features.Skipped("sound steps", SiteFailure(base, image_size, SoundUpdateOffset));
+        return;
+    }
+    coop_features.On("sound steps");
+}
+
+void InstallSoundLog(u64 base, u64 image_size) {
+    if (SoundStartOffset + SoundStart.size() > image_size ||
+        !std::ranges::equal(
+            SoundInfo,
+            std::span{reinterpret_cast<const u8*>(base + SoundInfoOffset), SoundInfo.size()})) {
+        coop_features.Skipped("sound log", SiteFailure(base, image_size, SoundInfoOffset));
+        return;
+    }
+    sound_info = base + SoundInfoOffset;
+    if (!InstallCoopHook(reinterpret_cast<void*>(base + SoundStartOffset), SoundStart, 0,
+                         NoteSoundStart)) {
+        LOG_ERROR(Debug, "Bloodborne sound hook unavailable; a bug report lists no sounds");
+        coop_features.Skipped("sound log", SiteFailure(base, image_size, SoundStartOffset));
+        return;
+    }
+    coop_features.On("sound log");
+}
+
+std::string StartedSounds(s64 now_ms) {
+    std::vector<StartedSound> newest;
+    {
+        std::unique_lock lock{sounds_mutex, std::defer_lock};
+        for (int tries = 0; !lock.try_lock(); ++tries) {
+            if (tries == 50) {
+                return "no answer\n"; // a stuck thread holds it
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        newest.assign(sounds.begin(), sounds.end());
+    }
+    return DescribeStartedSounds(newest, now_ms);
+}
+
+} // namespace Coop
+
+} // namespace Core::Bloodborne

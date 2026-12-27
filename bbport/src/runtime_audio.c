@@ -178,6 +178,7 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
         char path[4096];
         snprintf(path,sizeof(path),"%s.port%d.%dch.%s",dump,id,p->out_channels,p->is_float ? "f32" : "s16");
         p->dump=fopen(path,"wb");
+        printf("Runtime: audio dump of port %d from %.3f ms on\n",id,(double)now_ns()/1e6); /* the sound log's clock */
     }
     ++ports_opened;
     pthread_mutex_unlock(&table_lock);
@@ -221,6 +222,20 @@ static float sound_hold_gain(Port *p) {
     return p->hold_gain;
 }
 
+/* The game's main mix as it is, before any volume, mute or hold, for a bug report (F9). */
+static void note_sound(const Port *p, const void *data) {
+    static const int from_std[8]={0,1,2,3,6,7,4,5};
+    float stereo[2048*2];
+    for (size_t f=0;f<(size_t)p->frames;++f) {
+        float in[8]={0};
+        for (int s=0;s<p->channels && s<8;++s)
+            in[s]=take(data,p->is_float,f*(size_t)p->channels+(size_t)(p->channels==8 && p->std_layout ? from_std[s] : s),1.f);
+        if (p->channels==1) in[1]=in[0];
+        fold8(in,stereo+f*2,2);
+    }
+    bbgpu_note_sound(stereo,(uint32_t)p->frames);
+}
+
 static int32_t output_port(int32_t handle, const void *data, int pace) {
     int32_t error=0;
     pthread_mutex_lock(&table_lock);
@@ -236,6 +251,7 @@ static int32_t output_port(int32_t handle, const void *data, int pace) {
          * fold here with fronts at unity. Otherwise map PS4 8ch (L R C LFE SL SR BL BR) to SDL 7.1. */
         unsigned char converted[2048*8*4];
         const float hold=sound_hold_gain(p);
+        if (p->type==0) note_sound(p,data);
         if (p->out_channels!=p->channels) {
             static const int from_std[8]={0,1,2,3,6,7,4,5}; /* SDL order -> PS4 L R C LFE SL SR BL BR */
             for (size_t f=0;f<(size_t)p->frames;++f) {
@@ -287,6 +303,7 @@ static int32_t output_port(int32_t handle, const void *data, int pace) {
                is a sawtooth: its minimum over ~32 buffers is what gets controlled. */
             int low=2*(int)out_bytes, queued=SDL_GetAudioStreamQueued(p->stream);
             if (queued<(int)out_bytes) {
+                if (p->type==0) bbgpu_note_sound_dry();
                 static const unsigned char silence[2048*8*4];
                 SDL_PutAudioStreamData(p->stream,silence,low-queued<(int)out_bytes ? low-queued : (int)out_bytes);
                 queued=low;
