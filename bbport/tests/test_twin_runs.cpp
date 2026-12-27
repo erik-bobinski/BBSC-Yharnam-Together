@@ -19,11 +19,10 @@ struct Run {
 
 std::vector<Run> Runs(std::uint64_t address, const Bytes& guest, const Bytes& twin) {
     std::vector<Run> runs;
-    VideoCore::ForEachTwinDifference(
-        address, guest.data(), twin.data(), guest.size(),
-        [&](std::uint64_t first, std::uint64_t last, bool changed) {
-            runs.push_back({first, last, changed});
-        });
+    VideoCore::ForEachTwinDifference(address, guest.data(), twin.data(), guest.size(),
+                                     [&](std::uint64_t first, std::uint64_t last, bool changed) {
+                                         runs.push_back({first, last, changed});
+                                     });
     return runs;
 }
 

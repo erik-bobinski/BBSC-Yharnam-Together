@@ -20,8 +20,8 @@
 #include <xxhash.h>
 
 #include "common/alignment.h"
-#include "core/debug_state.h"
 #include "core/emulator_settings.h"
+#include "core/debug_state.h"
 #include "core/memory.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/buffer_cache/buffer.h"
@@ -381,12 +381,11 @@ void ForEachTwinRun(VAddr begin, VAddr end, Func&& func) {
         thread_local std::vector<u8> guest_bytes;
         guest_bytes.resize(to - from);
         Core::Memory::Instance()->ReadBacking(from, guest_bytes.data(), to - from);
-        ForEachTwinDifference(
-            from, guest_bytes.data(), it->second.data() + (from - start),
-            to - from, [&](u64 first, u64 last, bool changed) {
-              func(from + first, from + last,
-                   changed ? TwinRun::Changed : TwinRun::Unchanged);
-            });
+        ForEachTwinDifference(from, guest_bytes.data(), it->second.data() + (from - start),
+                              to - from, [&](u64 first, u64 last, bool changed) {
+                                  func(from + first, from + last,
+                                       changed ? TwinRun::Changed : TwinRun::Unchanged);
+                              });
         cursor = to;
     }
     if (cursor < end) {
