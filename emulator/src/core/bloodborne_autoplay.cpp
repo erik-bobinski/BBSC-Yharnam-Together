@@ -502,6 +502,56 @@ bool AutoplayFreeCamera(const AutoplayStep& step) {
     return step.WaitedOut(step.Number(1, 10));
 }
 
+// camera <x> <y> <z> <heading> <pitch> [<fov>] | off: the picture from there (degrees; heading 0 is
+// +z and grows toward +x, pitch down from level, fov 0 the game's), until off.
+bool AutoplayCamera(const AutoplayStep& step) {
+    if (step.Arg(0) == "off") {
+        Coop::PlaceCamera(std::nullopt);
+        return true;
+    }
+    if (step.command.args.size() < 5) {
+        step.failure = "camera takes x y z heading pitch [fov], or off";
+        return false;
+    }
+    constexpr double Radians = 3.14159265358979 / 180.0;
+    const auto number = [&](size_t index) { return static_cast<float>(step.Number(index, 0)); };
+    Coop::PlaceCamera(Coop::PlacedCamera{.at = {number(0), number(1), number(2)},
+                                         .heading = static_cast<float>(step.Number(3, 0) * Radians),
+                                         .pitch = static_cast<float>(step.Number(4, 0) * Radians),
+                                         .fov = static_cast<float>(step.Number(5, 0) * Radians)});
+    return true;
+}
+
+// live <file> [<timeout>]: runs the steps someone writes into the file while the game goes on,
+// again and again (the file is taken away once read), until a step "live-end" or the time is up.
+bool AutoplayLive(const AutoplayStep& step) {
+    const std::filesystem::path file{std::string{step.Arg(0)}};
+    std::error_code error;
+    if (file.empty() || !std::filesystem::exists(file, error)) {
+        return step.elapsed > step.Number(1, 3600);
+    }
+    std::string text;
+    {
+        std::ifstream in{file, std::ios::binary};
+        text.assign(std::istreambuf_iterator<char>{in}, {});
+    }
+    std::filesystem::remove(file, error);
+    if (error) {
+        return false; // still being written
+    }
+    std::vector<AutoplayCommand> steps = ParseAutoplayScript(text);
+    const auto end = std::ranges::find(steps, "live-end", &AutoplayCommand::verb);
+    if (end == steps.end()) {
+        steps.push_back(step.command);
+    } else {
+        steps.erase(end, steps.end());
+    }
+    std::scoped_lock lock{autoplay_mutex};
+    autoplay_run.script.insert(autoplay_run.script.begin() + autoplay_run.next + 1, steps.begin(),
+                               steps.end());
+    return true;
+}
+
 // wait-member-vital <vital> [<timeout>]: until another member's is, on the vitals board.
 bool AutoplayWaitMemberVital(const AutoplayStep& step) {
     const auto vital = ParseVital(step.Arg(0));
@@ -2711,6 +2761,8 @@ constexpr auto AutoplayVerbs = std::to_array<std::pair<std::string_view, Autopla
     {"death-mode", AutoplayDeathMode},
     {"wait-death-mode", AutoplayDeathMode},
     {"free-camera", AutoplayFreeCamera},
+    {"camera", AutoplayCamera},
+    {"live", AutoplayLive},
     {"lamp-use", AutoplayLampUse},
     {"ensure-map", AutoplayEnsureMap},
     {"travel", AutoplayTravel},
@@ -2815,6 +2867,7 @@ constexpr auto AutoplayVerbs = std::to_array<std::pair<std::string_view, Autopla
     {"title-wait", AutoplayTeamVerb},
     {"title-shot", AutoplayTeamVerb},
     {"title-keys", AutoplayTeamVerb},
+    {"menu-create", AutoplayTeamMenuVerb},
     {"menu-invite", AutoplayTeamMenuVerb},
     {"menu-kick", AutoplayTeamMenuVerb},
     {"menu-join", AutoplayTeamMenuVerb},

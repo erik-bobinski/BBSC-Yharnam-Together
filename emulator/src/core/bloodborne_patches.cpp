@@ -1996,6 +1996,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallLampsStayLitAtRegistration(base, image_size);
     InstallDeferredBossItems(base, image_size);
     InstallKeepLocalFlags(base, image_size);
+    InstallScriptEffects(base, image_size);
     InstallItemModuleDiagnostics(base, image_size);
     InstallItemButtonDiagnostics(base, image_size);
     InstallPartyDeath(base, image_size);

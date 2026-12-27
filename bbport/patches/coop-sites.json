@@ -49,6 +49,7 @@
     {"name": "lamp registration", "required": false},
     {"name": "boss items", "required": false},
     {"name": "keep local flags", "required": false},
+    {"name": "script effects", "required": false},
     {"name": "party death", "required": false},
     {"name": "own hits", "required": false},
     {"name": "effect hits", "required": false},
@@ -67,7 +68,9 @@
     {"name": "packet guard", "required": false},
     {"name": "co-op camera", "required": false},
     {"name": "boss fight deaths", "required": false},
-    {"name": "boss tempo", "required": false}
+    {"name": "boss tempo", "required": false},
+    {"name": "shared dream rolls", "required": false},
+    {"name": "endless loading", "required": false}
   ],
   "sites": [
     {"name": "Beckoning area comparison", "feature": "seamless core", "kind": "patch", "offset": "0x0157F8C8", "original": "0F 87 90 00 00 00", "patched": "0F 8F 90 00 00 00", "accepted": []},
@@ -247,6 +250,7 @@
     {"name": "award item lot", "feature": "boss items", "kind": "hook", "offset": "0x017DDC50", "original": "55 48 89 E5 41 57 41 56 41 55", "patched": "", "accepted": []},
     {"name": "remote set flag", "feature": "keep local flags", "kind": "hook", "offset": "0x017C0565", "original": "45 84 FF 0F 95 C0 0F B6 D0 89 DE", "patched": "", "accepted": []},
     {"name": "remote end event", "feature": "keep local flags", "kind": "hook", "offset": "0x017C0901", "original": "84 DB 0F 95 C0 0F B6 C8 44 89 FE 44 89 F2", "patched": "", "accepted": []},
+    {"name": "script effect", "feature": "script effects", "kind": "hook", "offset": "0x017BCAC8", "original": "45 31 C9 44 89 FE 48 89 C7 48 89 C2", "patched": "", "accepted": []},
     {"name": "IsNoDeadExit", "feature": "party death", "kind": "hook", "offset": "0x01A57923", "original": "44 88 F0 48 83 C4 08", "patched": "", "accepted": []},
     {"name": "hit", "feature": "own hits", "kind": "hook", "offset": "0x01A2A770", "original": "55 48 89 E5 41 57 41 56 41 55", "patched": "", "accepted": []},
     {"name": "hit applied", "feature": "own hits", "kind": "hook", "offset": "0x01A2C05F", "original": "49 8B 4E 08 48 8B 91 B0 03 00 00", "patched": "", "accepted": []},
@@ -280,6 +284,8 @@
     {"name": "chalice view pick read", "feature": "chalice altar pick", "kind": "hook", "offset": "0x013BEB4D", "original": "31 C9 85 C0 44 8B 75 D4", "patched": "", "accepted": []},
     {"name": "member receive", "feature": "packet guard", "kind": "hook", "offset": "0x01A6D390", "original": "55 48 89 E5 41 57", "patched": "", "accepted": []},
     {"name": "camera manager result", "feature": "co-op camera", "kind": "hook", "offset": "0x0193BE5A", "original": "49 8B 85 28 01 00 00", "patched": "", "accepted": []},
+    {"name": "random flag rolled", "feature": "shared dream rolls", "kind": "hook", "offset": "0x017C0D85", "original": "41 01 D5 41 0F B6 D4 44 89 EE", "patched": "", "accepted": []},
+    {"name": "stage load check", "feature": "endless loading", "kind": "hook", "offset": "0x019E93C2", "original": "8A 95 5F F0 FF FF 20 CA 41 20 D4 44 20 E0", "patched": "", "accepted": []},
     {"name": "kill character", "feature": "boss fight deaths", "kind": "hook", "offset": "0x018BF9A0", "original": "55 48 89 E5 41 57", "patched": "", "accepted": []}
   ]
 }

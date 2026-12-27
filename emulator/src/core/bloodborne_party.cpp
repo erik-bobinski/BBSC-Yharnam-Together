@@ -1374,6 +1374,10 @@ bool KeepsLocalFlag(bool party_configured, s32 flag) {
     return party_configured && RuleFor(flag).owner == FlagOwner::PerPlayer;
 }
 
+bool SetByOwnEvent(s32 flag) {
+    return RuleFor(flag).Has(FlagSetByOwnEvent);
+}
+
 std::span<const EncounterInsight> EncounterInsights() {
     // {defeat event, found flag, insight}: each map's xx1800/xx1700/xx1850 defeat event and the
     // entrance event beside it (xx1802, xx1702, xx1852, or xx1801/xx1851 in the Chalice and DLC
@@ -1631,6 +1635,20 @@ std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s
         }
     }
     return clear;
+}
+
+std::vector<s32> LampTripsLeftOn(const std::function<bool(s32)>& on) {
+    constexpr s32 LampTripBase = 70000100; // 7MMM01LL: map code MMM, lamp LL
+    std::vector<s32> left;
+    for (s32 map = LampMapFirst; map <= LampMapLast; ++map) {
+        for (s32 lamp = 0; lamp < LampsPerMap; ++lamp) {
+            const s32 flag = LampTripBase + map * 10000 + lamp;
+            if (IsLampTravelFlag(flag) && on(flag)) {
+                left.push_back(flag);
+            }
+        }
+    }
+    return left;
 }
 
 bool IsBulkFlagChange(size_t changed_flags) {
@@ -2790,6 +2808,10 @@ std::optional<s64> OwnDamage::ZeroHitMs(u32 handle) const {
     return hit != zero_hit_ms.end() ? std::optional{hit->second} : std::nullopt;
 }
 
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership) {
+    return party_guest && in_party_session && ownership && *ownership < 0;
+}
+
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms) {
     constexpr u8 PutDownByTheWorld = 0x20;
@@ -3422,8 +3444,8 @@ s32 HeadstoneWarpPoint(s32 flag) {
     return flag % 10000 / 10 * 10000 + 2950 + flag % 10;
 }
 
-bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role) {
-    return in_party_session && role == PartyRole::Guest;
+bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role, bool map_loaded_as_guest) {
+    return map_loaded_as_guest || (in_party_session && role == PartyRole::Guest);
 }
 
 std::vector<MultiplayerWall> MultiplayerWalls() {
@@ -7427,9 +7449,13 @@ bool ShowsHiddenCopies(bool in_session, bool board_fresh, bool on_map) {
     return in_session && (!board_fresh || !on_map);
 }
 
-bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms) {
+bool WaitsAtOrigin(const std::optional<LampPosition>& at) {
+    return at && std::ranges::all_of(*at, [](float axis) { return std::abs(axis) < 0.5f; });
+}
+
+bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms, bool at_origin) {
     return now_ms - unmatched_since_ms >= PresenceGraceMs &&
-           now_ms - first_seen_ms >= PresenceNewCharacterMs;
+           now_ms - first_seen_ms >= (at_origin ? PresenceArrivingMs : PresenceNewCharacterMs);
 }
 
 std::vector<bool> ShownOtherPlayers(std::span<const std::optional<LampPosition>> characters,

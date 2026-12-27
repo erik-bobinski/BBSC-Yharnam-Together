@@ -268,6 +268,12 @@ namespace {
 
 std::optional<std::chrono::steady_clock::time_point> guest_trip_fixup_at;
 std::optional<std::chrono::steady_clock::time_point> guest_lamp_touch_at;
+// The same trip for a guest that took the session over on this map (GuestMakesItsOwnLampTrip).
+struct NewHostTrip {
+    std::chrono::steady_clock::time_point at;
+    s32 point = 0;
+};
+std::optional<NewHostTrip> new_host_trip;
 // The lamp the trip in flight was placed at (see ArrivalNeedsMove), if any.
 std::optional<LampPoint> guest_trip_planned;
 // The arrival's move tries left (ArrivalMoveTries: the lamp may resolve only once the dungeon's
@@ -286,6 +292,7 @@ std::atomic<s64> stuck_load_test_until_ms{0};
 namespace Coop {
 
 std::optional<std::chrono::steady_clock::time_point> guest_lamp_trip_at;
+bool map_loaded_as_guest{};
 
 } // namespace Coop
 
@@ -345,6 +352,23 @@ void TickGuestLampTrip() {
         guest_lamp_trip_at.reset();
         guest_trip_planned = StartTripToLamp(guest_trip_point);
         guest_trip_in_flight = true;
+    }
+    if (new_host_trip && now >= new_host_trip->at) {
+        const s32 point = new_host_trip->point;
+        new_host_trip.reset();
+        StartMapTrip(point);
+    }
+}
+
+// The trip of a lamp or headstone used here, once the touch animation played.
+void PlanOwnLampTrip(bool guest, s32 point) {
+    const auto now = std::chrono::steady_clock::now();
+    guest_lamp_touch_at = now + std::chrono::milliseconds{500};
+    if (guest) {
+        guest_trip_point = point;
+        guest_lamp_trip_at = now + std::chrono::seconds{3};
+    } else {
+        new_host_trip = {.at = now + std::chrono::seconds{3}, .point = point};
     }
 }
 
@@ -427,35 +451,36 @@ void PS4_SYSV_ABI RestInsteadOfLampTravel(u64, GuestRegisterSnapshot* registers)
         registers->rax = reinterpret_cast<u64>(no_talk_flag_range.data());
         return;
     }
-    if (lamp_rest_hooks_installed && IsHeadstoneTravelFlag(flag) && InPartySession() &&
-        party_controller->SearchEffectId() == SmallResonantBellEffect) {
-        const auto now = std::chrono::steady_clock::now();
-        guest_trip_point = HeadstoneWarpPoint(flag);
-        guest_lamp_touch_at = now + std::chrono::milliseconds{500};
-        guest_lamp_trip_at = now + std::chrono::seconds{3};
+    const PartyRole role = guest ? PartyRole::Guest : PartyRole::Host;
+    const bool own_trip =
+        party_controller && GuestMakesItsOwnLampTrip(InPartySession(), role, map_loaded_as_guest);
+    if (lamp_rest_hooks_installed && IsHeadstoneTravelFlag(flag) && own_trip) {
+        PlanOwnLampTrip(guest, HeadstoneWarpPoint(flag));
         const u64 player = GetLocalPlayer();
-        LOG_INFO(Debug, "Bloodborne party guest travels by headstone {} to {} (type {})", flag,
-                 guest_trip_point, player >= 0x10000 ? ReadValue<s32>(player, 0x78) : -1);
+        LOG_INFO(Debug, "Bloodborne party {} travels by headstone {} to {} (type {})",
+                 guest ? "guest" : "guest, the host now,", flag, HeadstoneWarpPoint(flag),
+                 player >= 0x10000 ? ReadValue<s32>(player, 0x78) : -1);
+        if (!guest) {
+            // Nothing here turns it off again: it would be this player's next trip from the Dream.
+            registers->rax = reinterpret_cast<u64>(no_talk_flag_range.data());
+        }
         return;
     }
     if (!lamp_rest_hooks_installed || !IsLampTravelFlag(flag)) {
         return;
     }
     lamp_uses.fetch_add(1);
-    if (!InPartySession()) {
+    if (!InPartySession() && !own_trip) {
         LOG_INFO(Debug, "Bloodborne lamp travel {} outside a party session", flag);
         return;
     }
-    if (!lamp_rests_enabled) {
+    if (!lamp_rests_enabled || !InPartySession()) {
         LOG_INFO(Debug, "Bloodborne party member travels from lamp {} (party rests off)", flag);
-        if (GuestMakesItsOwnLampTrip(true,
-                                     party_controller->SearchEffectId() == SmallResonantBellEffect
-                                         ? PartyRole::Guest
-                                         : PartyRole::Host)) {
-            const auto now = std::chrono::steady_clock::now();
-            guest_lamp_touch_at = now + std::chrono::milliseconds{500};
-            guest_lamp_trip_at = now + std::chrono::seconds{3};
-            guest_trip_point = HuntersDreamWarpPoint;
+        if (own_trip) {
+            PlanOwnLampTrip(guest, HuntersDreamWarpPoint);
+            // The flag stays off: event 7200, which turns it off again, ends for a client, and it
+            // took the player to the Dream the next time it hosted (LampTripsLeftOn).
+            registers->rax = reinterpret_cast<u64>(no_talk_flag_range.data());
         }
         return;
     }
