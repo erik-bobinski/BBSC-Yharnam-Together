@@ -535,6 +535,39 @@ class GuestsTalkToBradorByThemselves(unittest.TestCase):
                                              {13500942})
 
 
+class GuestsSeeTheFailuresSky(unittest.TestCase):
+    """2026-12-26: the guest saw the Living Failures' meteors, but not the purple sky."""
+    HALL = 'm35_00_00_00.emevd.dcx'
+
+    def sky_event(self) -> list[tuple[int, int, bytes]]:
+        # m35_00 13504865, one failure instead of four: its cast begins (animation event 50) and the
+        # meteors come (30), each with the alive check; the effects, until 13504866 goes off.
+        return [(4, 8, struct.pack('<b3xiib3x', -15, 3500851, 50, 1)),
+                (0, 0, struct.pack('<bBbx', 15, 1, -15)),
+                (4, 3, struct.pack('<b3xib3x', 15, 10000, 0)),
+                (0, 0, struct.pack('<bBbx', 0, 1, 15)),
+                (4, 8, struct.pack('<b3xiib3x', -1, 3500851, 30, 1)),
+                (0, 0, struct.pack('<bBbx', 1, 1, -1)),
+                (4, 3, struct.pack('<b3xib3x', 1, 10000, 0)),
+                (0, 0, struct.pack('<bBbx', 0, 1, 1)),
+                (2004, 8, struct.pack('<iii', 10000, 8035, 0)), (2006, 2, struct.pack('<i', 3503854)),
+                (2003, 2, struct.pack('<ii', 13504866, 1)),
+                (3, 0, struct.pack('<BBxxi', 0, 0, 13504866)),
+                (2006, 1, struct.pack('<ii', 3503854, 1)), (2004, 21, struct.pack('<ii', 10000, 8035)),
+                (1000, 4, struct.pack('<i', 1))]
+
+    def test_a_guest_runs_the_sky_itself(self):
+        event = self.sky_event()
+        original = build_emevd({13504865: event})
+        patched, count = tool.let_guests_know_their_place(
+            original, tool.OWN_SIGHT_EVENTS[self.HALL], asks=tool.IF_ANIMATION_EVENT)
+        self.assertEqual(count, 2)
+        after = read_events(patched)[13504865]
+        self.assertEqual([k for k in range(len(event)) if after[k] != event[k]], [2, 6])
+        self.assertEqual({after[k][2][0] for k in (2, 6)}, {tool.UNUSED_GROUP})
+        self.assertIn(13504865, tool.LOCAL_EVENTS[self.HALL], "the host's end would skip its own")
+
+
 class NoFogWallsInChaliceDungeons(unittest.TestCase):
     """Kaniel 2026-10-19: a fog wall stood at the start of a chalice dungeon in a party. The chalice
     maps' event 12907600 (m29, started per block with its wall object and fog) is the common
