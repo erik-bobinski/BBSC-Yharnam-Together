@@ -498,6 +498,43 @@ class ChaliceShopMessengersRiseForEachPlayersOwnShop(unittest.TestCase):
         self.assertEqual(parameters_of(patched, 12905235), [(1, 0, 0, 4), (3, 0, 0, 4)])
 
 
+class GuestsTalkToBradorByThemselves(unittest.TestCase):
+    HALL = 'm35_00_00_00.emevd.dcx'
+
+    def brador_event(self) -> list[tuple[int, int, bytes]]:
+        # m35_00 13500942: ends unless the local player is alive in its own world, then flag
+        # 73500410 is on while that player stands in region 3502902.
+        return [(4, 3, struct.pack('<b3xib3x', 15, 10000, 0)), (1000, 2, bytes((0, 0, 15, 0))),
+                (2003, 2, struct.pack('<ii', 73500410, 0)),
+                (3, 2, struct.pack('<bb2xii', 0, 1, 10000, 3502902)),
+                (2003, 2, struct.pack('<ii', 73500410, 1)),
+                (3, 2, struct.pack('<bb2xii', 0, 0, 10000, 3502902)),
+                (2003, 2, struct.pack('<ii', 73500410, 0)), (1000, 4, struct.pack('<i', 1))]
+
+    def test_a_guests_own_place_opens_the_talk(self):
+        event = self.brador_event()
+        original = build_emevd({13500942: event})
+        patched, count = tool.let_guests_know_their_place(original,
+                                                          tool.OWN_PLACE_EVENTS[self.HALL])
+        self.assertEqual(count, 1)
+        after = read_events(patched)[13500942]
+        self.assertEqual(after[0][2][0], tool.UNUSED_GROUP)
+        self.assertEqual(after[1:], event[1:], 'the end on group 15 stays: an empty group passes')
+        self.assertEqual(tool.let_guests_know_their_place(patched, {13500942}), (patched, 0))
+        local, count = tool.make_events_local(patched, tool.LOCAL_EVENTS[self.HALL])
+        self.assertEqual(count, 1)
+        self.assertEqual(read_events(local)[13500942][0], (2000, 2, bytes(4)))
+
+    def test_every_such_talk_is_each_players_own(self):
+        for name, events in tool.OWN_PLACE_EVENTS.items():
+            self.assertLessEqual(events, tool.LOCAL_EVENTS[name], name)
+
+    def test_another_event_is_refused(self):
+        with self.assertRaises(tool.EventPatchError):
+            tool.let_guests_know_their_place(build_emevd({13500942: self.brador_event()[2:3]}),
+                                             {13500942})
+
+
 class NoFogWallsInChaliceDungeons(unittest.TestCase):
     """Kaniel 2026-10-19: a fog wall stood at the start of a chalice dungeon in a party. The chalice
     maps' event 12907600 (m29, started per block with its wall object and fog) is the common

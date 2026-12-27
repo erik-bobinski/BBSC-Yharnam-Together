@@ -627,6 +627,18 @@ TEST(BloodborneFlagRules, TheDollsGiveAndTheShopMessengersAreEachPlayersOwn) {
     }
 }
 
+// 2026-12-26: a guest talked to Brador through his cell door; once the host had walked away, the
+// prompt only flashed. Flag 73500410 says "the player stands here", and it was the host's.
+TEST(BloodborneFlagRules, StandingAtBradorsDoorIsEachPlayersOwn) {
+    for (const s32 flag : {73500410, 72410393, 72800310, 73500338}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::PerPlayer) << flag;
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag;
+        EXPECT_FALSE(CarriesToGuestWorld(flag)) << flag;
+    }
+    EXPECT_EQ(RuleFor(73500409).owner, FlagOwner::Host);
+    EXPECT_EQ(RuleFor(73500411).owner, FlagOwner::Host);
+}
+
 // 2026-12-26, two players in a chalice dungeon: the bath's shop messengers rose and played their
 // tune again and again, as the Dream's once did. m29 12905235 (a slot per bath) is the Dream's
 // 12105040, and 12907224 its "shop menu open" flag: each player's own. The chalice view's other
