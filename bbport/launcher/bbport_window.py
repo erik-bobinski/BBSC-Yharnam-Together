@@ -546,11 +546,13 @@ class Side(Widget):
         """CHECK: what a press on the version does (CHECK_TEXT says it)."""
         self.entries, self.command, self.active, self.version, self.game = list(entries), command, None, '', ''
         self.check, self.check_text, self.checking = check, check_text, False
+        self.note, self.note_color = '', ''
         super().__init__(master)
 
     def view(self):
         return {'items': [title for _name, title in self.entries], 't': self.version, 'info': self.game,
                 'tip': self.check_text if self.check else '', 'busy': self.checking,
+                'hint': self.note, 'fg': self.note_color,
                 'at': next((i for i, (name, _title) in enumerate(self.entries) if name == self.active), -1)}
 
     def visible(self):
@@ -563,6 +565,11 @@ class Side(Widget):
     def set_checking(self, checking):
         """The version's mark turns while the launcher looks for an update."""
         self.checking = checking
+        self.changed()
+
+    def set_note(self, text, color=''):
+        """What the update has to say, under the version that is pressed for it."""
+        self.note, self.note_color = text, color
         self.changed()
 
     def on_click(self, _message):

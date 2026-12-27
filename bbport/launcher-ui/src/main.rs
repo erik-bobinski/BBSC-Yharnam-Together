@@ -8,6 +8,7 @@ mod field;
 mod link;
 mod night;
 mod scroll;
+mod select;
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "other.rs")]
 mod system;
@@ -104,7 +105,7 @@ fn open(attach: bool, cx: &mut App) {
     let opening = cx.open_window(options, move |window, cx| {
         let stage = Stage::default();
         stage.animate.set(true);
-        let launcher = cx.new(|cx| Launcher::new(link.clone(), stage.clone(), cx));
+        let launcher = cx.new(|cx| Launcher::new(link.clone(), stage.clone(), window, cx));
         let echoes = cx.new(|cx| Echoes::new(stage.clone(), cx));
         let night = cx.new(|cx| Night::new(stage.clone(), window, cx));
         let wake = echoes.clone();
