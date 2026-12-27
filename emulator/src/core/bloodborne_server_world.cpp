@@ -182,6 +182,7 @@ u64 team_sessions_opened = 0;
 // default world for this hold yet.
 std::string team_world_hint;
 bool title_fresh = false;
+std::atomic<bool> team_screen_back{false}; // TakeTeamScreenBack
 bool team_world_default_sent = false;
 // Kaniel 2026-10-16: this save left its team while playing (removed, or left from the menu): it
 // still clears the leaving flag and its phantom (TickTeamJoin) until the title or a team again.
@@ -1665,6 +1666,10 @@ void NoteSaveOpenedForName() {
     save_opened_ms.store(SteadyMilliseconds());
 }
 
+bool TakeTeamScreenBack() {
+    return team_screen_back.exchange(false, std::memory_order_relaxed);
+}
+
 bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
     if (!team_switch) {
         return false;
@@ -1724,6 +1729,10 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
                 *envelope.mutable_team_request() = std::move(request);
                 lobby_outbox.push_back(std::move(envelope));
             }
+        }
+        if (decision.back) {
+            LOG_INFO(Debug, "Co-op team lobby: back to the title menu");
+            team_screen_back.store(true, std::memory_order_relaxed);
         }
         if (decision.step == TeamGate::Step::Hold) {
             return true;
@@ -2396,7 +2405,7 @@ void TeamChoose(TeamGate::Choice choice) {
     if (!team_gate.Holding() || lobby_playing) {
         return;
     }
-    static constexpr std::array<const char*, 3> Names{"ready", "start", "alone"};
+    static constexpr std::array<const char*, 4> Names{"ready", "start", "alone", "back"};
     LOG_INFO(Debug, "Co-op team lobby: the team screen chose {}",
              Names[static_cast<size_t>(choice)]);
     for (bbcoop::TeamRequest& request : team_gate.Choose(choice, lobby_member)) {

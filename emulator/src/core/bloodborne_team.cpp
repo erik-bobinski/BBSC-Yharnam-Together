@@ -162,6 +162,11 @@ TeamGate::Decision TeamGate::Tick(const std::string& me, u32 slot_now, s64 now_m
         return decision;
     }
     decision.step = Step::Hold; // the team screen is up: the leader begins
+    if (back) {
+        back = false;
+        decision.back = true;
+        return decision; // not ready again on the way out
+    }
     // Kaniel 2026-10-20: a member is ready by itself, with the save its screen is up for.
     if (lobby && lobby->has_team()) {
         const auto& members = lobby->team().members();
@@ -182,6 +187,12 @@ std::vector<bbcoop::TeamRequest> TeamGate::Choose(Choice choice, const std::stri
     case Choice::Alone:
         alone = true;
         break;
+    case Choice::Back:
+        back = true;
+        if (lobby && lobby->has_team()) {
+            requests.emplace_back().set_action(bbcoop::TeamRequest::UNREADY);
+        }
+        break;
     case Choice::Ready:
     case Choice::Start: {
         bbcoop::TeamRequest& ready = requests.emplace_back();
@@ -201,6 +212,7 @@ void TeamGate::Reset() {
     holding_since.reset();
     ready_said.reset();
     alone = false;
+    back = false;
 }
 
 TeamPlayStep TeamPlayStepOf(const bbcoop::LobbyState* lobby, std::string_view party,

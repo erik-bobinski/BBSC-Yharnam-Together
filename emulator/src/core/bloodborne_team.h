@@ -59,14 +59,16 @@ public:
     enum class Step { Load, Hold };
     // The team screen's buttons (bbport_overlay.cpp): the leader's Start (a member's is its
     // Ready), or, in no team, this save plays alone. Ready is the screen's own (Kaniel
-    // 2026-10-20: no Ready to press): Decision::ready.
-    enum class Choice { Ready, Start, Alone };
+    // 2026-10-20: no Ready to press): Decision::ready. Back: the title menu again; in a team the save
+    // is no longer ready, so its leader's Start does not call a player who stands at the menu.
+    enum class Choice { Ready, Start, Alone, Back };
     // A member's Ready not answered by the lobby is said again after this long.
     static constexpr s64 ReadyAgainMs = 3000;
     struct Decision {
         Step step = Step::Load;
         std::optional<bbcoop::TeamStart> start; // with Load: the team the save plays in
         bool ready = false; // send this save's Ready now (Choose(Choice::Ready))
+        bool back = false;  // with Hold: the player went back to the title menu
     };
 
     void TakeLobby(const bbcoop::LobbyState& state) {
@@ -105,6 +107,7 @@ private:
     std::optional<s64> ready_said; // when this load's Ready went
     u32 slot = 0;
     bool alone = false;
+    bool back = false;
 };
 
 // Kaniel 2026-10-16: the team menu in game (the team screen over the game, from the System menu:

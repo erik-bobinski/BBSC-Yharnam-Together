@@ -560,7 +560,8 @@ int bbcoop_cutscene_vote_pad(int options);
 int bbcoop_cutscene_vote(int *want, int *watching);
 /* Its buttons: the leader's start (a member is ready by itself, Kaniel 2026-10-20), or, in no
  * team, this save plays alone. */
-enum { BBCOOP_TEAM_GO_START = 1, BBCOOP_TEAM_GO_ALONE = 2 };
+enum { BBCOOP_TEAM_GO_START = 1, BBCOOP_TEAM_GO_ALONE = 2,
+       BBCOOP_TEAM_GO_BACK = 3 }; /* to the title menu; the player stays in its team */
 void bbcoop_team_choose(int what);
 
 /* Kaniel 2026-10-25: team duels (the co-op code's bloodborne_duel.h). The team screen proposes one

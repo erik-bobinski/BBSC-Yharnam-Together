@@ -1017,6 +1017,9 @@ void StartTeamLobby();
 // `fresh`: the game starts that character at the beginning (a new one: Kaniel 2026-10-16, its
 // team's world is a new one unless the leader picks another).
 bool HoldTitleLoadForTeam(u32 slot, bool fresh = false);
+// After a held frame: whether the player went back from the team screen (once). The title's step then goes
+// to its menu instead of the load.
+bool TakeTeamScreenBack();
 // A save file opened (NoteSaveFileOpened): the game's character name is the save's soon after.
 void NoteSaveOpenedForName();
 // The title menu is up again: the next load asks the team again.

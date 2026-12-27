@@ -3377,6 +3377,11 @@ constexpr u64 TitleLoadSlotOffset = 0x1490; // GameMan's (GlobalState's) save sl
 // The title's result (docs/native-netcode/title-menu.md): 1 when the save starts at the game's
 // beginning (state 5, the first-time start: a new character), 2 for any other load.
 constexpr u64 TitleResultOffset = 0x05580334;
+// The step's state index, and the state that runs the title menu. The game goes back to it by itself after the
+// title's idle movie (state 4, 0x0195B424), so it can be entered again; a menu closes as soon as the
+// result above is not 0.
+constexpr u64 TitleStepStateOffset = 0x0C;
+constexpr u32 TitleMenuState = 2;
 
 // Phase 4 (docs/SERVER_COOP_PLAN.md): one game runs each occupied map's enemies, the one shadNet
 // names (bbcoop::EnemyOwners: the session's host while it is there, else the member there first,

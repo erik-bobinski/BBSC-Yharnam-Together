@@ -120,6 +120,49 @@ TEST(TeamGate, AMembersScreenIsReadyByItself) {
     EXPECT_FALSE(outside.Tick("me", 0, 1000).ready);
 }
 
+// Back from the team screen: once, the title's menu instead of the load. In a team the save is no longer ready, or
+// its leader's Start would call a player who stands at the menu; the team stays.
+TEST(TeamGate, BackGoesToTheTitleMenuOnce) {
+    TeamGate gate;
+    bbcoop::LobbyState lobby = InTeam("leader");
+    lobby.mutable_team()->add_members()->set_member("me");
+    gate.TakeLobby(lobby);
+    EXPECT_FALSE(gate.Tick("me", 0, 1000).back);
+    const auto requests = gate.Choose(TeamGate::Choice::Back, "me");
+    ASSERT_EQ(requests.size(), 1u);
+    EXPECT_EQ(requests[0].action(), bbcoop::TeamRequest::UNREADY);
+    const TeamGate::Decision out = gate.Tick("me", 0, 60'000);
+    EXPECT_EQ(out.step, TeamGate::Step::Hold); // nothing loads
+    EXPECT_TRUE(out.back);
+    EXPECT_FALSE(out.ready); // it does not say ready again on the way
+    EXPECT_FALSE(gate.Tick("me", 0, 60'100).back);
+    // The title menu, and the next load: the screen again, ready by itself again.
+    gate.Reset();
+    EXPECT_FALSE(gate.Holding());
+    const TeamGate::Decision again = gate.Tick("me", 1, 70'000);
+    EXPECT_EQ(again.step, TeamGate::Step::Hold);
+    EXPECT_FALSE(again.back);
+    EXPECT_TRUE(again.ready);
+    // In no team there is nothing to take back.
+    TeamGate alone;
+    alone.TakeLobby({});
+    alone.Tick("me", 0, 1000);
+    EXPECT_TRUE(alone.Choose(TeamGate::Choice::Back, "me").empty());
+    EXPECT_TRUE(alone.Tick("me", 0, 1100).back);
+}
+
+// The team began in the same moment: the save goes with it.
+TEST(TeamGate, AStartGoesBeforeAWayBack) {
+    TeamGate gate;
+    gate.TakeLobby(InTeam("leader"));
+    gate.Tick("me", 0, 1000);
+    gate.TakeStart(StartOf("leader", 1));
+    gate.Choose(TeamGate::Choice::Back, "me");
+    const TeamGate::Decision decision = gate.Tick("me", 0, 1100);
+    EXPECT_EQ(decision.step, TeamGate::Step::Load);
+    EXPECT_FALSE(decision.back);
+}
+
 TEST(TeamGate, AnEarlierLoadsChoicesDoNotCount) {
     TeamGate gate;
     gate.TakeLobby(InTeam("leader"));

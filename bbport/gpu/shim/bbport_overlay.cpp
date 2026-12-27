@@ -3085,6 +3085,7 @@ struct Focus {
     int items = 0;
     BbMenuFocus::Dir move = BbMenuFocus::Dir::None;
     bool held = false; // the move is a direction held down: it stops at an end
+    BbMenuFocus::Dir jump = BbMenuFocus::Dir::None; // straight to the next part of the page (BbMenuFocus::Jump)
     bool activate = false;
     bool fresh = true; // the screen just came up: the focus goes to what is likely wanted first
     // The focused button by its id, so the focus stays on it when the rows before it change
@@ -3136,6 +3137,7 @@ void GoTo(std::vector<std::string> wanted) {
     focus.id.clear();
     focus.wanted = std::move(wanted);
     focus.move = BbMenuFocus::Dir::None;
+    focus.jump = BbMenuFocus::Dir::None;
     focus.activate = false;
     focus.page_switched = true;
     focus.repeat.Swallow();
@@ -3176,6 +3178,8 @@ void SettleFocus() {
         placed = true;
     }
     const int to = placed ? current
+                   : focus.jump != BbMenuFocus::Dir::None && focus.pointed < 0
+                       ? BbMenuFocus::Jump(focus.rects, current, focus.jump)
                           : BbMenuFocus::Settle(focus.rects, current, focus.pointed, focus.move, !focus.held);
     if (to != current) {
         says = {}; // why the last press did nothing: moved on
@@ -3663,6 +3667,7 @@ void MenuHint(ImDrawList* draw, ImVec2 win, ImVec2 size, float y, bool leader_ho
     Line(draw, win.x + size.x * 0.5f, y, size.x - S(48.0f), hint);
     const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
                                {"Cross", "Enter", T("Choose", "Нажать")},
+                               {"L1 R1", "PgUp PgDn", T("Section", "Раздел")},
                                {"Triangle", "", T("Team settings", "Настройки команды")},
                                {"Circle", "Esc", T("Close", "Закрыть")}};
     Keys::Guide(draw, keys, win.x + S(36.0f), win.x + size.x - S(36.0f),
@@ -4681,7 +4686,7 @@ bool SearchBox(ImDrawList* draw, const char* id, const char* hint, char* text, s
     // Its place in the d-pad's grid. The mouse is the box's own.
     const int index = focus.items++;
     focus.ids.emplace_back(id);
-    focus.rects.push_back({at.x, at.y, at.x + box.x, at.y + box.y, true, focus.list});
+    focus.rects.push_back({at.x, at.y, at.x + box.x, at.y + box.y, true, focus.list, false, true});
     const ImVec2 delta = ImGui::GetIO().MouseDelta;
     if (by_hand || (hovered && delta.x * delta.x + delta.y * delta.y > 0.0f)) {
         focus.pointed = index;
@@ -5229,6 +5234,20 @@ void Screen() {
     const BbMenuFocus::Repeat::Move step = focus.repeat.Tick(HeldDir(), ImGui::GetTime());
     focus.move = step.dir;
     focus.held = step.held;
+    // L1 and R1 (Page Up and Page Down) go from part to part of the team's page and the friends page: between the
+    // buttons over and under a list there was a press for every hunter in it.
+    focus.jump = Dir::None;
+    if (!TypingOpen() && !settings.open && !picker.open && !duel_setup.open) {
+        const auto pressed = [](ImGuiKey pad, ImGuiKey key) {
+            return ImGui::IsKeyPressed(pad, false) || ImGui::IsKeyPressed(key, false);
+        };
+        focus.jump = pressed(ImGuiKey_GamepadR1, ImGuiKey_PageDown)  ? Dir::Down
+                     : pressed(ImGuiKey_GamepadL1, ImGuiKey_PageUp) ? Dir::Up
+                                                                    : Dir::None;
+        if (focus.jump != Dir::None) {
+            focus.move = Dir::None;
+        }
+    }
     focus.activate = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false) ||
                      (!TypingOpen() && // the keys type there: Enter ends it, Space is a letter
                       (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
@@ -5246,6 +5265,7 @@ void Screen() {
     // Amanises 2026-10-25: while a search box has the keyboard, the keys type.
     if (by_hand) {
         focus.move = Dir::None;
+        focus.jump = Dir::None;
         focus.activate = false;
     }
     // Kaniel 2026-10-16: opened from the game's System menu (lobby.menu), Circle or Escape closes
@@ -5253,6 +5273,12 @@ void Screen() {
     if (lobby.menu && !friends.open && !settings.open && !by_hand && !duel_setup.open && !TypingOpen() &&
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {
         CloseMenu();
+    }
+    // At the title they go back to the game's own menu: there was no way back from a save picked by mistake.
+    if (!lobby.menu && !friends.open && !settings.open && !by_hand && !duel_setup.open && !TypingOpen() && !picker.open &&
+        (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {
+        Sound(BBCOOP_SOUND_CLOSE);
+        bbcoop_team_choose(BBCOOP_TEAM_GO_BACK);
     }
     // Over the game the world stays in sight behind it, darkened as under the game's menus.
     const bool over_game = lobby.menu && lobby.playing;
@@ -5880,8 +5906,10 @@ void Screen() {
         // Kaniel 2026-10-29: the host rules went to the team settings (they ran into this line).
         const Keys::Hint keys[] = {{"Dpad", "Arrows", T("Move", "Выбор")},
                                    {"Cross", "Enter", T("Choose", "Нажать")},
+                                   {"L1 R1", "PgUp PgDn", T("Section", "Раздел")},
                                    {"Triangle", "", T("Team settings", "Настройки команды")},
-                                   {"L3+R3", "Insert", T("Settings", "Настройки")}};
+                                   {"L3+R3", "Insert", T("Settings", "Настройки")},
+                                   {"Circle", "Esc", T("Back", "Назад")}};
         Keys::Guide(draw, keys, win.x + S(36.0f), win.x + size.x - S(36.0f),
                     win.y + size.y - S(BbKeyGuide::BottomClearance));
         ImGui::PopFont();
@@ -9195,7 +9223,7 @@ bool HandleEvent(const SDL_Event& event) {
     }
     ImGuiIO& io = ImGui::GetIO();
     const bool menu_or_quit = menu_open || quit_open;
-    // The team screen takes the input too (it has no Circle / Escape: its buttons decide), and the
+    // The team screen takes the input too (Circle / Escape are its own: back to the title menu), and the
     // travel together question (Kaniel's players 2026-10-30: it held the game but took nothing).
     const bool is_open = BbOverlayInput::TakesEvents(OpenScreens());
     switch (event.type) {

@@ -217,6 +217,43 @@ void ALongListScrollsWithTheFocus() {
     assert(view.Past(-1, Dir::Down, 10, 4, all) == -1 && view.Past(8, Dir::Down, 10, 4, all) == -1);
 }
 
+void AJumpGoesFromPartToPart() {
+    // The team's page: the cog, a row of buttons, the hunters (a search box over them) beside the invitations,
+    // and the three buttons under both. Before, there was a press for every hunter between the last two.
+    const std::vector<Item> items{
+        {900, 0, 950, 40},                          // 0: the cog
+        {200, 100, 300, 130},                       // 1: Friends
+        {310, 100, 450, 130},                       // 2: Invite by name
+        {800, 100, 950, 130},                       // 3: Join by code
+        {0, 150, 450, 180, true, 1, false, true},   // 4: the search box
+        {300, 190, 370, 220, false, 1},             // 5: a row that cannot be pressed
+        {380, 190, 450, 220, false, 1},             // 6
+        {300, 230, 370, 260, true, 1},              // 7: the first hunter to press
+        {380, 230, 450, 260, true, 1},              // 8
+        {300, 310, 370, 340, true, 1},              // 9: the last that shows
+        {380, 310, 450, 340, true, 1},              // 10
+        {700, 150, 800, 180, true, 2},              // 11: an invitation
+        {810, 150, 950, 180, true, 2, true},        // 12
+        {100, 400, 280, 450},                       // 13: Create a team
+        {350, 400, 600, 450},                       // 14: Begin
+        {650, 400, 900, 450},                       // 15: the world
+    };
+    // From anywhere in the list one press to the buttons under it, and one back to its first hunter.
+    assert(Jump(items, 7, Dir::Down) == 14 && Jump(items, 10, Dir::Down) == 14);
+    assert(Jump(items, 14, Dir::Up) == 8);
+    assert(Jump(items, 15, Dir::Up) == 11); // under the invitations: to them
+    assert(Jump(items, 11, Dir::Down) == 15);
+    assert(Jump(items, 10, Dir::Up) == 2 && Jump(items, 2, Dir::Down) == 8);
+    assert(Jump(items, 4, Dir::Up) == 1 || Jump(items, 4, Dir::Up) == 2);
+    assert(Jump(items, 1, Dir::Up) == 0);
+    // Round the ends, as the d-pad goes.
+    assert(Jump(items, 14, Dir::Down) == 0 && Jump(items, 0, Dir::Up) == 15);
+    // A list with nothing but its box: the box. Nothing else on the page: it stays.
+    const std::vector<Item> empty{{0, 0, 100, 30, true, 1, false, true}, {0, 100, 100, 130}};
+    assert(Jump(empty, 1, Dir::Up) == 0 && Jump(empty, 0, Dir::Down) == 1);
+    assert(Jump(std::vector<Item>{{0, 0, 10, 10}}, 0, Dir::Down) == 0);
+}
+
 void ValuesGoRoundBothWays() {
     static_assert(Cycle(0, 3, 1) == 1 && Cycle(2, 3, 1) == 0);
     static_assert(Cycle(0, 3, -1) == 2 && Cycle(1, 3, -1) == 0);
@@ -236,6 +273,7 @@ int main() {
     AHeldDirectionGoesSteadilyAndStopsAtTheEnd();
     TheStickIsTheDpad();
     ALongListScrollsWithTheFocus();
+    AJumpGoesFromPartToPart();
     ValuesGoRoundBothWays();
     std::puts("Menu focus: PASS (rows, columns, round the ends, passed-over buttons, mouse first, held "
               "directions, the stick, long lists, buttons that went)");

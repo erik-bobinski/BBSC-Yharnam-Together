@@ -18,6 +18,7 @@ struct Item {
     bool enabled = true;
     int list = 0;      // the list on the screen it is in (0: none)
     bool harm = false; // it takes something away: Remove, Decline, Leave
+    bool box = false;  // a box to type in
 };
 
 /// A move: the d-pad's four ways, Next (the next button as drawn), or none.
@@ -159,6 +160,85 @@ inline int Step(std::span<const Item> items, int from, Dir dir, bool wrap = true
     }
     }
     return from;
+}
+
+/// Straight to the next part of the screen under (`dir` Down) or over (Up) the one with `from`, round the ends:
+/// out of a long list without a press for each of its rows. A list is a part (one beside another: the one
+/// nearer to `from`), and so is a row of buttons in no list. In a list it goes to the first row that
+/// shows, not to the box over it.
+inline int Jump(std::span<const Item> items, int from, Dir dir) {
+    using namespace Detail;
+    const int n = static_cast<int>(items.size());
+    if (from < 0 || from >= n || (dir != Dir::Up && dir != Dir::Down)) {
+        return from;
+    }
+    const Item& here = items[static_cast<size_t>(from)];
+    const auto at = [&](int i) -> const Item& { return items[static_cast<size_t>(i)]; };
+    const auto same = [](const Item& a, const Item& b) {
+        return a.list != 0 ? a.list == b.list : b.list == 0 && SameRow(a, b);
+    };
+    // A part's place on screen: the corners of all its buttons.
+    const auto place = [&](const Item& a) {
+        Item whole = a;
+        for (const Item& b : items) {
+            if (same(a, b)) {
+                whole.x0 = std::fmin(whole.x0, b.x0);
+                whole.y0 = std::fmin(whole.y0, b.y0);
+                whole.x1 = std::fmax(whole.x1, b.x1);
+                whole.y1 = std::fmax(whole.y1, b.y1);
+            }
+        }
+        return whole;
+    };
+    const Item mine = place(here);
+    const auto beside = [](const Item& a, const Item& b) { return a.y0 < b.y1 - 1.0f && b.y0 < a.y1 - 1.0f; };
+    // The nearest part that way, else (round) the farthest the other way.
+    int part = -1, round = -1;
+    float part_d = 0.0f, round_d = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        if (!at(i).enabled || same(here, at(i))) {
+            continue;
+        }
+        const Item there = place(at(i));
+        if (beside(mine, there)) {
+            continue;
+        }
+        const float d = dir == Dir::Down ? there.y0 - mine.y0 : mine.y0 - there.y0;
+        if (d > 0.0f && (part < 0 || d < part_d)) {
+            part = i;
+            part_d = d;
+        }
+        if (d < 0.0f && (round < 0 || d < round_d)) {
+            round = i;
+            round_d = d;
+        }
+    }
+    int found = part >= 0 ? part : round;
+    if (found < 0) {
+        return from;
+    }
+    const Item first = place(at(found));
+    for (int i = 0; i < n; ++i) {
+        if (at(i).enabled && at(i).list != 0 && beside(first, place(at(i))) &&
+            Apart(here, place(at(i))) < Apart(here, place(at(found)))) {
+            found = i;
+        }
+    }
+    // In a list its first row, in a row the button nearest side to side (overlapping, then the closest middle).
+    int best = -1;
+    for (int i = 0; i < n; ++i) {
+        const Item& item = at(i);
+        if (!item.enabled || !same(at(found), item)) {
+            continue;
+        }
+        const auto row = [](const Item& a) { return CentreY(a) + (a.box ? 100000.0f : 0.0f); };
+        const auto side = [&](const Item& a) { return Apart(here, a) * 100.0f + std::fabs(CentreX(a) - CentreX(here)); };
+        if (best < 0 || row(item) < row(at(best)) - 1.0f ||
+            (row(item) < row(at(best)) + 1.0f && side(item) < side(at(best)))) {
+            best = i;
+        }
+    }
+    return best;
 }
 
 /// The focus at the end of a frame: the button the mouse moved onto or clicked (`pointed`, -1 for

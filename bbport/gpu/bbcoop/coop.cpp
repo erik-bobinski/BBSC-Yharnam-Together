@@ -841,7 +841,8 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
 }
 
 static_assert(BBCOOP_TEAM_GO_START == int(Core::Bloodborne::TeamGate::Choice::Start) &&
-              BBCOOP_TEAM_GO_ALONE == int(Core::Bloodborne::TeamGate::Choice::Alone));
+              BBCOOP_TEAM_GO_ALONE == int(Core::Bloodborne::TeamGate::Choice::Alone) &&
+              BBCOOP_TEAM_GO_BACK == int(Core::Bloodborne::TeamGate::Choice::Back));
 
 extern "C" int bbcoop_team_screen(void) {
     return Core::Bloodborne::Coop::TeamScreenUp() ? 1 : 0;
