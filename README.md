@@ -9,7 +9,7 @@ AMANISES and Supermedo. It is made on its own, with a focus on long sessions: fi
 graphics and things only one of two players sees. The two do not play together, so everyone in a
 team needs this one. Please report its bugs here, not to them.
 
-- [Download](https://github.com/erik-bobinski/BBSC-Yharnam-Together/releases): the newest release
+- [Download](https://github.com/erik-bobinski/syans-Better-Co-op/releases): the newest release
 - [What is known to be broken](docs/KNOWN-BUGS.md)
 - Guides by the original project, which apply here too:
   [install and set up](https://bloodborne.seamlesscoop.dev/docs/install),
@@ -99,7 +99,7 @@ launcher updates itself from this repository's releases.
 The original project's [install guide](https://bloodborne.seamlesscoop.dev/docs/install) shows the same
 steps with pictures. Its download is another program; use the one below.
 
-1. Download the setup `.exe` from the [releases page](https://github.com/erik-bobinski/BBSC-Yharnam-Together/releases) and run it. Everyone in a
+1. Download the setup `.exe` from the [releases page](https://github.com/erik-bobinski/syans-Better-Co-op/releases) and run it. Everyone in a
    team, the host included, uses the same release.
 2. Open **syan's Better Co-op** (the launcher) and go to its **Co-op** page: your Bloodborne
    folder (**Find it for me**, **Browse…** or **Install from PKG…**), the host's IP address (the
@@ -194,7 +194,7 @@ Windows only for now. Prerequisites:
   for the local CI script.
 
 ```powershell
-git clone https://github.com/erik-bobinski/BBSC-Yharnam-Together.git C:\bb\bloodborne-server
+git clone https://github.com/erik-bobinski/syans-Better-Co-op.git C:\bb\bloodborne-server
 cd C:\bb\bloodborne-server
 git config submodule.emulator/externals/mesa-kosmickrisp.update none   # macOS-only
 git submodule update --init --recursive

@@ -27,8 +27,8 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
-AppPublisherURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
-AppSupportURL=https://github.com/erik-bobinski/BBSC-Yharnam-Together
+AppPublisherURL=https://github.com/erik-bobinski/syans-Better-Co-op
+AppSupportURL=https://github.com/erik-bobinski/syans-Better-Co-op
 ; D:\Games\syans Better Co-op, or C:\Games\syans Better Co-op without a fixed D: drive (Kaniel 2026-10-20). Not Program Files:
 ; writing there needs an administrator, and the launcher's own update runs the setup without one. An
 ; install that exists keeps its folder (UsePreviousAppDir), however old.

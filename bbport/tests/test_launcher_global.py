@@ -73,6 +73,13 @@ class ServerTypeTests(unittest.TestCase):
         self.assertEqual(coop.global_url(dict(coop.DEFAULTS, global_server='https://other.example.com/')),
                          'https://other.example.com')
 
+    def test_settings_from_the_original_project_come_back_to_local(self):
+        self.assertEqual(coop.GLOBAL_SERVER, '', "the original project's server is not this fork's")
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            coop.save_settings(Path(folder), dict(coop.DEFAULTS, server_type='global', global_name='Hunter'))
+            self.assertEqual(coop.read_settings(Path(folder))['server_type'], 'local')
+
     def test_a_lone_public_server_has_no_directory(self):
         settings = coop.played_settings(self.signed())
         seen = coop.global_game_settings(settings, fetch=lambda _url: None, lookup=lambda _name: '203.0.113.7')

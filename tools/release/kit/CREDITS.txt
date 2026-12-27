@@ -1,7 +1,7 @@
 CREDITS AND LICENSES
 ====================
 
-syan's Better Co-op (https://github.com/erik-bobinski/BBSC-Yharnam-Together) is free software under the
+syan's Better Co-op (https://github.com/erik-bobinski/syans-Better-Co-op) is free software under the
 GNU General Public License, version 2 or later (licenses\GPL-2.0-or-later.txt). It is a fork of
 Yharnam Together: Bloodborne Seamless Co-op, version 1.5.0, and changed since. Its makers are not
 part of this fork; please do not send them its bugs. It is built on the work of the projects below; each keeps its own license. No game files are included, and
@@ -81,7 +81,7 @@ BUNDLED COMPONENTS (licenses in the licenses folder)
                                       with Pillow
 
 The source code of everything here, and of the exact build in this release (VERSION.txt names
-the commit), is at https://github.com/erik-bobinski/BBSC-Yharnam-Together.
+the commit), is at https://github.com/erik-bobinski/syans-Better-Co-op.
 
 Bloodborne is developed by FromSoftware and published by Sony Interactive Entertainment. This is a
 free fan-made project; you need your own copy of the game.

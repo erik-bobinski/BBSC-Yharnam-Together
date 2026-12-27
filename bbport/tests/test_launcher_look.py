@@ -220,6 +220,8 @@ class CoopSettingsTests(unittest.TestCase):
     """Kaniel 2026-10-16: the co-op settings open over the window at the first start, and the launcher
     stays behind them until the game folder, the host's IP and the enemies are set."""
 
+    PUBLIC = 'https://hunt.example.com'
+
     def setUp(self):
         import tempfile
         import tkinter
@@ -243,6 +245,8 @@ class CoopSettingsTests(unittest.TestCase):
                       mock.patch.object(launcher, 'gpu_tool', return_value=(scratch / 'no-such.exe', {})),
                       mock.patch.object(launcher, 'LANG', 'en'),
                       mock.patch.object(launcher, 'COOP_INSTALL', True),
+                      # The sign-in stays for a server of our own some day (a 'global_server' setting).
+                      mock.patch.object(bbport_coop, 'GLOBAL_SERVER', self.PUBLIC),
                       mock.patch.object(launcher, 'fetch_patch_notes', return_value=None),
                       mock.patch.object(bbport_coop, 'load_settings', return_value=settings),
                       mock.patch.object(bbport_coop, 'save_settings',
@@ -607,6 +611,21 @@ class CoopSettingsTests(unittest.TestCase):
             self.assertTrue(page.winfo_children(), 'no step is empty')
         for name in ('coop_tempo', 'coop_travel_mode_frame', 'coop_enemies', 'coop_custom'):
             self.assertFalse(hasattr(app, name), name)
+
+    def test_no_public_server_is_offered(self):
+        # the original project's is for its own release: a fork's players could not play there
+        import tkinter
+        with mock.patch.object(bbport_coop, 'GLOBAL_SERVER', ''):
+            holder = tkinter.Frame(self.root)
+            made = {}
+
+            def var(key, value=''):
+                made[key] = tkinter.StringVar(value=value)
+                return made[key]
+            self.app.build_coop_server(holder, var)
+            self.settle()
+            shown = [child for child in holder.winfo_children() if child.winfo_manager()]
+        self.assertEqual(len(shown), 1, 'Local alone')
 
     def test_the_public_server_not_open_yet(self):
         with mock.patch.object(bbport_coop, 'GLOBAL_SERVER', ''):

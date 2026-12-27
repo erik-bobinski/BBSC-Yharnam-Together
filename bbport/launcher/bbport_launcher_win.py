@@ -1578,7 +1578,7 @@ def console_encoding():
 
 # The home page's banner. Its news are this fork's own releases (fetch_patch_notes), never those of the
 # project it comes from.
-RELEASES_WEB = 'https://github.com/erik-bobinski/BBSC-Yharnam-Together/releases'
+RELEASES_WEB = 'https://github.com/erik-bobinski/syans-Better-Co-op/releases'
 # The co-op connection help's links: the website's Radmin VPN guide and Radmin's own download page.
 RADMIN_GUIDE = 'https://bloodborne.seamlesscoop.dev/docs/radmin'
 RADMIN_DOWNLOAD = 'https://www.radmin-vpn.com'
@@ -4110,7 +4110,8 @@ class Launcher:
                                   _('Global: the public server', 'Глобальный: публичный сервер'),
                                   _('Hunters from everywhere, quick match, your account on any PC.',
                                     'Охотники со всего мира, быстрый подбор, ваш аккаунт на любом ПК.'))
-        chosen.grid(row=1, column=0, columnspan=2, sticky='we', pady=(px(8), 0))
+        if bbport_coop.global_url(self.coop):  # else there is no public server to offer
+            chosen.grid(row=1, column=0, columnspan=2, sticky='we', pady=(px(8), 0))
         self.build_coop_accounts(chosen.extra)
         # The server's address may come later (a test server): the view follows the choice.
         self.coop_server_type.trace_add('write', lambda *_a: self.coop_auth_follows())

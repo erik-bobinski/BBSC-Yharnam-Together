@@ -15,7 +15,7 @@ from pathlib import Path
 PRODUCT = "syan's Better Co-op"
 COMPANY = "syan's Better Co-op"
 DESCRIPTION = "syan's Better Co-op launcher"
-COPYRIGHT = 'GPL-2.0-or-later, https://github.com/erik-bobinski/BBSC-Yharnam-Together'
+COPYRIGHT = 'GPL-2.0-or-later, https://github.com/erik-bobinski/syans-Better-Co-op'
 
 
 def numbers(version):

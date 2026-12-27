@@ -48,7 +48,7 @@ param(
     [switch]$AllowDirty,
     [switch]$Publish,
     [switch]$Prerelease,
-    [string]$Repo = "erik-bobinski/BBSC-Yharnam-Together"
+    [string]$Repo = "erik-bobinski/syans-Better-Co-op"
 )
 . "$PSScriptRoot\build-lock.ps1"
 Invoke-UnderBuildLock $PSCommandPath $PSBoundParameters "make-release"
