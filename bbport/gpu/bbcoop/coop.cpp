@@ -21,6 +21,7 @@
 #include "bbcoop/bbcoop_internal.h"
 #include "bbcoop/lobby_rows.h"
 #include "bbcoop/discord_status.h"
+#include "bbport_glitch_report.h"
 #include "bbcoop_revision.h"
 #include "common/logging/log.h"
 #include "common/memory_patcher.h"
@@ -147,6 +148,25 @@ extern "C" void bbcoop_install(unsigned char* image, uint64_t eboot_size, void* 
 
 extern "C" void bbcoop_crash_report(void* exception_pointers) {
     Core::Bloodborne::WriteCrashReport(exception_pointers);
+    BbGlitch::SaveBeforeCrash(); // after the dump: this one may not get far
+}
+
+extern "C" void bbcoop_report_ask_team(uint32_t id) {
+    Core::Bloodborne::Coop::AskTeamForReport(id);
+}
+
+extern "C" void bbcoop_report_on_ask(void (*heard)(uint32_t id)) {
+    Core::Bloodborne::Coop::SetTeamReportObserver(heard);
+}
+
+extern "C" int64_t bbcoop_game_stalled_ms(void) {
+    return Core::Bloodborne::GameStalledMs();
+}
+
+extern "C" int bbcoop_report_freeze(char* text, size_t size) {
+    const std::string freeze = Core::Bloodborne::ReportFreezeNow();
+    std::snprintf(text, size, "%s", freeze.c_str());
+    return freeze.empty() ? 0 : 1;
 }
 
 extern "C" void bbcoop_window_closing(void) {

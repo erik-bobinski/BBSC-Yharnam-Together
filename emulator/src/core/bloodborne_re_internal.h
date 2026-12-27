@@ -905,6 +905,11 @@ extern std::optional<PeerHello> own_hello;
 bool TakeDirectDamage();
 // A co-op frame to every room peer, or to one (both traced).
 void SendToRoomPeers(const std::vector<u8>& frame);
+// A bug report (F9) of the same moment on every game of the party: asks for one, and who hears a
+// teammate ask (TeamReportType).
+void AskTeamForReport(u32 id);
+using TeamReportObserver = void (*)(u32 id);
+void SetTeamReportObserver(TeamReportObserver observer);
 void SendToPeer(const std::vector<u8>& frame, u32 addr, u16 port);
 // The signed-in user's online id, or "" before shadNet's login.
 std::string LocalOnlineId();

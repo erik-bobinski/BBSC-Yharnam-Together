@@ -166,9 +166,18 @@ that brought old bytes (slow, for tests).
 F9 saves what the game was doing to `user\log\glitch-<time>`, in every build: for any bug, also one
 that takes hours to show, is over by the time the player reacts or is gone after a restart. So do
 D-pad down with L3+R3 held, and "Report a bug" in the port's menu. The game asks for one itself,
-once, when 500 draws a second have no tables or the GPU-visible GX heap is full. Nothing is sent
-anywhere: the launcher's Support bundle takes the newest three along. `BB_GLITCH_REPORT=0` turns it
-all off.
+once, when 500 draws a second have no tables or the GPU-visible GX heap is full, and each time it
+freezes: no tick of the game's thread and no frame for 15 seconds. Nothing is sent anywhere: the
+launcher's Support bundle takes the newest three along. `BB_GLITCH_REPORT=0` turns it all off.
+
+Two switches in the port's menu, both off until the player turns them on:
+
+- "Report bugs with your team" (`report_with_team`): a teammate's F9 saves a report here too, on
+  this PC, at the same moment (`moment` in both `state.txt`s; room peers, frame type 0x3D). Most
+  co-op bugs are two games that disagree. A game without it leaves the frame out.
+- "Add your saves to bug reports" (`report_save`): `save.zip`, the saves as they are on the disk,
+  to start from the same place: unpack it and let the launcher's "Bring saves from another folder"
+  take it into a test install.
 
 - `small.zip`: what to send, a few MB. Its texts name no player, id, address, password or user
   folder (`<player 1a2b>` is the same player in every report of a session); its pictures show what
@@ -184,7 +193,9 @@ all off.
     draws, party); `moves.txt`: where everybody stood, ten times a second while anybody moves;
     `input.txt`: the pad's last two minutes, which `BB_PAD_REPLAY` plays back;
     `settings.ini`;
+  - `freeze.txt`, when the game was stuck: where its thread was (`user\log\freeze-*.dmp` has them all);
   - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`.
+- A crash leaves the same memory of the last minutes beside its dump: `crash-<time>-before.txt`.
 - `tools/re/glitch_state.py <report> [<a teammate's>]` reads all that from a folder, a small.zip or a
   support bundle: the state, the log's troubles, the longest frames, what the server's world has
   and this game has not, and the flags two players' games differ in. `--sheet out.jpg` puts the

@@ -568,5 +568,10 @@
  "Saving a bug report...": "Hata raporu kaydediliyor...",
  "Bug report saved. Send it with the launcher's Support bundle.": "Hata raporu kaydedildi. Başlatıcıdaki \"Destek paketi\" ile gönder.",
  "Could not save the bug report. Is the disk full?": "Hata raporu kaydedilemedi. Disk dolu mu?",
+ "Report bugs with your team": "Hataları takımınla bildir",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "Bir takım arkadaşın hata raporu kaydettiğinde seninki de bu bilgisayara kaydedilir: eşli oyun hatalarının çoğu ancak iki oyun karşılaştırılınca görülür. Hiçbir şey gönderilmez; ne yapacağına sen karar verirsin.",
+ "Add your saves to bug reports": "Kayıtlarını hata raporlarına ekle",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "Hata raporu, inceleyen kişi senin olduğun yerden başlayabilsin diye kayıtlarının bir kopyasını da alır. İçlerinde karakterlerin ve adları bulunur.",
+ "A teammate reported a bug: saving a report here too...": "Bir takım arkadaşın hata bildirdi: burada da rapor kaydediliyor...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Az önce bir şey ters gittiyse: son yarım dakikanın görüntülerini, tuşlarını, günlüğü ve oyunun durumunu kaydeder. Başlatıcıdaki \"Destek paketi\" ile gönder. F9 bunu hemen yapar; {L3} + {R3} basılıyken {Down} da öyle."
 }

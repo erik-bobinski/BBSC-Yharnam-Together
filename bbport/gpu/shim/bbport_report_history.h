@@ -3,15 +3,27 @@
 // a player presses F9. Kept in memory all along and written only with a report.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace BbReport {
+/// Half a second at most: a thread that crashed or got stuck may hold the lock for good.
+inline bool Hold(std::unique_lock<std::mutex>& lock) {
+    for (int tries = 0; !lock.try_lock(); ++tries) {
+        if (tries == 50) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return true;
+}
 
 /// The newest lines of the log, the ones a release's file leaves out too, each with when it came.
 class Lines {
@@ -28,7 +40,10 @@ public:
     }
     /// All of them, the time before `now` in seconds first: "-12.345 line".
     std::string Text(int64_t now) const {
-        std::scoped_lock lock{mutex_};
+        std::unique_lock lock{mutex_, std::defer_lock};
+        if (!Hold(lock)) {
+            return {};
+        }
         std::string out;
         out.reserve(bytes_ + lines_.size() * 12);
         for (const auto& [ms, line] : lines_) {
@@ -74,7 +89,10 @@ public:
     }
     /// From `keep_ms` before `now` on.
     std::string Text(int64_t now) const {
-        std::scoped_lock lock{mutex_};
+        std::unique_lock lock{mutex_, std::defer_lock};
+        if (!Hold(lock)) {
+            return {};
+        }
         const int64_t from = now - keep_;
         std::string out;
         for (size_t i = 0; i < samples_.size(); ++i) {

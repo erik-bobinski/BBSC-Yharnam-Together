@@ -78,6 +78,7 @@ class GlitchState(unittest.TestCase):
         with zipfile.ZipFile(self.root / 'bundle.zip', 'w') as bundle:
             bundle.writestr('bug-reports/glitch-20261224-010000.zip', b'')
             bundle.writestr('bug-reports/glitch-20261224-020000.zip', inner.getvalue())
+            bundle.writestr('bug-reports/glitch-20261224-020000-save.zip', b'')
         report = tool.Report(self.root / 'bundle.zip')
         self.assertEqual((report.text('state.txt'), report.names('before'), report.bytes('none')),
                          ('the newest', ['before/-01.000s.jpg'], b''))

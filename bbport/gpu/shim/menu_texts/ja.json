@@ -568,5 +568,10 @@
  "Saving a bug report...": "不具合の報告を保存中...",
  "Bug report saved. Send it with the launcher's Support bundle.": "不具合の報告を保存しました。ランチャーの 「サポート用パッケージ」 で送ってください。",
  "Could not save the bug report. Is the disk full?": "不具合の報告を保存できませんでした。ディスクの空き容量を確認してください。",
+ "Report bugs with your team": "チームと一緒に不具合を報告",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "仲間が不具合の報告を保存すると、あなたの報告もこのPCに保存されます。協力プレイの不具合の多くは、2つのゲームを比べないと分かりません。何も送信されず、どうするかはあなたが決められます。",
+ "Add your saves to bug reports": "不具合の報告にセーブデータを含める",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "不具合の報告にセーブデータのコピーを含めます。調べる人があなたのいた場所から始められます。キャラクターとその名前が含まれます。",
+ "A teammate reported a bug: saving a report here too...": "仲間が不具合を報告しました。こちらでも報告を保存中...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "問題が起きた直後に：直前30秒間の画像、入力、ログ、ゲームの状態を保存します。ランチャーの 「サポート用パッケージ」 で送ってください。F9、または {L3} + {R3} を押したまま{Down} でもすぐに保存できます。"
 }

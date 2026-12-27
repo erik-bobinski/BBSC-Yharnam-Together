@@ -110,6 +110,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.bloodstains = i != 0;
     } else if (key == "team_pings") {
         v.team_pings = i != 0;
+    } else if (key == "report_with_team") {
+        v.report_with_team = i != 0;
+    } else if (key == "report_save") {
+        v.report_save = i != 0;
     } else if (key == "free_camera") {
         v.free_camera = i != 0;
     } else if (key == "ping_key") {
@@ -697,6 +701,8 @@ void Save() {
     put("bloodstains", flag(v.bloodstains));
     put("team_pings", flag(v.team_pings));
     put("free_camera", flag(v.free_camera));
+    put("report_with_team", flag(v.report_with_team));
+    put("report_save", flag(v.report_save));
     put("ping_key", PingKeyNames[std::clamp(v.ping_key.load(), 0, PingKeyCount - 1)]);
     put("compass_position",
         CompassPositionNames[std::clamp(v.compass_position.load(), 0, CompassPositionCount - 1)]);

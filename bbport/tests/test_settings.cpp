@@ -158,6 +158,7 @@ int main() {
     {
         const BbSettings::Values fresh;
         assert(fresh.team_pings);
+        assert(!fresh.report_with_team && !fresh.report_save); // what a bug report shares: only when asked
         assert(std::string(BbSettings::PingKeyNames[fresh.ping_key]) == "T");
         for (int k = 0; k < BbSettings::PingKeyCount; ++k) {
             for (const char* used : {"E", "R", "F", "Q", "C", "G", "W", "A", "S", "D", "I", "J", "K",

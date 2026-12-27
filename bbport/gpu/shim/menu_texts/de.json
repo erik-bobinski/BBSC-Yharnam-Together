@@ -568,5 +568,10 @@
  "Saving a bug report...": "Fehlerbericht wird gespeichert...",
  "Bug report saved. Send it with the launcher's Support bundle.": "Fehlerbericht gespeichert. Schick ihn mit dem „Support-Paket“ des Launchers.",
  "Could not save the bug report. Is the disk full?": "Der Fehlerbericht konnte nicht gespeichert werden. Ist der Datenträger voll?",
+ "Report bugs with your team": "Fehler mit dem Team melden",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "Speichert ein Teammitglied einen Fehlerbericht, wird deiner ebenfalls auf diesem PC gespeichert: Die meisten Koop-Fehler zeigen sich erst im Vergleich zweier Spiele. Nichts wird gesendet; du entscheidest, was damit geschieht.",
+ "Add your saves to bug reports": "Speicherstände an Fehlerberichte anhängen",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "Ein Fehlerbericht nimmt eine Kopie deiner Speicherstände mit, damit man an derselben Stelle beginnen kann. Sie enthalten deine Charaktere und deren Namen.",
+ "A teammate reported a bug: saving a report here too...": "Ein Teammitglied hat einen Fehler gemeldet: Auch hier wird ein Bericht gespeichert...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "Wenn gerade etwas schiefging: speichert Bilder der letzten halben Minute, deine Eingaben, das Protokoll und den Zustand des Spiels. Schick es mit dem „Support-Paket“ des Launchers. F9 macht das sofort, ebenso {Down} bei gehaltenem {L3} + {R3}."
 }

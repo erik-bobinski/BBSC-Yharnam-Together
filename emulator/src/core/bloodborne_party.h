@@ -1745,6 +1745,28 @@ private:
 // standing DirectDamageLifeMs at the receiver. Every type from 0x30 to 0x3F is the co-op channel.
 constexpr u8 DirectVitalsType = 0x31;
 constexpr u8 DirectKillsType = 0x32;
+// A teammate saved a bug report (F9) and asks for one of the same moment: its id, 4 bytes, little
+// endian. Sent three times, a link loses packets; a game without it leaves the type out.
+constexpr u8 TeamReportType = 0x3D;
+std::vector<u8> EncodeTeamReport(u32 id);
+std::optional<u32> DecodeTeamReport(std::span<const u8> payload);
+// Which of the asks that come in make a report: each id once, and none for a while after the last.
+class TeamReportAsks {
+public:
+    static constexpr s64 QuietMs = 20'000;
+    bool Take(u32 id, s64 now_ms) {
+        if (id == last_id || (last_ms && now_ms - *last_ms < QuietMs)) {
+            return false;
+        }
+        last_id = id;
+        last_ms = now_ms;
+        return true;
+    }
+
+private:
+    std::optional<u32> last_id;
+    std::optional<s64> last_ms;
+};
 bool IsCoopFrameType(u8 type);
 std::vector<u8> EncodeCoopFrame(u8 type, std::span<const u8> payload);
 std::optional<std::pair<u8, std::vector<u8>>> DecodeCoopFrame(std::span<const u8> frame);

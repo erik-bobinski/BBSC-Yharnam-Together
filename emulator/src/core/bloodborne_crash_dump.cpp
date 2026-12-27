@@ -143,7 +143,7 @@ void WriteCrashReport(void* exception_pointers) {
     CloseHandle(dump);
 }
 
-void WriteFreezeReport(u32 thread_id, s64 stalled_ms) {
+std::string WriteFreezeReport(u32 thread_id, s64 stalled_ms) {
     std::string text =
         fmt::format("freeze: the game thread {} has not ticked for {} ms\n", thread_id, stalled_ms);
     const HANDLE thread = OpenThread(
@@ -190,13 +190,14 @@ void WriteFreezeReport(u32 thread_id, s64 stalled_ms) {
         CreateFileW((folder / fmt::format("freeze-{}.dmp", stamp)).c_str(), GENERIC_WRITE, 0,
                     nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (dump == INVALID_HANDLE_VALUE) {
-        return;
+        return text;
     }
     const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory |
                                                  MiniDumpScanMemory | MiniDumpWithThreadInfo);
     MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), dump, type, nullptr, nullptr,
                       nullptr);
     CloseHandle(dump);
+    return text;
 }
 
 void InstallCrashCatcher(u64 image_base, u64 image_size) {
@@ -209,7 +210,9 @@ void InstallCrashCatcher(u64 image_base, u64 image_size) {
 #else
 void InstallCrashCatcher(u64, u64) {}
 void WriteCrashReport(void*) {}
-void WriteFreezeReport(u32, s64) {}
+std::string WriteFreezeReport(u32, s64) {
+    return {};
+}
 #endif
 
 namespace {
@@ -228,6 +231,17 @@ void NoteGameThreadTick() {
     game_thread_id.store(GetCurrentThreadId(), std::memory_order_relaxed);
 #endif
     game_tick_ms.store(NowMs(), std::memory_order_release);
+}
+
+s64 GameStalledMs() {
+    const s64 last = game_tick_ms.load(std::memory_order_acquire);
+    const s64 now = NowMs();
+    return GameThreadStalled(now, last) ? now - last : 0;
+}
+
+std::string ReportFreezeNow() {
+    const s64 stalled = GameStalledMs();
+    return stalled != 0 ? WriteFreezeReport(game_thread_id.load(), stalled) : std::string{};
 }
 
 void ReportFreezeOnClose() {

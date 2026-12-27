@@ -568,5 +568,10 @@
  "Saving a bug report...": "กำลังบันทึกรายงานบั๊ก...",
  "Bug report saved. Send it with the launcher's Support bundle.": "บันทึกรายงานบั๊กแล้ว ส่งด้วย Support bundle ในตัวเปิดเกม",
  "Could not save the bug report. Is the disk full?": "บันทึกรายงานบั๊กไม่ได้ ดิสก์เต็มหรือเปล่า",
+ "Report bugs with your team": "รายงานบั๊กร่วมกับทีม",
+ "When a teammate saves a bug report, yours is saved on this PC too: most co-op bugs show only when two games are compared. Nothing is sent; you decide what to do with it.": "เมื่อเพื่อนร่วมทีมบันทึกรายงานบั๊ก รายงานของคุณจะถูกบันทึกบนพีซีเครื่องนี้ด้วย บั๊กในโหมดร่วมมือส่วนใหญ่เห็นได้เมื่อเทียบเกมสองเครื่อง ไม่มีการส่งข้อมูลใด ๆ คุณเลือกเองว่าจะทำอย่างไร",
+ "Add your saves to bug reports": "เพิ่มเซฟของคุณในรายงานบั๊ก",
+ "A bug report takes a copy of your saves along, so that whoever looks into it can start from where you were. They hold your characters and their names.": "รายงานบั๊กจะมีสำเนาเซฟของคุณ เพื่อให้ผู้ตรวจสอบเริ่มจากจุดที่คุณอยู่ได้ ในเซฟมีตัวละครและชื่อของตัวละคร",
+ "A teammate reported a bug: saving a report here too...": "เพื่อนร่วมทีมรายงานบั๊ก กำลังบันทึกรายงานที่นี่ด้วย...",
  "For something that just went wrong: saves pictures of the last half minute, your input, the log and the state of the game. Send it with the launcher's Support bundle. F9 does it at once, as does {Down} while {L3} + {R3} are held.": "เมื่อเพิ่งมีอะไรผิดปกติ: บันทึกภาพครึ่งนาทีล่าสุด ปุ่มที่คุณกด บันทึกการทำงาน และสถานะของเกม ส่งด้วย Support bundle ในตัวเปิดเกม กด F9 หรือกด {Down} ขณะกด {L3} + {R3} ค้างไว้ก็บันทึกได้ทันที"
 }
