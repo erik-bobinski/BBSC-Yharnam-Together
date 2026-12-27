@@ -957,7 +957,9 @@ void ClearStuckDollLevelUpFlag() {
              DollLevelUpFlag, GetCurrentPackedMap());
 }
 
-void SetGuestPickupsBeforeMapItems() {
+namespace {
+
+void TakeWorldBeforeMapItems() {
     ApplyTeamWorldOnLoad();
     RepairRitualAltars();
     ClearLightRequestsThatLitNothing();
@@ -1018,6 +1020,13 @@ void SetGuestPickupsBeforeMapItems() {
     }
     // The team's time of day over the session's changes, before the map's events pick by it.
     ApplyTeamTimeOfDayOnLoad();
+}
+
+} // namespace
+
+void SetGuestPickupsBeforeMapItems() {
+    TakeWorldBeforeMapItems();
+    KeepDollAlive(true); // whichever of those wrote her dead
 }
 
 FlagStore ReadFlagStore() {

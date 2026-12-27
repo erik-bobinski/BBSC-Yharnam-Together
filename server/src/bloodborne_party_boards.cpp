@@ -3,6 +3,7 @@
 #include "bloodborne_party_boards.h"
 
 #include <algorithm>
+#include <random>
 
 namespace BloodborneWorld {
 
@@ -65,6 +66,9 @@ unsigned PartyBoards::Vitals(const std::string& member, const bbcoop::Vitals& me
     }
     entry.vitals = message;
     entry.at_ms = now_ms;
+    if (RollDreamOnceLeft()) {
+        changed |= VitalsBoard;
+    }
     const std::uint32_t map = message.map();
     if (map == 0) {
         return changed;
@@ -141,6 +145,7 @@ unsigned PartyBoards::Expire(std::int64_t now_ms) {
         changed |= Rests;
     }
     if (std::erase_if(vitals, stale) > 0) {
+        RollDreamOnceLeft();
         changed |= VitalsBoard;
     }
     if (std::erase_if(
@@ -154,8 +159,30 @@ unsigned PartyBoards::Forget(const std::string& member) {
     unsigned changed = None;
     changed |= maps.erase(member) > 0 ? Maps : None;
     changed |= rests.erase(member) > 0 ? Rests : None;
-    changed |= vitals.erase(member) > 0 ? VitalsBoard : None;
+    if (vitals.erase(member) > 0) {
+        RollDreamOnceLeft();
+        changed |= VitalsBoard;
+    }
     return changed;
+}
+
+bool PartyBoards::RollDreamOnceLeft() {
+    bool elsewhere = !vitals.empty();
+    for (const auto& [member, entry] : vitals) {
+        dream_visited = dream_visited || entry.vitals.map() == HuntersDreamMap;
+        elsewhere = elsewhere && entry.vitals.map() != 0 && entry.vitals.map() != HuntersDreamMap;
+    }
+    if (!dream_visited || !elsewhere) {
+        return false;
+    }
+    dream_visited = false;
+    static std::mt19937 dice{std::random_device{}()};
+    std::uniform_int_distribution<std::uint32_t> number{1};
+    const std::uint32_t before = dream_roll;
+    while (dream_roll == before) {
+        dream_roll = number(dice);
+    }
+    return true;
 }
 
 bbcoop::MapBoard PartyBoards::MapMessage() const {
@@ -209,6 +236,7 @@ bbcoop::VitalsBoard PartyBoards::VitalsMessage() const {
     for (const Wipe& wipe : wipes) {
         *board.add_wipes() = wipe.wipe;
     }
+    board.set_dream_roll(dream_roll);
     return board;
 }
 

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -646,6 +647,91 @@ TEST(BloodborneFlagRules, TheDollsLevelUpFlagIsEachGamesOwnAndOffAsAMapLoads) {
     for (const s32 flag : {6699, 6701}) {
         EXPECT_EQ(RuleFor(flag).owner, FlagOwner::Host) << flag;
     }
+}
+
+// A playtest 2026-12-25: the Doll introduced herself again at the end of the story ("Hello, good
+// hunter. I am a doll"). The team's world had her dead (1003, saved on 2026-12-23 while she stood
+// there with her HP full), and the Dream's event 50 brings a dead Doll back without her memory.
+// Her death is this visit's only: no team's world, session change or host's story step has it.
+TEST(BloodborneFlagRules, TheDollsDeathIsNoWorldProgress) {
+    EXPECT_EQ(RuleFor(DollStateDead).owner, FlagOwner::Session);
+    EXPECT_FALSE(IsWorldFlag(DollStateDead));
+    EXPECT_FALSE(CarriesToGuestWorld(DollStateDead));
+    EXPECT_FALSE(SharedWithParty(DollStateDead));
+    // Not PerPlayer: in a session this game's own event's set comes back as a flag message.
+    EXPECT_FALSE(KeepsLocalFlag(true, DollStateDead));
+    // Her states alive and what she remembers stay the host's.
+    for (const s32 flag : {DollStateFirst, DollStateMet, DollStateLast, 1004, DollMetFlag, 72100111,
+                           72100114, DollLastNightsFlag}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::Host) << flag;
+        EXPECT_TRUE(IsWorldFlag(flag)) << flag;
+    }
+    // A world saved with her dead leaves her alone.
+    const auto bytes_with = [](s32 flag) {
+        std::vector<u8> bytes(125);
+        bytes[(flag % 1000) / 8] = static_cast<u8>(0x80 >> (flag % 8));
+        return bytes;
+    };
+    const std::vector<u8> alive = bytes_with(DollStateLast);
+    const std::vector<FlagBlockBits> alive_block{{1, alive}};
+    EXPECT_EQ(WorldFlagChanges(1000, alive_block, WorldFlags{.on = {DollStateDead}, .blocks = {1}}),
+              (std::vector<std::pair<s32, bool>>{{DollStateLast, false}}));
+    const std::vector<u8> dead = bytes_with(DollStateDead);
+    const std::vector<FlagBlockBits> dead_block{{1, dead}};
+    EXPECT_TRUE(CaptureWorldFlags(1000, dead_block).on.empty());
+}
+
+TEST(BloodborneFlagRules, TheDollIsDeadOnlyWhenSheWasKilled) {
+    const auto state = [](bool dead, bool alive, bool met, bool last_nights) {
+        return DollStateToSet(true, {dead, alive, met, last_nights}, false);
+    };
+    // Right as she is: nothing.
+    EXPECT_EQ(state(false, true, true, true), std::nullopt);
+    EXPECT_EQ(state(false, true, false, false), std::nullopt);
+    // Dead by a save, a team's world or a teammate's message: as her other flags say.
+    EXPECT_EQ(state(true, false, true, true), DollStateLast);
+    EXPECT_EQ(state(true, false, true, false), DollStateMet);
+    EXPECT_EQ(state(true, false, false, false), DollStateFirst);
+    // Both at once (a team's world with her alive over a save with her dead).
+    EXPECT_EQ(state(true, true, true, true), DollStateLast);
+    // No state at all: a team's world saved while she lay dead.
+    EXPECT_EQ(state(false, false, true, true), DollStateLast);
+    EXPECT_EQ(state(false, false, true, false), DollStateMet);
+    // Killed here: the game's own way, she comes back at the next load and forgot the player.
+    EXPECT_EQ(DollStateToSet(true, {true, false, true, true}, true), std::nullopt);
+    // Outside the co-op mode the game's own way.
+    EXPECT_EQ(DollStateToSet(false, {true, false, true, true}, false), std::nullopt);
+}
+
+// Two players in one Hunter's Dream saw the Doll at different places: each game rolled m21_00
+// 12100110's dice (one of 12100500-12100509 on; 500 asleep, 501 and 502 at a grave) as it loaded.
+TEST(BloodborneFlagRules, TheDreamsDiceAreTheParties) {
+    constexpr s32 DollPlace = 12100500;
+    // The same number, the same roll, whoever asks; another range rolls apart.
+    std::map<u32, int> places;
+    int same_as_gehrman = 0;
+    for (u32 number = 1; number <= 10'000; ++number) {
+        const auto place = SharedDreamRoll(number, DollPlace, 10);
+        ASSERT_TRUE(place);
+        ASSERT_LT(*place, 10u);
+        ASSERT_EQ(place, SharedDreamRoll(number, DollPlace, 10));
+        ++places[*place];
+        same_as_gehrman += place == SharedDreamRoll(number, 12105800, 10);
+    }
+    // As even as the game's own: a tenth each.
+    for (u32 place = 0; place < 10; ++place) {
+        EXPECT_NEAR(places[place], 1000, 150) << place;
+    }
+    EXPECT_NEAR(same_as_gehrman, 1000, 150);
+    // Before anyone left the Dream: the last of the range, her usual place.
+    EXPECT_EQ(SharedDreamRoll(0, DollPlace, 10), 9u);
+    EXPECT_EQ(SharedDreamRoll(0, 12100520, 5), 4u);
+    // No number, no range, or another map's dice: the game's own roll.
+    EXPECT_EQ(SharedDreamRoll(std::nullopt, DollPlace, 10), std::nullopt);
+    EXPECT_EQ(SharedDreamRoll(7, DollPlace, 0), std::nullopt);
+    EXPECT_EQ(SharedDreamRoll(7, 12099999, 10), std::nullopt);
+    EXPECT_EQ(SharedDreamRoll(7, 12110000, 10), std::nullopt);
+    EXPECT_EQ(SharedDreamRoll(7, 12900100, 10), std::nullopt);
 }
 
 // Kaniel 2026-10-30: the host's level up played the kneel on guests. The Doll's blessing flags

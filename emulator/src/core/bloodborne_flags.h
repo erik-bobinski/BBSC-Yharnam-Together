@@ -453,6 +453,12 @@ constexpr FlagRange Range(s32 first, s32 last, FlagOwner owner, u32 behaviour,
 // Rows before the boss fogs'.
 inline constexpr std::array FirstRows{
     Range(std::numeric_limits<s32>::min(), 0, FlagOwner::Session, 0, "not an event flag"),
+    Range(
+        1003, 1003, FlagOwner::Session, 0,
+        "the Doll is dead (m21_00 12100101; 1000-1002 are her states alive): this visit's own. As "
+        "the host's, the team's world kept it: every load of the Dream took her for dead, and "
+        "event 50 then clears what she remembers (72100110-72100114), so she introduced herself "
+        "again (a playtest 2026-12-25; DollStateToSet)"),
     Range(4000, 4999, FlagOwner::Session, 0,
           "death and multiplayer bookkeeping (4000 a boss fight on, 4047 a player on the way "
           "out): the session's own"),

@@ -624,6 +624,11 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     {"camera manager result", "co-op camera", CoopSiteKind::Hook, 0x0193BE5A,
      "49 8B 85 28 01 00 00"},
 
+    // The random flag command (2003:17) after its roll: the Dream's dice are the party's
+    // (InstallSharedDreamRolls, SharedDreamRoll).
+    {"random flag rolled", "shared dream rolls", CoopSiteKind::Hook, 0x017C0D85,
+     "41 01 D5 41 0F B6 D4 44 89 EE"},
+
     // The end of the stage load's "is everything here" check (0x019E8190), its four answers in the
     // registers: what a load that does not end waits for (InstallLoadWatch, LoadWatch).
     {"stage load check", "endless loading", CoopSiteKind::Hook, 0x019E93C2,

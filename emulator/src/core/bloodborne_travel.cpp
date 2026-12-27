@@ -1849,6 +1849,82 @@ void EndDollBlessingWhenSheIsHit() {
              DollBlessingFlag);
 }
 
+} // namespace
+
+namespace Coop {
+
+// See SharedDreamRoll: the index the game rolled gives way to the party's.
+void PS4_SYSV_ABI RollDreamWithTheParty(u64, GuestRegisterSnapshot* registers) {
+    const s32 first = static_cast<s32>(registers->r13);
+    const u32 count = static_cast<u32>(registers->rbx);
+    if (!party_controller || Invading()) {
+        return;
+    }
+    const std::optional<u32> number = ReadVitalsBoard().board.dream_roll;
+    const std::optional<u32> index = SharedDreamRoll(number, first, count);
+    if (index) {
+        registers->rdx = *index;
+        LOG_INFO(
+            Debug, "Bloodborne party: the Dream's roll {}-{} is the party's: {} (number {:#x})",
+            first, first + static_cast<s32>(count) - 1, first + static_cast<s32>(*index), *number);
+    }
+}
+
+// See DollStateToSet: 1003 off again unless she was killed here, and the Doll in the state her
+// other flags say. Each frame, loads too (a guest's own save can have it on until its map's events
+// start), and as a map's items are made, right after the team's world and the session's changes
+// went in (`map_loads`: her character is not made yet).
+void KeepDollAlive(bool map_loads) {
+    if (!party_controller) {
+        return;
+    }
+    const bool playing =
+        !map_loads && CurrentPlace().state == PlaceState::Playing && GetLocalPlayer() >= 0x10000;
+    // Until the Dream's next load has brought her back, without her memory.
+    static bool killed = false;
+    if (playing) {
+        if (const std::optional<s32> hp = DollHp()) {
+            killed = *hp <= 0;
+        }
+    }
+    DollStateFlags flags{.dead = EventFlagOn(DollStateDead)};
+    // No state at all is only read when the flags are a character's for sure: at the title and
+    // early in a load there are none.
+    if (!flags.dead && !playing && !map_loads) {
+        return;
+    }
+    flags.alive =
+        EventFlagOn(DollStateFirst) || EventFlagOn(DollStateMet) || EventFlagOn(DollStateLast);
+    if (flags.alive && !flags.dead) {
+        return;
+    }
+    flags.met = EventFlagOn(DollMetFlag);
+    flags.last_nights = EventFlagOn(DollLastNightsFlag);
+    const auto state = DollStateToSet(true, flags, killed);
+    if (!state) {
+        return;
+    }
+    const auto set = reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
+        image_base + PartyGhostSetEventFlagOffset);
+    for (const s32 flag : {DollStateFirst, DollStateMet, DollStateLast, DollStateDead}) {
+        if (EventFlagOn(flag) != (flag == *state)) {
+            set(0, flag, flag == *state);
+        }
+    }
+    LOG_INFO(Debug,
+             "Bloodborne party: the Doll was {} in this world's flags; she is as before (state "
+             "{}, {}, map {:#x})",
+             flags.dead ? "dead" : "nowhere", *state,
+             map_loads ? "a map loads"
+             : playing ? "playing"
+                       : "loading",
+             GetCurrentPackedMap());
+}
+
+} // namespace Coop
+
+namespace {
+
 // See DollGiveFix: every second in a party, the Doll's "Give" follows this player's Small Hair
 // Ornament (in a session its own event's set reaches it only over a flag message).
 void KeepDollGiveFlagOwn() {
@@ -2154,6 +2230,7 @@ void TickPlayersOnThisMap() {
     const bool sharing = SharesWithParty(party_controller.has_value(), GetLocalPlayer() >= 0x10000);
     TimeTickStep("UnlockPartyTrophies", [&] { UnlockPartyTrophies(sharing); });
     TimeTickStep("TakeTeamWorldOnArrival", TakeTeamWorldOnArrival);
+    TimeTickStep("KeepDollAlive", [] { KeepDollAlive(false); });
     TimeTickStep("KeepRitualAltarsWhole", KeepRitualAltarsWhole);
     TimeTickStep("SetPartyWorldChanges", [&] { SetPartyWorldChanges(sharing); });
     TimeTickStep("KeepGuestProgress", [&] { KeepGuestProgress(in_session); });

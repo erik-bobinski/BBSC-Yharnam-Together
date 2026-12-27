@@ -23,6 +23,7 @@ public:
     // A wipe stays on the board this long, so every member it takes reads it.
     static constexpr std::int64_t WipeMs = 20'000;
     static constexpr std::int32_t MaxTrophyId = 127;
+    static constexpr std::uint32_t HuntersDreamMap = 0x15000000;
 
     enum Changed : unsigned {
         None = 0,
@@ -73,6 +74,10 @@ private:
         std::int64_t up_since_ms = 0; // when it last stood up (0: never)
         std::int64_t fell_ms = 0;     // when it last went down or died (0: never)
     };
+    // The Dream's dice (VitalsBoard.dream_roll): a new number once a member was there and every
+    // member is known to be elsewhere. One whose game loads (map 0) may be on its way there with
+    // the number that stands. True when it changed.
+    bool RollDreamOnceLeft();
     // Whether `other` stands now and has stood since `member` fell.
     bool StandsSinceFell(const VitalsEntry& other, const std::string& member) const;
     struct Wipe {
@@ -86,6 +91,8 @@ private:
     std::map<std::string, VitalsEntry> vitals;
     std::vector<Wipe> wipes;
     std::uint32_t last_wipe = 0;
+    std::uint32_t dream_roll = 0;
+    bool dream_visited = false; // since the last roll
 };
 
 // Phase 4 (docs/SERVER_COOP_PLAN.md): one game runs each occupied map's enemies: the session's

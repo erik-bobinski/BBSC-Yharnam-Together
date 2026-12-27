@@ -418,6 +418,9 @@ std::optional<float> CameraHeadingNow();
 s32 CharacterHp(u64 character);
 // The Hunter's Dream Doll's HP in this game (HuntersDreamDoll), nothing while she is not here.
 std::optional<s32> DollHp();
+// Takes a death of the Doll back that was none here (DollStateToSet); `map_loads`: from the load's
+// hook.
+void KeepDollAlive(bool map_loads);
 
 // The other players' characters in this world (WorldChrMan +0x30 count, +0x38 entries of 0x38
 // bytes; the local player is one of them), with HP (+0x128 of their data) and position.
@@ -605,6 +608,10 @@ std::pair<u32, std::optional<LampPosition>> ReportPlace();
 // pad's right stick turns it (CoopCameraTurn). The free camera's toggle (`forced`: the rig's, the
 // setting aside) says whether it is on now.
 constexpr u64 CoopCameraHookOffset = 0x0193BE5A;
+// Event command 2003:17, "one flag of this range on, by chance" (bank 2003 handler, 0x017C0CE9):
+// right after its roll, the range's first flag in r13d, its count in ebx, the index in edx.
+constexpr u64 RandomFlagRolledOffset = 0x017C0D85;
+void PS4_SYSV_ABI RollDreamWithTheParty(u64, GuestRegisterSnapshot* registers);
 // The end of the stage load's check (0x019E8190), see LoadWatch.
 constexpr u64 StageLoadCheckEndOffset = 0x019E93C2;
 void PS4_SYSV_ABI WatchStageLoad(u64, const GuestRegisterSnapshot* registers);
