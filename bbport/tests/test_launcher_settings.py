@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 
-import bbport_launcher_win as launcher  # noqa: E402
+import bbport_launcher_win as launcher
+import bbport_window  # noqa: E402
 
 
 class LoadAppSettingsTests(unittest.TestCase):
@@ -63,8 +64,6 @@ class PlayPageBrowseTests(unittest.TestCase):
     (the button's lambda used to read `var` after a later loop had rebound it to the frame cap)."""
 
     def setUp(self):
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -79,21 +78,12 @@ class PlayPageBrowseTests(unittest.TestCase):
                       mock.patch.object(launcher, 'LANG', 'en')):
             patch.start()
             self.addCleanup(patch.stop)
-        try:
-            self.root = tkinter.Tk()
-        except tkinter.TclError:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
         self.picked = scratch / 'picked game'
         self.picked.mkdir()
-        self.buttons, made = [], launcher.FlatButton.__init__
-
-        def record(button, *args, **kwargs):
-            made(button, *args, **kwargs)
-            self.buttons.append(button)
-        with mock.patch.object(launcher.FlatButton, '__init__', record):
-            self.app = launcher.Launcher(self.root, tkinter, ttk,
-                                         mock.Mock(askdirectory=mock.Mock(return_value=str(self.picked))), messagebox)
+        self.app = launcher.Launcher(self.root, bbport_window.MessageBox(self.root),
+                                     mock.Mock(askdirectory=mock.Mock(return_value=str(self.picked))))
 
     def widgets(self, widget):
         for child in widget.winfo_children():
@@ -103,8 +93,9 @@ class PlayPageBrowseTests(unittest.TestCase):
     def test_browse_sets_the_game_folder_and_leaves_the_frame_cap_alone(self):
         cap = self.app.var('frame_cap', 'app').get()
         game_entry = next(w for w in self.widgets(self.root)
-                          if w.winfo_class() == 'TEntry' and str(w.cget('textvariable')) == str(self.app.vars['game_dir']))
-        browse = next(b for b in self.buttons if b.canvas.master is game_entry.master and b.text.startswith('Browse'))
+                          if w.kind == 'entry' and w.var is self.app.vars['game_dir'])
+        browse = next(w for w in game_entry.master.winfo_children()
+                      if w.kind == 'button' and w.cget('text').startswith('Browse'))
         browse.invoke()
         self.assertEqual(self.app.var('game_dir', 'app').get(), str(self.picked))
         self.assertEqual(self.app.var('frame_cap', 'app').get(), cap)

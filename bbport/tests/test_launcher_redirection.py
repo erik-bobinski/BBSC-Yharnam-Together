@@ -28,7 +28,7 @@ class RedirectionGuardTests(unittest.TestCase):
             self.assertTrue(launcher.restart_without_redirection_guard())
             popen.assert_called_once()
             self.assertEqual(Path(popen.call_args.args[0][0]).name.lower(), 'explorer.exe')
-            self.assertEqual(popen.call_args.args[0][1], sys.executable)
+            self.assertEqual(Path(popen.call_args.args[0][1]).name, 'BLauncher.exe', 'the window, not its logic')
             # Started again and still guarded (Explorer's own rule, say): it does not loop.
             self.assertFalse(launcher.restart_without_redirection_guard())
             popen.assert_called_once()

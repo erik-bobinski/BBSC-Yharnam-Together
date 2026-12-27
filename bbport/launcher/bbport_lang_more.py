@@ -98,6 +98,9 @@ MORE_KEYS = [
     'Before PLAY',
     'Show teammates without the blue phantom glow (on your screen only)',
     'The co-op server refused this game: {}',
+    'OK',
+    'Yes',
+    'No',
 ]
 
 MORE = {
@@ -197,6 +200,9 @@ MORE = {
         'Перед PLAY',
         'Показывать союзников без синего свечения фантома (только на вашем экране)',
         'Сервер кооператива отказал этой игре: {}',
+        'ОК',
+        'Да',
+        'Нет',
     ],
     'ar': [
         'اللعب التعاوني عبر الإنترنت',
@@ -294,6 +300,9 @@ MORE = {
         'قبل PLAY',
         'إظهار رفاق الفريق بدون التوهج الأزرق للشبح (على شاشتك فقط)',
         'رفض خادم اللعب التعاوني هذه اللعبة: {}',
+        'موافق',
+        'نعم',
+        'لا',
     ],
     'es': [
         'Cooperativo en línea',
@@ -391,6 +400,9 @@ MORE = {
         'Antes de PLAY',
         'Mostrar a los compañeros sin el brillo azul de fantasma (solo en tu pantalla)',
         'El servidor cooperativo rechazó este juego: {}',
+        'Aceptar',
+        'Sí',
+        'No',
     ],
     'pt': [
         'Cooperativo online',
@@ -488,6 +500,9 @@ MORE = {
         'Antes do PLAY',
         'Mostrar os companheiros sem o brilho azul de fantasma (só na sua tela)',
         'O servidor cooperativo recusou este jogo: {}',
+        'OK',
+        'Sim',
+        'Não',
     ],
     'fr': [
         'Coopération en ligne',
@@ -585,6 +600,9 @@ MORE = {
         'Avant PLAY',
         'Afficher les coéquipiers sans la lueur bleue de fantôme (sur votre écran seulement)',
         'Le serveur coop a refusé ce jeu : {}',
+        'OK',
+        'Oui',
+        'Non',
     ],
     'de': [
         'Online-Koop',
@@ -682,6 +700,9 @@ MORE = {
         'Vor PLAY',
         'Mitspieler ohne das blaue Phantomleuchten zeigen (nur auf deinem Bildschirm)',
         'Der Koop-Server hat dieses Spiel abgelehnt: {}',
+        'OK',
+        'Ja',
+        'Nein',
     ],
     'it': [
         'Cooperativa online',
@@ -779,6 +800,9 @@ MORE = {
         'Prima di PLAY',
         'Mostra i compagni senza il bagliore blu da fantasma (solo sul tuo schermo)',
         'Il server co-op ha rifiutato questo gioco: {}',
+        'OK',
+        'Sì',
+        'No',
     ],
     'pl': [
         'Kooperacja online',
@@ -876,6 +900,9 @@ MORE = {
         'Przed PLAY',
         'Pokazuj towarzyszy bez niebieskiej poświaty fantoma (tylko na twoim ekranie)',
         'Serwer co-op odrzucił tę grę: {}',
+        'OK',
+        'Tak',
+        'Nie',
     ],
     'tr': [
         'Çevrim içi ortak oyun',
@@ -973,6 +1000,9 @@ MORE = {
         'PLAY öncesi',
         'Takım arkadaşlarını mavi hayalet parıltısı olmadan göster (yalnızca senin ekranında)',
         'Co-op sunucusu bu oyunu reddetti: {}',
+        'Tamam',
+        'Evet',
+        'Hayır',
     ],
     'zh': [
         '在线合作',
@@ -1070,6 +1100,9 @@ MORE = {
         'PLAY 之前',
         '显示队友时去掉蓝色幽灵光晕（仅在你的屏幕上）',
         '合作服务器拒绝了此游戏：{}',
+        '确定',
+        '是',
+        '否',
     ],
     'ja': [
         'オンライン協力プレイ',
@@ -1167,6 +1200,9 @@ MORE = {
         'PLAY の前',
         '仲間を青い霊体の光なしで表示する（自分の画面のみ）',
         '協力サーバーがこのゲームを拒否しました: {}',
+        'OK',
+        'はい',
+        'いいえ',
     ],
     'ko': [
         '온라인 협동',
@@ -1264,6 +1300,9 @@ MORE = {
         'PLAY 전',
         '팀원을 푸른 유령 빛 없이 표시 (내 화면에서만)',
         '협동 서버가 이 게임을 거부했습니다: {}',
+        '확인',
+        '예',
+        '아니요',
     ],
     'th': [
         'Co-op ออนไลน์',
@@ -1361,5 +1400,8 @@ MORE = {
         'ก่อนกด เล่น',
         'แสดงเพื่อนร่วมทีมโดยไม่มีแสงเรืองสีน้ำเงินของ phantom (เฉพาะบนจอคุณ)',
         'เซิร์ฟเวอร์ co-op ปฏิเสธเกมนี้: {}',
+        'ตกลง',
+        'ใช่',
+        'ไม่ใช่',
     ],
 }

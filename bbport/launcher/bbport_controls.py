@@ -170,6 +170,31 @@ def windows_key_down(virtual_key):
         return False
 
 
+# The keysyms of Windows' virtual keys outside the typing block; those have none here (their place decides).
+WINDOWS_KEYSYMS = {
+    0x08: "BackSpace", 0x09: "Tab", 0x0D: "Return", 0x13: "Pause", 0x14: "Caps_Lock", 0x1B: "Escape", 0x20: "space",
+    0x21: "Prior", 0x22: "Next", 0x23: "End", 0x24: "Home", 0x25: "Left", 0x26: "Up", 0x27: "Right", 0x28: "Down",
+    0x2C: "Print", 0x2D: "Insert", 0x2E: "Delete", 0x5B: "Win_L", 0x5C: "Win_R", 0x5D: "App",
+    **{0x60 + n: f"KP_{n}" for n in range(10)}, 0x6A: "KP_Multiply", 0x6B: "KP_Add", 0x6D: "KP_Subtract",
+    0x6E: "KP_Decimal", 0x6F: "KP_Divide", **{0x70 + n: f"F{n + 1}" for n in range(24)}, 0x90: "Num_Lock",
+    0x91: "Scroll_Lock", 0xA0: "Shift_L", 0xA1: "Shift_R", 0xA2: "Control_L", 0xA3: "Control_R", 0xA4: "Alt_L",
+    0xA5: "Alt_R",
+}
+# What keys_held() watches: the mouse's buttons but the left one, which a click in the window reports; not the
+# Shift, Ctrl and Alt of either side (0x10-0x12), as each side has its own.
+_WATCHED = [0x02, 0x04, 0x05, 0x06, *(key for key in range(0x08, 0xFF) if key not in (0x10, 0x11, 0x12))]
+
+
+def keys_held():
+    """The virtual keys held at this moment."""
+    return {key for key in _WATCHED if windows_key_down(key)}
+
+
+def keysym_of(virtual_key):
+    """The keysym of a virtual key; "" for the typing block and for keys without one."""
+    return WINDOWS_KEYSYMS.get(virtual_key, "")
+
+
 # Virtual keys of the left and right Shift, Ctrl and Alt: Tk reports Shift_L for both Shifts on some builds.
 _SIDES = {"Shift": (0xA0, 0xA1), "Control": (0xA2, 0xA3), "Alt": (0xA4, 0xA5)}
 

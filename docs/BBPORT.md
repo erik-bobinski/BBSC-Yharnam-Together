@@ -66,7 +66,8 @@ folder: `SeamlessCoopPort\` and the "... Port Co-op" launchers beside it.
   `WINPYTHON=<python.org 3.10+ python.exe>`: it otherwise takes the last Python it finds, which
   may be too old), then `tools\make-port-kit.ps1 [-Package <bbport>\out\stage\bbport-windows]
   [-Servers <shadPS4 kit>]`. It writes `C:\bb\port-kit` and `C:\bb\port-kit.zip`: the port's
-  package (the launcher frozen as `BLauncher.exe`, so players need no Python or MSYS2), the kit's scripts from
+  package (the launcher: its window `BLauncher.exe`, built with cargo from `launcher-ui`, and its logic,
+  frozen as `_internal\BLauncherCore.exe`, so players need no Python or MSYS2), the kit's scripts from
   `tools\port-kit` (CRLF added), and the servers, backend and map event files of a shadPS4 kit.
 - `tools\port-kit\tools\setup.ps1` takes the shadPS4 kit's answers when it sits beside it, copies
   the saves once (from that kit, else the install) to `user\savedata\1`, and makes

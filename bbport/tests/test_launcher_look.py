@@ -15,6 +15,7 @@ if sys.platform == 'win32':
     import bbport_coop
     import bbport_upnp
     import bbport_launcher_win as launcher
+    import bbport_window
 
 # A 1x1 PNG: a valid picture wherever one is opened.
 PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
@@ -26,8 +27,6 @@ PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
 class LookTests(unittest.TestCase):
     def setUp(self):
         import tempfile
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -60,47 +59,22 @@ class LookTests(unittest.TestCase):
                       mock.patch.object(Image, 'open', side_effect=recording_open)):
             patch.start()
             self.addCleanup(patch.stop)
-        for _attempt in range(5):  # Tk now and then cannot find its scripts right after another window closed
-            try:
-                self.root = tkinter.Tk()
-                break
-            except tkinter.TclError:
-                time.sleep(0.5)
-        else:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
-        self.app = launcher.Launcher(self.root, tkinter, ttk, filedialog, messagebox)
+        self.app = launcher.Launcher(self.root, *bbport_window.modules(self.root))
         self.settle()
 
-    def settle(self, seconds=0.6):
+    def settle(self, seconds=0.35):
         end = time.time() + seconds
         while time.time() < end:
             self.root.update()
             time.sleep(0.02)
 
     def test_no_picture_of_the_game_is_shown(self):
-        self.app.start_motion()
         self.settle()
-        tk_files = [self.root.tk.call(name, 'cget', '-file') for name in self.root.tk.call('image', 'names')
-                    if self.root.tk.call('image', 'type', name) == 'photo']
         game = str(self.game).lower()
-        for path in self.opened + [str(f) for f in tk_files]:
+        for path in self.opened:
             self.assertFalse(str(path).lower().startswith(game), f'game art shown: {path}')
-
-    def test_dragging_moves_the_window_without_windows_move_loop(self):
-        """Kaniel 2026-10-17: the release crashed (0xc0000409) on a press on an empty place, where the drag
-        handed Windows its modal move loop inside a Tk callback. The launcher moves the window itself."""
-        import inspect
-        self.app.start_motion()
-        self.settle()
-        self.assertNotIn('SendMessage', inspect.getsource(launcher.WindowChrome))
-        top = self.app.caption_buttons['min'].canvas.master
-        x0, y0 = self.root.winfo_x(), self.root.winfo_y()
-        top.event_generate('<ButtonPress-1>', x=40, y=10, rootx=x0 + 400, rooty=y0 + 10)
-        top.event_generate('<B1-Motion>', x=140, y=60, rootx=x0 + 500, rooty=y0 + 60)
-        top.event_generate('<ButtonRelease-1>', x=140, y=60, rootx=x0 + 500, rooty=y0 + 60)
-        self.settle()
-        self.assertEqual((self.root.winfo_x(), self.root.winfo_y()), (x0 + 100, y0 + 50))
 
     def test_the_side_menu_is_home_and_settings(self):
         """Kaniel 2026-10-16: no Simple/Advanced views; a short menu, every other page under Settings."""
@@ -111,19 +85,19 @@ class LookTests(unittest.TestCase):
 
     def test_settings_opens_its_tabs(self):
         side = self.app.side
-        side.pick(side.entry_y(side.visible().index('settings')))
+        side.pick('settings')
         self.settle()
         self.assertEqual(self.app.current_page, 'general')
         self.assertEqual(side.active, 'settings')
-        self.assertTrue(self.app.subtabs.canvas.winfo_ismapped())
+        self.assertTrue(self.app.subtabs.winfo_ismapped())
         self.app.show('graphics')
         self.settle()
         self.assertEqual(self.app.subtabs.active, 'graphics')
-        side.pick(side.entry_y(0))
+        side.pick('home')
         self.settle()
         self.assertEqual(self.app.current_page, 'home')
-        self.assertFalse(self.app.subtabs.canvas.winfo_ismapped())
-        side.pick(side.entry_y(1))
+        self.assertFalse(self.app.subtabs.winfo_ismapped())
+        side.pick('settings')
         self.settle()
         self.assertEqual(self.app.current_page, 'graphics', 'Settings goes back to its last tab')
 
@@ -131,9 +105,9 @@ class LookTests(unittest.TestCase):
         icons = self.app.checks
         self.assertEqual(set(icons), {'game', 'saves', 'gpu', 'fsr4', 'upscaler'})
         for key in ('game', 'saves', 'gpu', 'fsr4'):
-            self.assertTrue(icons[key].canvas.winfo_ismapped(), key)
-            self.assertTrue(icons[key].tip.text, key)
-        self.assertFalse(icons['upscaler'].canvas.winfo_ismapped(), 'only once the upscaler was changed')
+            self.assertTrue(icons[key].winfo_ismapped(), key)
+            self.assertTrue(icons[key].text, key)
+        self.assertFalse(icons['upscaler'].winfo_ismapped(), 'only once the upscaler was changed')
         self.assertEqual(icons['game'].state, '✗', 'no eboot.bin in the test folder')
 
     def test_the_home_banner_is_this_forks_own_before_any_release(self):
@@ -150,16 +124,22 @@ class LookTests(unittest.TestCase):
 
         def walk(widget):
             for child in widget.winfo_children():
-                try:
-                    texts.append(child.cget('text'))
-                except Exception:
-                    pass
-                if child.winfo_class() == 'Canvas':  # the title over the painted street
-                    texts.extend(child.itemcget(item, 'text') for item in child.find_all()
-                                 if child.type(item) == 'text')
+                texts.extend(child.cget(option) for option in ('text', 'title', 'meta') if option in child.OPTIONS)
                 walk(child)
         walk(self.app.news_holder)
         return texts
+
+    def test_the_reshade_dropdown_of_a_release_shows_a_preset_that_is_gone(self):
+        """A source tree has no ReShade, a release does: its dropdown shows the preset in use even when the
+        preset's file is no longer there."""
+        with mock.patch.object(launcher, 'reshade_presets', return_value=['Gothic.ini', 'Moon.ini']):
+            box = self.app.reshade_box(self.app.pages['general'], simple=True)
+            self.assertEqual(box.get(), 'Off')
+            self.app.reshade_preset.set('Gone.ini')
+            self.app.var('reshade', 'app').set(True)
+            self.assertEqual((box.get(), box.current()), (launcher.reshade_preset_label('Gone.ini'), -1))
+            box.on_pick({'at': 2})
+            self.assertEqual(self.app.reshade_preset.get(), 'Moon.ini')
 
     def test_home_lists_every_releases_patch_notes(self):
         # Kaniel 2026-10-20: the latest release's notes in the banner, then every earlier one in a row
@@ -178,40 +158,8 @@ class LookTests(unittest.TestCase):
             self.assertNotIn(stale, texts, 'the notes stand in its place')
         self.assertLess(joined.index('Crash reports'), joined.index('First co-op'), 'newest first')
 
-    def test_the_window_is_tall_enough_for_the_menu(self):
-        self.root.update_idletasks()
-        self.app.fit_window()
-        self.settle()
-        self.assertGreaterEqual(self.root.winfo_height() + 2, min(self.app.side.min_height(),
-                                                                  launcher.work_area((self.root.winfo_screenwidth(),
-                                                                                      self.root.winfo_screenheight()))[3]
-                                                                  - self.app.frame_extra()))
 
 
-    def test_the_launcher_draws_its_own_window_buttons(self):
-        """Kaniel 2026-10-16: the launcher's own minimize, maximize and close instead of the Windows caption."""
-        import ctypes
-        self.app.start_motion()
-        self.settle()
-        self.assertTrue(self.root.overrideredirect(), 'no Windows caption')
-        self.assertEqual(set(self.app.caption_buttons), {'min', 'max', 'close'})
-        user32 = ctypes.windll.user32
-        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-        user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        exstyle = user32.GetWindowLongPtrW(self.app.chrome.hwnd(), -20)
-        self.assertTrue(exstyle & 0x00040000, 'still a taskbar button (WS_EX_APPWINDOW)')
-        before = self.root.geometry()
-        self.app.caption_buttons['max'].command()
-        self.settle(0.3)
-        self.assertTrue(self.app.chrome.zoomed())
-        self.assertNotEqual(self.root.geometry(), before)
-        self.app.caption_buttons['max'].command()
-        self.settle(0.3)
-        self.assertEqual(self.root.geometry(), before, 'restored where it was')
-        self.app.caption_buttons['min'].command()
-        self.settle(0.3)
-        self.assertTrue(user32.IsIconic(ctypes.c_void_p(self.app.chrome.hwnd())), 'minimized')
-        user32.ShowWindow(ctypes.c_void_p(self.app.chrome.hwnd()), 9)
 
 
 
@@ -224,8 +172,6 @@ class CoopSettingsTests(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -258,19 +204,12 @@ class CoopSettingsTests(unittest.TestCase):
                                         (Path(folder) / 'eboot.bin').is_file() else None)):
             patch.start()
             self.addCleanup(patch.stop)
-        for _attempt in range(5):
-            try:
-                self.root = tkinter.Tk()
-                break
-            except tkinter.TclError:
-                time.sleep(0.5)
-        else:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
-        self.app = launcher.Launcher(self.root, tkinter, ttk, filedialog, messagebox)
+        self.app = launcher.Launcher(self.root, *bbport_window.modules(self.root))
         self.settle()
 
-    def settle(self, seconds=0.6):
+    def settle(self, seconds=0.35):
         end = time.time() + seconds
         while time.time() < end:
             self.root.update()
@@ -294,7 +233,7 @@ class CoopSettingsTests(unittest.TestCase):
         # Kaniel 2026-11-11: the game and the host is the last step (no Enemies or Travel in the launcher).
         self.assertEqual(self.app.coop_step, 1)
         self.assertEqual(self.app.coop_missing.cget('text'), '')
-        self.assertTrue(self.app.coop_done.canvas.winfo_ismapped(), 'Done on the last step')
+        self.assertTrue(self.app.coop_done.winfo_ismapped(), 'Done on the last step')
         self.assertEqual(self.app.coop_done.state, 'normal')
         self.app.coop_done.invoke()
         self.settle()
@@ -303,7 +242,7 @@ class CoopSettingsTests(unittest.TestCase):
         self.assertFalse(self.app.coop_needs_setup(), 'not again at the next start')
         # From the menu it opens again; the server buttons are in the bottom bar.
         side = self.app.side
-        side.pick(side.entry_y(side.visible().index('coop')))
+        side.pick('coop')
         self.settle()
         self.assertTrue(cover.winfo_ismapped())
         self.assertTrue(self.app.server_row.winfo_manager())
@@ -311,13 +250,13 @@ class CoopSettingsTests(unittest.TestCase):
         # Back or Next, and any tab can be picked.
         self.assertEqual(self.app.coop_step, 0)
         self.assertIn('pick a tab', self.app.coop_intro.cget('text'))
-        self.assertTrue(self.app.coop_done.canvas.winfo_ismapped(), 'Done on the first tab')
-        self.assertFalse(self.app.coop_next.canvas.winfo_ismapped(), 'no Next once set up')
-        self.assertFalse(self.app.coop_back.canvas.winfo_ismapped())
+        self.assertTrue(self.app.coop_done.winfo_ismapped(), 'Done on the first tab')
+        self.assertFalse(self.app.coop_next.winfo_ismapped(), 'no Next once set up')
+        self.assertFalse(self.app.coop_back.winfo_ismapped())
         self.app.coop_go(1)
         self.settle()
         self.assertEqual(self.app.coop_step, 1, 'any tab at once')
-        self.assertFalse(self.app.coop_back.canvas.winfo_ismapped(), 'no Back once set up')
+        self.assertFalse(self.app.coop_back.winfo_ismapped(), 'no Back once set up')
         # Kaniel 2026-11-05, 2026-11-11: the team's leader sets the enemies and travel rules in the game,
         # on the public server and on a local one: the same two tabs on both.
         self.assertIn('team screen', self.app.coop_intro.cget('text'))
@@ -326,8 +265,8 @@ class CoopSettingsTests(unittest.TestCase):
             self.app.coop_changed()
             self.settle()
             self.assertEqual(self.app.coop_step, 1)
-            self.assertEqual(len(self.app.coop_step_tabs), 2)
-            self.assertTrue(all(tab.winfo_ismapped() for tab in self.app.coop_step_tabs))
+            self.assertEqual(len(self.app.coop_tabs.tabs), 2)
+            self.assertTrue(self.app.coop_tabs.winfo_ismapped())
             self.assertIn('team screen', self.app.coop_intro.cget('text'))
             self.app.coop_vars['server_type'].set('local')
             self.app.coop_changed()
@@ -361,6 +300,7 @@ class CoopSettingsTests(unittest.TestCase):
         """Reddit 2026-10-21: the line beside Start server stayed empty while the server ran."""
         # The check the launcher started on its own asks the real port (0.3 s on Windows when nothing
         # listens); its answer must land before the mocked ones, not after.
+        self.settle(0.6)  # it starts half a second after the window
         end = time.time() + 5
         while self.app.server_checking and time.time() < end:
             self.settle(0.05)
@@ -407,17 +347,15 @@ class CoopSettingsTests(unittest.TestCase):
             self.settle()
         self.assertEqual(self.app.coop_help_public.cget('text'),
                          'Without a VPN, friends type your internet address: 203.0.113.7')
-        self.assertTrue(self.app.coop_help_copy.canvas.winfo_ismapped())
+        self.assertTrue(self.app.coop_help_copy.winfo_ismapped())
         self.app.coop_help_copy.invoke()
-        self.assertEqual(self.root.clipboard_get(), '203.0.113.7')
-        bottom = self.app.coop_help.winfo_rooty() + self.app.coop_help.winfo_height()
-        self.assertLessEqual(bottom, self.root.winfo_rooty() + self.root.winfo_height(), 'fits in the window')
+        self.assertEqual(self.root.copied, '203.0.113.7')
         with mock.patch.object(bbport_upnp, 'close_ports', return_value=4) as close_ports, \
                 mock.patch.object(bbport_coop, 'stop_servers', return_value=1):
             self.app.coop_stop_servers()
             self.settle(1.0)
         close_ports.assert_called_once()
-        self.assertFalse(self.app.coop_help_copy.canvas.winfo_ismapped(), 'no address once the ports are closed')
+        self.assertFalse(self.app.coop_help_copy.winfo_ismapped(), 'no address once the ports are closed')
         # Behind carrier-grade NAT the host is told the friends need the VPN.
         cgnat = {'state': 'cgnat', 'public': '100.72.1.9', 'local': '192.168.4.25', 'failed': []}
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=True), \
@@ -446,19 +384,19 @@ class CoopSettingsTests(unittest.TestCase):
         team's rules are its leader's, on the game's team screen."""
         app = self.app
         self.assertEqual(len(app.coop_steps), 2)
-        self.assertEqual(len(app.coop_step_tabs), 2)
+        self.assertEqual(len(app.coop_tabs.tabs), 2)
         self.assertEqual(app.coop_visible_steps(), [0, 1])
         for key in bbport_coop.OLD_RULE_KEYS:
             self.assertNotIn(key, app.coop_vars, key)
             self.assertNotIn(key, app.coop, key)
         self.assertEqual(app.coop_step, 0)
         self.assertTrue(app.coop_steps[0].winfo_ismapped())
-        self.assertFalse(app.coop_back.canvas.winfo_ismapped(), 'no Back on the first step')
+        self.assertFalse(app.coop_back.winfo_ismapped(), 'no Back on the first step')
         app.coop_next.invoke()
         self.settle()
         self.assertEqual(app.coop_step, 1)
         self.assertTrue(app.coop_steps[1].winfo_ismapped() and not app.coop_steps[0].winfo_ismapped())
-        self.assertTrue(app.coop_done.canvas.winfo_ismapped(), 'the game and the host is the last step')
+        self.assertTrue(app.coop_done.winfo_ismapped(), 'the game and the host is the last step')
         self.assertEqual(app.coop_done.state, 'disabled', 'no game folder or IP yet')
         app.coop_vars['game'].set(str(self.game))
         app.coop_vars['host_ip'].set('26.1.2.3')
@@ -614,13 +552,12 @@ class CoopSettingsTests(unittest.TestCase):
 
     def test_no_public_server_is_offered(self):
         # the original project's is for its own release: a fork's players could not play there
-        import tkinter
         with mock.patch.object(bbport_coop, 'GLOBAL_SERVER', ''):
-            holder = tkinter.Frame(self.root)
+            holder = bbport_window.Frame(self.root)
             made = {}
 
             def var(key, value=''):
-                made[key] = tkinter.StringVar(value=value)
+                made[key] = bbport_window.StringVar(value=value)
                 return made[key]
             self.app.build_coop_server(holder, var)
             self.settle()
@@ -702,21 +639,21 @@ class CoopSettingsTests(unittest.TestCase):
         with mock.patch.object(bbport_coop, 'vpn_addresses', return_value=[]):
             self.app.open_coop_help()
             self.settle()
-        self.assertTrue(self.app.coop_help_router.canvas.winfo_ismapped())
+        self.assertTrue(self.app.coop_help_router.winfo_ismapped())
         refused = {'state': 'none', 'public': '', 'local': '', 'failed': []}
         with mock.patch.object(bbport_upnp, 'open_ports', return_value=refused) as open_ports:
             self.app.coop_help_router.invoke()
             self.settle(1.0)
         open_ports.assert_called_once()
         self.assertIn('No router answered', self.app.coop_help_public.cget('text'))
-        self.assertTrue(self.app.coop_help_router.canvas.winfo_ismapped(), 'it can be tried again')
+        self.assertTrue(self.app.coop_help_router.winfo_ismapped(), 'it can be tried again')
         opened = {'state': 'open', 'public': '203.0.113.7', 'local': '192.168.4.25', 'failed': []}
         with mock.patch.object(bbport_upnp, 'open_ports', return_value=opened):
             self.app.coop_help_router.invoke()
             self.settle(1.0)
         self.assertIn('203.0.113.7', self.app.coop_help_public.cget('text'))
-        self.assertTrue(self.app.coop_help_copy.canvas.winfo_ismapped())
-        self.assertFalse(self.app.coop_help_router.canvas.winfo_ismapped())
+        self.assertTrue(self.app.coop_help_copy.winfo_ismapped())
+        self.assertFalse(self.app.coop_help_router.winfo_ismapped())
         self.app.coop_vars['host_ip'].set('26.12.34.56')
         self.settle()
         with mock.patch.object(bbport_upnp, 'close_ports', return_value=3) as close_ports, \
@@ -736,13 +673,11 @@ class CoopSettingsTests(unittest.TestCase):
             self.assertFalse(card.winfo_ismapped(), 'the help takes the card\'s place')
             self.assertTrue(self.app.coop_help.winfo_ismapped())
             self.assertEqual(self.app.coop_help_address.cget('text'), "This PC's Radmin VPN address: 26.12.34.56")
-            self.assertTrue(self.app.coop_help_use.canvas.winfo_ismapped())
+            self.assertTrue(self.app.coop_help_use.winfo_ismapped())
             self.app.coop_help_use.invoke()
             self.settle()
             self.assertEqual(self.app.coop_vars['host_ip'].get(), '26.12.34.56')
-            self.assertFalse(self.app.coop_help_use.canvas.winfo_ismapped(), 'nothing left to take')
-        bottom = self.app.coop_help.winfo_rooty() + self.app.coop_help.winfo_height()
-        self.assertLessEqual(bottom, self.root.winfo_rooty() + self.root.winfo_height(), 'fits in the window')
+            self.assertFalse(self.app.coop_help_use.winfo_ismapped(), 'nothing left to take')
         with mock.patch.object(bbport_coop, 'vpn_addresses', return_value=[]):
             self.app.coop_help_refresh()
         self.assertIn('No Radmin VPN address', self.app.coop_help_address.cget('text'))
@@ -753,19 +688,21 @@ class CoopSettingsTests(unittest.TestCase):
 
     def test_the_side_column_shows_the_releases_version_not_the_ports(self):
         """Kaniel 2026-10-16: the version is the co-op release's (VERSION.txt), not the upstream fork's."""
-        sub = self.app.side.canvas.itemcget(self.app.side.sub, 'text')
+        sub = self.app.side.version
         self.assertNotIn(launcher.VERSION, sub)
         self.assertIn('development build', sub, 'a source tree has no release version')
 
-    def test_check_for_updates_sits_in_the_bottom_bar_until_an_update_is_out(self):
-        """Kaniel 2026-10-20: a Check for updates button; it says what it found, and the Update button takes
-        its place once a newer release is out."""
-        self.assertTrue(self.app.check_button.canvas.winfo_manager())
+    def test_a_press_on_the_version_checks_for_updates(self):
+        """Kaniel 2026-10-20: a check for updates always at hand; it says what it found, and the Update button
+        shows once a newer release is out."""
+        self.assertEqual(self.app.side.view()['tip'], 'Check for updates')
+        self.assertFalse(self.app.update_button.winfo_manager(), 'nothing offered yet')
         with mock.patch.object(launcher, 'coop_release_version', return_value='1.0.0'), \
                 mock.patch.object(bbport_coop, 'fetch_newest_release', return_value=None):
-            self.app.coop_check_now()
+            self.app.side.on_click({})
+            self.assertTrue(self.app.side.checking)
             deadline = time.monotonic() + 5
-            while self.app.check_button.state != 'normal' and time.monotonic() < deadline:
+            while self.app.side.checking and time.monotonic() < deadline:
                 self.settle()
         self.assertEqual(self.app.status.cget('text'), 'You have the latest version.')
         release = {'version': '1.0.1', 'setup': 'https://example.test/s.exe', 'sha256': 'https://example.test/s.sha256',
@@ -774,24 +711,24 @@ class CoopSettingsTests(unittest.TestCase):
                 mock.patch.object(bbport_coop, 'fetch_newest_release', return_value=release):
             self.app.coop_check_update(manual=True)
             self.settle()
-        self.assertTrue(self.app.update_button.canvas.winfo_manager())
-        self.assertFalse(self.app.check_button.canvas.winfo_manager())
+        self.assertTrue(self.app.update_button.winfo_manager())
         self.assertEqual(self.app.status.cget('text'), 'Version 1.0.1 is available.', 'not left on Checking…')
 
     def test_the_launcher_has_the_new_name(self):
         self.assertEqual(self.root.title(), "syan's Better Co-op")
-        self.assertIn("syan's Better Co-op", self.app.side.canvas.itemcget(self.app.side.sub, 'text'))
+        window = Path(launcher.__file__).parents[1] / 'launcher-ui' / 'src' / 'view.rs'
+        self.assertIn('syan’s Better Co-op', window.read_text(encoding='utf-8'), 'under the emblem')
 
     def test_a_newer_release_shows_the_update_button_and_installs_with_the_switch(self):
         """Kaniel 2026-10-16: an Update button when a newer release is out; with the automatic update
         switch on, the update starts by itself at the launcher's start."""
         release = {'version': '0.3.4', 'setup': 'https://example.test/s.exe', 'sha256': 'https://example.test/s.sha256',
                    'page': '', 'notes': '', 'name': 's.exe'}
-        self.assertFalse(self.app.update_button.canvas.winfo_manager(), 'nothing offered yet')
+        self.assertFalse(self.app.update_button.winfo_manager(), 'nothing offered yet')
         with mock.patch.object(launcher, 'coop_release_version', return_value='0.3.3-local'),                 mock.patch.object(bbport_coop, 'fetch_newest_release', return_value=release),                 mock.patch.object(self.app, 'coop_install_update') as install:
             self.app.coop_check_update(manual=True)
             self.settle()
-            self.assertTrue(self.app.update_button.canvas.winfo_manager())
+            self.assertTrue(self.app.update_button.winfo_manager())
             self.assertIn('0.3.4', self.app.update_button.text)
             install.assert_not_called()
             self.app.var('auto_update', 'app').set(True)
@@ -805,28 +742,3 @@ class CoopSettingsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-@unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
-class WheelTests(unittest.TestCase):
-    """Kaniel 2026-10-18: Cross did nothing and R2 drank a vial. The wheel over the Controls page's gamepad
-    dropdowns had picked another button for each one the pointer passed (pad.cross=b, pad.circle=x,
-    pad.triangle=righttrigger): Tk's dropdown takes the wheel, and the page stopped scrolling over it."""
-    setUp = LookTests.setUp
-    settle = LookTests.settle
-
-    def test_the_wheel_over_a_gamepad_dropdown_scrolls_the_page_not_the_button(self):
-        self.app.show('controls', animate=False)
-        self.settle(0.2)
-        page = self.app.pages['controls']
-        scrolled = []
-        with mock.patch.object(page, 'scroll', side_effect=scrolled.append):
-            for name in ('cross', 'circle', 'triangle'):
-                box = self.app.control_rows[name]['pad']
-                before = box.current()
-                for delta in (-120, -120, 120):
-                    box.event_generate('<MouseWheel>', delta=delta)
-                self.settle(0.1)
-                self.assertEqual(box.current(), before, name)
-                self.assertNotIn(f'pad.{name}', self.app.ini, name)
-        self.assertEqual(scrolled, [1, 1, -1] * 3, 'the page scrolls instead')

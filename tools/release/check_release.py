@@ -17,6 +17,8 @@ import sys
 
 REQUIRED = (
     "BLauncher.exe",
+    "_internal/BLauncherCore.exe",  # the launcher's logic: without it the window opens and closes again
+    "licenses/launcher-crates.txt",
     "bin/bb-probe.exe",
     # DLSS: the bridge and NVIDIA's runtime next to bb-probe.exe. Without them the launcher's DLSS
     # option is disabled on every PC (the 0.2.x local releases).
@@ -59,9 +61,9 @@ def launcher_problems(launcher: pathlib.Path) -> list[str]:
     problems = []
     if ("VS_VERSION_INFO".encode("utf-16-le") not in data
             or LAUNCHER_PRODUCT.encode("utf-16-le") not in data):
-        problems.append(f"BLauncher.exe has no version resource naming {LAUNCHER_PRODUCT} (package.sh --version-file)")
+        problems.append(f"{launcher.name} has no version resource naming {LAUNCHER_PRODUCT} (build.rs, version_info.py)")
     if any(section in data for section in UPX_SECTIONS):
-        problems.append("BLauncher.exe is packed with UPX (package.sh must freeze it with --noupx)")
+        problems.append(f"{launcher.name} is packed with UPX (package.sh must freeze it with --noupx)")
     return problems
 
 
@@ -84,8 +86,9 @@ def check(root: pathlib.Path) -> list[str]:
             problems.append(f"game file in the release: {relative}")
         elif name in PLAYER_NAMES or name.endswith(PLAYER_SUFFIXES) or folders & PLAYER_FOLDERS:
             problems.append(f"player or test data in the release: {relative}")
-    if (root / "BLauncher.exe").is_file():
-        problems += launcher_problems(root / "BLauncher.exe")
+    for launcher in ("BLauncher.exe", "_internal/BLauncherCore.exe"):
+        if (root / launcher).is_file():
+            problems += launcher_problems(root / launcher)
     reference = root / "event-reference.json"
     if reference.is_file():
         try:

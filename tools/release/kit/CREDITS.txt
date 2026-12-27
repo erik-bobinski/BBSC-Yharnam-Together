@@ -29,6 +29,13 @@ SPECIAL THANKS
   https://github.com/Mob100percent/NoDreamForTheHunterBB).
   The shadNet team for shadNet, the shadPS4 online service the co-op server is built from.
 
+THE LAUNCHER'S WINDOW
+  GPUI                     https://gpui.rs (Apache-2.0), the framework of the Zed editor, which draws it; the other
+                           Rust crates in it and all their licenses are in licenses\launcher-crates.txt.
+                           Because of them BLauncher.exe is under the GNU GPL, version 3 or later.
+  Inter                    https://rsms.me/inter (SIL Open Font License 1.1)
+  Cormorant Garamond       https://github.com/CatharsisFonts/Cormorant (SIL Open Font License 1.1)
+
 THE PROJECTS THIS IS FORKED FROM
   shadPS4                  https://github.com/shadps4-emu/shadPS4 (GPL-2.0-or-later)
                            The PS4 emulator. Its renderer and shader recompiler draw the game in

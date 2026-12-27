@@ -1719,6 +1719,10 @@ def linux_process_rows(proc='/proc'):
     return rows
 
 
+# The launcher: its window, and its logic (which is also run.py and the scripts of a release).
+LAUNCHERS = ('blauncher.exe', 'blaunchercore.exe')
+
+
 def process_rows():
     """(pid, name, executable path, command line) of every process that may be this release's: the
     co-op server, the backend, the launcher in each of its roles, and the game. None when Windows
@@ -1728,6 +1732,7 @@ def process_rows():
     # UTF-8 out, so an install path in any language comes back as it is (not through the OEM code page).
     script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
               "Get-CimInstance Win32_Process -Filter \"Name='shadnet.exe' OR Name='BLauncher.exe' OR "
+              "Name='BLauncherCore.exe' OR "
               "Name='bb-probe.exe' OR Name='python.exe' OR Name='pythonw.exe'\" | ForEach-Object { "
               "\"$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)|$($_.CommandLine)\" }")
     try:
@@ -1755,7 +1760,7 @@ def our_processes(install, rows=None):
             found.append((pid, name, command))
         elif 'bb_dummy_server.py' in command and install in command.lower():
             found.append((pid, name, command))
-        elif (name.lower() == 'blauncher.exe' and path.lower().startswith(install) and STOP_WHEN_UNUSED in command
+        elif (name.lower() in LAUNCHERS and path.lower().startswith(install) and STOP_WHEN_UNUSED in command
               and pid != os.getpid()):
             found.append((pid, name, command))
     return found
@@ -1816,7 +1821,7 @@ def stop_servers(install):
 # the server as Stop server does.
 STOP_WHEN_UNUSED = '--coop-stop-servers'
 # The launcher's roles that play nothing and show no window: they never keep the server.
-IDLE_ROLES = ('--script', STOP_WHEN_UNUSED, '--coop-uninstall', '--install-update')
+IDLE_ROLES = ('--script', STOP_WHEN_UNUSED, '--coop-uninstall', '--install-update', '--relaunch')
 
 
 def install_users(rows, install, own_pid=None):
@@ -1832,7 +1837,7 @@ def install_users(rows, install, own_pid=None):
             continue
         if name.lower() == 'bb-probe.exe':
             users.append(pid)
-        elif name.lower() == 'blauncher.exe' and not any(role in command for role in IDLE_ROLES):
+        elif name.lower() in LAUNCHERS and not any(role in command for role in IDLE_ROLES):
             users.append(pid)
     return users
 
@@ -2144,8 +2149,9 @@ def plain(text):
 
 
 def release_notes(releases):
-    """[{'version', 'date', 'notes', 'known'}] of every published release in GitHub's /releases list, newest
-    first; a release without any point is left out."""
+    """[{'version', 'date', 'notes', 'known', 'leads'}] of every published release in GitHub's /releases list,
+    newest first; a release without any point is left out. LEADS: how many characters at the start of each note
+    are its bold first words."""
     if not isinstance(releases, list):
         return []
     found = []
@@ -2155,7 +2161,7 @@ def release_notes(releases):
         version = release['tag_name'].lstrip('v')
         if not version_key(version)[0]:
             continue
-        notes, known = [], []
+        notes, known, leads = [], [], []
         section = notes
         for line in (release.get('body') or '').replace('\r', '').split('\n') if isinstance(release.get('body'), str) else []:
             heading = line.startswith('#') or (line.startswith('**') and line.rstrip().endswith('**') and
@@ -2165,6 +2171,8 @@ def release_notes(releases):
                 section = known if 'known' in title else None if 'getting started' in title else notes
             elif line.startswith('- ') and section is not None and plain(line[2:]):
                 section.append(plain(line[2:])[:400])
+                if section is notes:
+                    leads.append(len(plain(lead.group(1))) if (lead := re.match(r'- \*\*(.+?)\*\*', line)) else 0)
             elif re.match(r'\s+- ', line) and section and plain(line.strip()[2:]):
                 # a sub point goes on its point's line ("Party death is always on: a killing blow ...")
                 section[-1] = f'{section[-1]} {plain(line.strip()[2:])}'[:600]
@@ -2176,7 +2184,8 @@ def release_notes(releases):
         match = re.match(r'(\d{4})-(\d\d)-(\d\d)', release.get('published_at') or '')
         date = f'{int(match.group(3))} {MONTHS[int(match.group(2)) - 1]} {match.group(1)}' if match and \
             1 <= int(match.group(2)) <= 12 else ''
-        found.append({'version': version, 'date': date, 'notes': notes[:40], 'known': known[:10]})
+        found.append({'version': version, 'date': date, 'notes': notes[:40], 'known': known[:10],
+                      'leads': leads[:40]})
     found.sort(key=lambda r: version_key(r['version']), reverse=True)
     return found
 
