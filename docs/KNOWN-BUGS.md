@@ -280,30 +280,26 @@ slow the guest's load to more than 15 s. Look at the host's screen: the logs say
 only a wisp of smoke. Both are hit, neither can hit him. He stops while the host is near and attacks again once
 the host walks away.
 
-**Known, from the scripts and the host's three reports**
-- He is entity 3500936 (character 0x1003c008). m35_00 event 13505902 keeps him waiting: invisible (SpEffect
-  5560), invincible, hits off. He comes once *the local player* holds goods 4015 (Underground Cell Inner
-  Chamber Key), flag 13505910 is on (event 13505900, the same key) and the player walks through the corridor.
-- In the host's game he still waited: flags 13505910-13505913 and 1730 (his death) are off, and the
-  host's world posts him as on, with his hits off (bits 0x10).
+**Known, from the scripts and both players' reports (the guest's covers the whole fight)**
+- He is entity 3500936 (character 0x1003c008). m35_00 event 13505902 keeps him waiting with four settings: side 30
+  (2004:17), invincible (2004:15), hits off (2004:39) and SpEffect 5560, which leaves only the smoke.
+- He did not invade. That needs goods 4015 (Underground Cell Inner Chamber Key), which neither player has, and sets
+  flags 13505910 and 13505911, which never came on in either game.
+- In the guest's game he was half awake: seen and hostile, but his hits stayed off. The host posts them off (bits
+  0x10) and the guest's game never had to change them.
+- The host's game ran the enemies there (the guest's was the follower), so near the host he stands still.
+- The other hidden hunter of that corridor (3500934, event 13505110) did not wake: his event ended in neither game.
+- The host loaded the area 2 min 35 s before the guest joined, and 3 min before the guest loaded it.
 
-- Neither player has that key (both say so, and it is not among the guest's key items in the guest's log), so he did
-  not come by his script.
-- The guest's log ends two minutes before the fight. By then his copy there most likely waited too: the host's
-  "hits off" for him came in and changed nothing.
-
-**Likely**
-- Something ended his waiting in the guest's game only, between 21:15:27 and 21:17:22.
-- The nearer player's game runs an enemy: near the host he stands still, away from the host the guest's game runs him.
-- `HitsLikeTheHost` gives the guest's copy the host's "hits off", and `HostNearStates` keeps it after the
-  host has left, so the guest's hits do not count either.
-
-**Not known:** what ended it. To check in the guest's log of the fight: what our code or the game did to character
-0x1003c008 as the guest crossed from m34 to m35 (a reset of the map's characters, a removed effect).
-**Fix idea:** after the cause is known. A guard could keep a guest's copy waiting while the host's waits.
-**Reproduce:** not tried. Two players walk from the Nightmare Grand Cathedral down into that corridor, the guest
-having joined in the cathedral shortly before; neither has the key.
-**Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (host's reports, `par.py` prints an event with its values).
+**Likely, not tested:** the guest's copy never got all of his waiting settings, because the host's game had made them
+before the guest was there. Then every hunter or enemy that waits this way can be half awake for a guest who joins late.
+**Reproduce:** two players without the key. The host goes to the Nightmare Grand Cathedral lamp, the guest joins
+three minutes later, both walk down to the corridor. Compare with both travelling there together. Look at 0x1003c008 in
+both games: side (character +0x88), effect 5560, hits (`CharacterHitsOff`).
+**Fix idea:** give the guest's copy the host's waiting state as it loads the map, side and effects too, as
+`HitsLikeTheHost` does for the hits.
+**For now:** not known. Travelling by lamp together may help, as both games then load the area anew.
+**Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122` is the guest's, `par.py` prints an event with its values).
 
 ## 16. Found by reading the code, not tested
 
