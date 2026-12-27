@@ -316,6 +316,16 @@ std::optional<s32> AltarPickedIn(std::span<const s32> on) {
     return AltarOfPickBits(bits);
 }
 
+std::optional<s32> AltarOfView(std::optional<s32> picked,
+                               const std::array<bool, RitualAltarCount>& same) {
+    if (picked && *picked >= 0 && *picked < RitualAltarCount && same[*picked]) {
+        return picked;
+    }
+    const auto first = std::ranges::find(same, true);
+    return first == same.end() ? std::nullopt
+                               : std::optional{static_cast<s32>(first - same.begin())};
+}
+
 std::optional<s32> AltarOfDungeonCopy(s32 flag) {
     constexpr s32 First = 14000000;
     if (flag < First || flag >= First + RitualAltarCount * 100000 || flag % 100000 >= 10000) {
@@ -334,9 +344,14 @@ void DiscardEmptyAltarProgress(std::vector<s32>& on) {
                        std::ranges::equal(std::ranges::subrange(first, last),
                                           std::views::iota(base, base + 32));
     }
+    // Its items (54k0xxxx) and its lamps' light requests (74k0xxxx) are kept as its flags are.
     std::erase_if(on, [&](s32 flag) {
-        const auto altar = AltarOfDungeonCopy(flag);
-        return altar && empty[*altar];
+        for (const s32 kind : {0, 40'000'000, 60'000'000}) {
+            if (const auto altar = AltarOfDungeonCopy(flag - kind)) {
+                return empty[*altar];
+            }
+        }
+        return false;
     });
 }
 

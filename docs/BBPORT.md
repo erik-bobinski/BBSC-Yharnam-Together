@@ -144,6 +144,22 @@ prints the GX heaps' free space with the Perf line; the glitch report below reco
   (`BB_TRAVEL_HEAPS=0` or `1` decides instead), with 6912 MiB of direct memory: a trip holds the
   area left and the area entered, and what does not fit is never loaded (missing buildings).
 
+## Exploding models
+
+The game places faces and other animated shapes with its own copy shader, which the port runs as
+copies of its own (`vk_shader_hle.cpp`). Only the GPU has the result. When the game's CPU writes
+beside such memory, the port brings what the GPU wrote there back first, once it is done: it keeps
+the tick of the newest GPU write per 64 KiB. Up to 1.5.0 the copy shader's writes had no tick, so a
+readback could come before the copy, bring the memory's old contents back and later upload them
+over the shape. A glitch report of 2026-12-23 has a hunter's face made of an old texture's bytes, the
+same in the game's memory and on the GPU (a healthy shape differs), drawn only with the hunter
+near. It is likelier while the GPU is behind, as in a new build's first session (its shader cache
+is empty).
+
+The log's Perf lines have `Readbacks: N met a copy of the game's not done yet`. `BB_COPY_TICKS=0`
+is the old rule; `BB_READBACK_CHECK=1` reads every readback again, in order, and counts the ones
+that brought old bytes (slow, for tests).
+
 ## Glitch report (F9)
 
 F9 saves what the game was doing to `user\log\glitch-<time>`, in every build, for bugs that take

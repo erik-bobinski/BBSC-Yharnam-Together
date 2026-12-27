@@ -165,6 +165,12 @@ constexpr u32 AltarPickBits(s32 altar) {
 }
 // The altar the pick flags among `on` (sorted, a team world's flags on) name, if one.
 std::optional<s32> AltarPickedIn(std::span<const s32> on);
+// The altar whose record the current altar's view shows: the picked one (AltarPickFlag) when its
+// record is the view's (`same`, per altar), else the first that is. Two altars can hold the same
+// chalice's dungeon: by the record alone the second one's ritual went to the team as the first's,
+// and a friend's altar stayed empty (2026-12-23).
+std::optional<s32> AltarOfView(std::optional<s32> picked,
+                               const std::array<bool, RitualAltarCount>& same);
 // The altar a ritual altar's "warp to the layer" request (72100420 + altar) names, if any.
 std::optional<s32> AltarOfWarpRequest(s32 flag);
 

@@ -1329,10 +1329,11 @@ void TickPartyController() {
     }
     if (EndsStaleSessionEffect(IsPartyGuestRole() ? PartyRole::Guest : PartyRole::Host,
                                InPartySession(), LocalEffects())) {
+        const bool ended = EndPlayerEffect(player, SessionEffect);
         LOG_INFO(Debug,
                  "Bloodborne party: a guest out of its session ended the session effect {} "
                  "to ring (ended={})",
-                 SessionEffect, EndPlayerEffect(player, SessionEffect));
+                 SessionEffect, ended);
         return; // the bell on a later tick, as RingAgain does
     }
     {

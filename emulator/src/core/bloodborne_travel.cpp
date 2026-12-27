@@ -2153,6 +2153,7 @@ void TickPlayersOnThisMap() {
     // The boards go both ways in and out of a session (a guest on its own trip is out of one).
     const bool sharing = SharesWithParty(party_controller.has_value(), GetLocalPlayer() >= 0x10000);
     TimeTickStep("UnlockPartyTrophies", [&] { UnlockPartyTrophies(sharing); });
+    TimeTickStep("TakeTeamWorldOnArrival", TakeTeamWorldOnArrival);
     TimeTickStep("KeepRitualAltarsWhole", KeepRitualAltarsWhole);
     TimeTickStep("SetPartyWorldChanges", [&] { SetPartyWorldChanges(sharing); });
     TimeTickStep("KeepGuestProgress", [&] { KeepGuestProgress(in_session); });
@@ -2392,8 +2393,9 @@ void TickPartyTrip() {
         // The game put the guest's own saved world back as the trip loaded, also after the load's
         // pass: the map's team world again, then the session's changes.
         ApplyTeamWorldOnLoad(true);
+        const size_t changes = SetGuestWorldChanges();
         LOG_INFO(Debug, "Bloodborne party trip: set {} of the session's world changes on arrival",
-                 SetGuestWorldChanges());
+                 changes);
         ApplyTeamTimeOfDayOnLoad();
     }
 }

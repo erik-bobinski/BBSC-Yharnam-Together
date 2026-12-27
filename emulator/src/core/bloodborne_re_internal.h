@@ -1045,6 +1045,11 @@ bool IsTeamTitleVerb(std::string_view verb);
 // `trip`: a guest's party trip, whose load gives its game its own saved world back: every block
 // takes the team's world again (TakesTeamWorldBlock).
 void ApplyTeamWorldOnLoad(bool trip = false);
+// Whether this save still has to take the team's world the server sent (or, a guest, to take it
+// again after its join's reload): no load since has done it.
+bool TeamWorldStillDue();
+// The same for a load that made no map items (TakeTeamWorldOnArrival).
+void TakeTeamWorldOnArrival();
 // A team guest's copy of the team's world: its flags on (none for the team's host, or with no
 // world yet).
 std::vector<s32> TeamWorldFlagsOnForGuest();
