@@ -29,7 +29,9 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 9 | [Two hunters slide together](#9-two-hunters-slide-together) | sometimes | no |
 | 10 | [Small difference in boss echoes](#10-small-difference-in-boss-echoes) | not tried, seen once | no |
 | 11 | [Freeze right after loading in, tests only](#11-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
-| 12 | [Found by reading the code, not tested](#12-found-by-reading-the-code-not-tested) | - | - |
+| 12 | [Chalice shop messengers rise again and again](#12-chalice-shop-messengers-rise-again-and-again) | not tried, cause read from the event files | no, animation and sound only |
+| 13 | [Some sounds play twice](#13-some-sounds-play-twice) | not tried yet | a little, a boss sounds wrong |
+| 14 | [Found by reading the code, not tested](#14-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -214,7 +216,44 @@ was stuck in `NtDxgkSubmitPresentToHwQueue` inside the NVIDIA driver, with the w
 and four games running. None of the players' 12 freeze dumps look like this.
 **Evidence:** `EVIDENCE/evidence/issues/world-freeze`.
 
-## 12. Found by reading the code, not tested
+## 12. Chalice shop messengers rise again and again
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), two players in a chalice dungeon. After one player used the
+Bath Messengers' shop, their animation and sound played a few times in a row. The shop itself worked.
+
+*Likely:* the Hunter's Dream bug that is already fixed there, in its chalice copy. `m29.emevd` event
+12905235 (slots 0-3, started by 1,881 chalice map files) raises the messengers while flag 12907224 (shop
+menu open) is on, sinks them when it goes off, and restarts. It is the same script as the Dream's 12105040
+with flag 12105041. In step, the other player's end of the event restarts it. The Dream's is made each
+game's own by `LOCAL_EVENTS` in `tools/re/party_boss_events.py` and by a per-player row in
+`bloodborne_flags.h`; the chalice event and flag have neither. The log shows 12907224 going to the server
+as a shared map flag when the shop opens and closes. The repeat itself is not in the report: its pictures
+are too far apart to show it.
+**Reproduce:** copy the rig scenario `dream-shop-messengers` (`tools/rig/scenarios.py`) to a chalice layer
+with a messenger bath: one player keeps the shop open while the other opens and closes it twice.
+**Fix to try:** add 12905235 to `LOCAL_EVENTS['m29.emevd.dcx']`, and make 12905235-12905238 and 12907224
+per player, also in the altars' copies (14k05235, 14k07224). It changes the event files, so all players need
+the same build.
+**Evidence:** `EVIDENCE/evidence/issues/bath`.
+
+## 13. Some sounds play twice
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), Loran Darkbeast in a chalice dungeon, two players, 90 FPS.
+**What the player hears:** some of the boss's roars and blasts sound wrong, as if played more than once.
+
+**Measured in a recording of 120 s:** in 8 places, 1 to 3 s each, the game's sound holds a second copy of
+itself, exactly 512 samples (10.7 ms) later and about as loud. Nothing of the kind in between.
+**Ruled out:** the sound output playing old blocks again (see the top of `bbport/src/runtime_audio.c`). That
+would give stretches that match the sound 512 samples earlier almost fully; the match is even and partial,
+as with two copies mixed. *Likely:* the game starts the same sound twice, in two frames in a row (11.1 ms
+at 90 FPS; its mixer works in blocks of 512).
+**Not known:** what starts it twice. It could be the frame rate, co-op (both games play a forced animation,
+as in the limb break events m29 12904723-12904727), or the game itself.
+**Next:** the same boss with `BB_AUDIO=none BB_AUDIO_DUMP=path` (writes the sound without playing it): one
+player against two, and 30 against 90 FPS. Look for the 512 sample copy with `echo.py`.
+**Evidence:** `EVIDENCE/issues/darkbeast` (`echo.py`, `stale.py`), `EVIDENCE/evidence/issues/darkbeast`.
+
+## 14. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
