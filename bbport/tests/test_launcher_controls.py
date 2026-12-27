@@ -557,7 +557,7 @@ class TranslationTests(unittest.TestCase):
     def test_every_text_of_the_page_is_in_the_translations(self):
         tree = ast.parse((ROOT / 'launcher' / 'bbport_launcher_win.py').read_text(encoding='utf-8'))
         names = {'build_controls', 'apply_gamepads', 'show_control', 'start_capture', 'stop_capture',
-                 'control_key', 'control_key_release', 'control_mouse', 'poll_side_buttons', 'assign_key',
+                 'control_key', 'control_key_release', 'control_mouse', 'watch_keys', 'assign_key',
                  'apply_ds3_layout', 'gamepad_options'}
         pieces = [f for c in ast.walk(tree) if isinstance(c, (ast.ClassDef, ast.Module)) for f in c.body
                   if isinstance(f, ast.FunctionDef) and f.name in names]
@@ -715,20 +715,20 @@ class ButtonIconLaunchTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
 class CaptureTests(unittest.TestCase):
     """The key capture of the Controls page on a stand-in window: what one press writes to the ini, which
-    presses are refused, how a modifier becomes a binding, and the single side-button poll chain."""
+    presses are refused, how a modifier becomes a binding, and the single watch of the keyboard."""
 
     METHODS = ('start_capture', 'stop_capture', 'control_key', 'control_key_release', 'control_mouse',
-               'poll_side_buttons', 'assign_key', 'write_control')
+               'watch_keys', 'assign_key', 'write_control')
 
     def window(self, ini=None):
         names = [row[0] for row in controls.CONTROLS]
         widget = lambda: types.SimpleNamespace(configure=lambda **kw: None)  # noqa: E731
         window = types.SimpleNamespace(
-            ini=dict(ini or {}), capturing=None, pending_modifier=None, side_buttons_down=set(), side_poll=None,
+            ini=dict(ini or {}), capturing=None, pending_modifier=None, keys_down=set(), key_watch=None,
             control_rows={name: {'change': widget(), 'add': widget(), 'keys': widget()} for name in names},
             said=[], shown=[], afters=[], cancelled=[],
-            tk=types.SimpleNamespace(EventType=types.SimpleNamespace(MouseWheel='wheel')),
-            root=types.SimpleNamespace(focus_set=lambda: None, focus_displayof=lambda: object()))
+            root=types.SimpleNamespace(focused=True, orders=[]))
+        window.root.order = lambda name, **details: window.root.orders.append((name, details))
         window.say_controls = lambda text, color=None: window.said.append(text)
         window.show_control = window.shown.append
         window.root.after = lambda ms, call: window.afters.append(call) or len(window.afters)
@@ -796,7 +796,7 @@ class CaptureTests(unittest.TestCase):
                 mock.patch.object(controls, 'windows_key_down', side_effect=lambda vk: vk in pressed):
             window.start_capture('r2', False)
             self.press(window, 'Shift_L')
-            window.control_mouse(types.SimpleNamespace(type='press', num=3, widget=None))
+            window.control_mouse(types.SimpleNamespace(num=3, widget=None))
         self.assertEqual(window.ini['key.r2'], 'Shift+Mouse Right')
 
     def test_altgr_binds_right_alt_not_the_control_it_sends_first(self):
@@ -817,13 +817,13 @@ class CaptureTests(unittest.TestCase):
         window = self.window()
         with mock.patch.object(launcher, 'LANG', 'en'), mock.patch.object(controls, 'windows_key_down', return_value=False):
             window.start_capture('r1', False)
-            elsewhere = types.SimpleNamespace(type='press', num=1, widget=object())
+            elsewhere = types.SimpleNamespace(num=1, widget=object())
             self.assertIsNone(window.control_mouse(elsewhere))
             self.assertEqual(window.capturing, ('r1', False))
-            on_text = types.SimpleNamespace(type='press', num=1, widget=window.control_rows['r1']['keys'])
+            on_text = types.SimpleNamespace(num=1, widget=window.control_rows['r1']['keys'])
             self.assertEqual(window.control_mouse(on_text), 'break')
             window.start_capture('up', False)
-            window.control_mouse(types.SimpleNamespace(type='wheel', delta=-120, widget=None))
+            window.control_mouse(types.SimpleNamespace(delta=-120, widget=None))
         self.assertEqual(window.ini['key.up'], 'Wheel Down')
 
     def test_a_side_button_binds_and_ends_the_poll(self):
@@ -832,23 +832,49 @@ class CaptureTests(unittest.TestCase):
         with mock.patch.object(launcher, 'LANG', 'en'), \
                 mock.patch.object(controls, 'windows_key_down', side_effect=lambda vk: vk in state['down']):
             window.start_capture('l1', False)
-            window.poll_side_buttons()
+            window.watch_keys()
             self.assertEqual(len(window.afters), 2)  # nothing pressed: the chain goes on
             state['down'] = {0x06}
-            window.poll_side_buttons()
+            window.watch_keys()
         self.assertEqual(window.ini['key.l1'], 'Mouse X2')
         self.assertEqual(len(window.afters), 2)  # and it was not rescheduled
+
+    def test_the_keyboard_as_it_is_gives_the_key_by_its_place(self):
+        """The window names a key by what it types; the game binds places: the watch reads Windows' own keys."""
+        for held, binding in (([{0x51}], 'Q'), ([{0x70}], 'F1'), ([{0xA1}, set()], 'Right Shift'),
+                              ([{0xA0}, {0xA0, 0x02}], 'Shift+Mouse Right')):
+            with self.subTest(binding):
+                window, state = self.window(), {'down': set()}
+                with mock.patch.object(launcher, 'LANG', 'en'), \
+                        mock.patch.object(controls, 'windows_scan', side_effect={0x51: 0x10}.get), \
+                        mock.patch.object(controls, 'windows_key_down', side_effect=lambda vk: vk in state['down']):
+                    window.start_capture('l1', False)
+                    self.assertEqual(window.root.orders[-1], ('capture', {'on': True}), 'the window acts on no key')
+                    for keys in held:
+                        state['down'] = keys
+                        window.watch_keys()
+                self.assertEqual(window.ini['key.l1'], binding)
+                self.assertEqual(window.root.orders[-1], ('capture', {'on': False}))
+
+    def test_keys_for_another_window_are_not_taken(self):
+        window = self.window()
+        window.root.focused = False
+        with mock.patch.object(launcher, 'LANG', 'en'), mock.patch.object(controls, 'windows_key_down', return_value=False):
+            window.start_capture('l1', False)
+        with mock.patch.object(controls, 'windows_key_down', side_effect=lambda vk: vk == 0x51):
+            window.watch_keys()
+        self.assertEqual(window.capturing, ('l1', False))
 
     def test_a_restarted_capture_leaves_one_poll_chain(self):
         window = self.window()
         with mock.patch.object(launcher, 'LANG', 'en'), mock.patch.object(controls, 'windows_key_down', return_value=False):
             window.start_capture('l1', False)
-            first = window.side_poll
+            first = window.key_watch
             window.start_capture('l2', False)  # within 50 ms: the old chain must be cancelled
             self.assertEqual(window.cancelled, [first])
             window.stop_capture()
             self.assertEqual(window.cancelled, [first, 2])  # the second chain's id
-            self.assertIsNone(window.side_poll)
+            self.assertIsNone(window.key_watch)
 
 
 if __name__ == '__main__':

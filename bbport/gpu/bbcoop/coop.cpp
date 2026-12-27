@@ -19,10 +19,10 @@
 #endif
 #include "bbcoop.h"
 #include "bbcoop/bbcoop_internal.h"
-#include "bbcoop/lobby_rows.h"
 #include "bbcoop/discord_status.h"
-#include "bbport_glitch_report.h"
+#include "bbcoop/lobby_rows.h"
 #include "bbcoop_revision.h"
+#include "bbport_glitch_report.h"
 #include "common/logging/log.h"
 #include "common/memory_patcher.h"
 #include "common/singleton.h"
@@ -38,6 +38,7 @@
 #include "core/bloodborne_re.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_sign_in.h"
+#include "core/bloodborne_sound_log.h"
 #include "core/bloodborne_team.h"
 #include "core/cpu_patches.h"
 #include "core/file_format/psf.h"
@@ -184,6 +185,12 @@ extern "C" int bbcoop_report_team_world(char* text, size_t size, int32_t* on, in
     const auto count = std::min<std::size_t>(world.on.size(), static_cast<std::size_t>(std::max(most, 0)));
     std::copy_n(world.on.begin(), count, on);
     return static_cast<int>(count);
+}
+
+extern "C" size_t bbcoop_report_sounds(char* text, size_t size, int64_t now_ms) {
+    const std::string sounds = Core::Bloodborne::Coop::StartedSounds(now_ms);
+    std::snprintf(text, size, "%s", sounds.c_str());
+    return sounds.size();
 }
 
 extern "C" int bbcoop_report_places(bbcoop_report_place* places, int most) {

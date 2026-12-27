@@ -405,8 +405,11 @@ u32 PackedMapOfWarpPoint(s32 warp_point);
 // The Dream's headstones: "travel to <lamp>" sets 7210MMML for event 12107000.
 bool IsHeadstoneTravelFlag(s32 flag);
 s32 HeadstoneWarpPoint(s32 flag);
-// A party guest's lamp trip, which the game's event would end for a client.
-bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role);
+// A lamp's or headstone's trip the emulator makes: the game's events for it (common 7200, the
+// Dream's 12107000) end for a client. They ask only as the map loads, so for a guest that took the
+// session over where it stood (its host left) they stay ended until the next load
+// (`map_loaded_as_guest`): the headstone took the pick and nothing happened (2026-12-26).
+bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role, bool map_loaded_as_guest);
 // Whether an environment setting is "1".
 bool SettingIsOn(const char* setting);
 // The guest-as-host experiment: turn a white phantom in a party session into a live player.
@@ -544,9 +547,10 @@ bool RespawnsInWorldRespawn(WorldRespawnKind kind, const RespawnCandidate& chara
 // playtest 2026-10-25, v1.2.2). Of this guest's copies dead here (`dead_here`: since when), the
 // ones the host's board has alive near the host, no member's kill standing (`party_kills`), dead
 // here for BringBackAfterMs at least (a kill made here reaches the host first). Sorted.
-// A boss-sized copy (`boss`) is never brought back: no generator brings a boss back, and the host
-// never posts a boss dead (rig shadows-look 2026-11-04: a Shadow killed in both games at once
-// stood again on the guest at full HP).
+// One of the game's bosses (`boss`, NpcParam npcType 1) is never brought back: no generator brings
+// a boss back, and the host never posts a boss dead (rig shadows-look 2026-11-04: a Shadow killed
+// in both games at once stood again on the guest at full HP). By type, not by HP: with the co-op
+// HP the Living Failures (type 0) were boss-sized, so a guest never saw a revived one (2026-12-26).
 struct DeadCopy {
     u32 handle = 0;
     s64 dead_since_ms = 0;
@@ -1147,6 +1151,12 @@ bool RefusesLampLight(s32 flag, std::optional<bool> lamp_character_off);
 // (its active flag off): the request lit nothing, or it came from another player's world. Cleared
 // as the map loads, so its event 7100 lights the lamp again.
 std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s32)>& on);
+// The lamps' "travel to the Hunter's Dream" flags that are on as a map loads (IsLampTravelFlag,
+// every map's: a map's neighbours load with it). Common event 7200 turns one off as it makes the
+// trip, but ends for a client, so a guest's lamp trip left it on, in its save too. Once that player
+// hosted (or played alone) and the lamp's map loaded, the event took it to the Dream at once
+// (2026-12-26: 73 minutes after the guest's trip). A trip still under way has its flag off by then.
+std::vector<s32> LampTripsLeftOn(const std::function<bool(s32)>& on);
 // Kaniel's playtest 2026-10-25: right after the team connected nobody could level up at the
 // Doll. Her talk (m21_00 t210304) sets 6700 as her level-up menu opens and plays only her words
 // while it is on; the team's world held the host's 6700 on and put it in every save. No talk is
@@ -1254,6 +1264,9 @@ std::optional<u32> SharedDreamRoll(std::optional<u32> dream_roll, s32 first, u32
 // other (the Hunter's Dream messengers' gift events and flags, 12101020-12101029, and the
 // pick in their talk, 72101000-72101099, and each boss's "found" flag, see EncounterInsight).
 bool KeepsLocalFlag(bool party_configured, s32 flag);
+// A flag of this player's own that an event of this game sets (FlagSetByOwnEvent): not kept as it
+// is.
+bool SetByOwnEvent(s32 flag);
 // The insight for finding a boss: the boss's entrance event gives `amount` (common event 9350)
 // unless `once_flag` is on, then sets it; `kill_event` is the boss's defeat event (its flag goes
 // on once it has run). From the map event files (the events that start 9350 behind a flag).
@@ -1509,6 +1522,14 @@ bool WaitsForHostPlace(bool team_load, bool host_known, s64 waited_ms);
 // reload done), or after `TeamSessionWaitMs` from its first load without one.
 constexpr s64 TeamSessionWaitMs = 60'000;
 bool WaitsForTeamSession(bool team_load, bool in_session, s64 waited_ms);
+// Rig 2026-12-27: a join that goes through once the guest's world already runs (no answer to its
+// first try, the host's game still had the restarted guest's old connection) keeps its task at
+// step 2 until the next load, and that load, the resume's trip, puts the guest back where it
+// stood (16 of 16; at step 6 0 of 39). A second trip arrives: whether it starts, the load being
+// over with the guest neither on the map it set off for nor at the lamp the trip was placed at.
+constexpr int ResumeTripTries = 3;
+bool ResumeTripAgain(u32 target_map, u32 map, bool settled, const LampPoint* planned,
+                     const std::optional<LampPosition>& at, int trips);
 
 // World state per map (a message on the server link, once POST /bloodborne/party/mapstate): the
 // host posts the bits of its map's 10000 flags from MapFlagBase (MSB first, as the flag store keeps
@@ -2342,6 +2363,13 @@ bool SeenDead(u8 death_flags, s32 hp, std::optional<s64> zero_hit_ms, s64 now_ms
 // and his fight never ended there, so the lamp beside his arena answered with his talk (playtest
 // 2026-10-13). Never one its world put down (bit 5).
 constexpr s64 StuckDeathMs = 3'000;
+// Whether an effect a map script gives a character (event command 2004:8) stays in this game alone.
+// A guest's game refuses it for an enemy another member's game runs; the host's game applies it and
+// tells the others once. A guest that loaded the area later never got it: Brador waits with effect
+// 5560 (only a wisp of smoke, and his AI holds still), and in the guest's game he stood there and
+// attacked, while the scripts' "hits off" kept both players from hurting him (2026-12-26). The same
+// script runs in every member's game, so each one gives the effect to its own copy.
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership);
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms);
 
@@ -4285,9 +4313,15 @@ constexpr s64 PresenceGraceMs = 3'000;
 // its member's positions come: that long before it may be hidden at all (a hidden one's update
 // does not run, so it would never reach its member; rig 2026-10-22).
 constexpr s64 PresenceNewCharacterMs = 15'000;
+// A joining member's character waits at the map's origin until that member's game is in. Hidden
+// there, it stayed without a body once shown (2026-12-26: a guest took 20 s from the Dream to the
+// Nightmare, its character was hidden after 15 s and the host never saw it). Nobody stands there to
+// see it, so it is left alone much longer.
+constexpr s64 PresenceArrivingMs = 180'000;
+bool WaitsAtOrigin(const std::optional<LampPosition>& at);
 // Whether a character by no member (since `unmatched_since_ms`), first seen at `first_seen_ms`,
 // is hidden now.
-bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms);
+bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms, bool at_origin);
 // Rig owner-crash-fight 2026-11-03: the crashed host's leftover copy, hidden for no member by
 // it, was shown again when this game left its session alone and opened its own, and the enemy
 // fighting the guest went for it. The hidden copies are shown again (as the game has them) only

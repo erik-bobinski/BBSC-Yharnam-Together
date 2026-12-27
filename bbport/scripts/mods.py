@@ -521,6 +521,10 @@ def main():
                         help='put the party HUD (hud_patch.py: the HUD the layers show, patched) over the mods')
     args = parser.parse_args()
     layers = mod_layers(args.game, args.mods_dir, args.config, args.enabled, args.icons_layer, args.layer)
+    import coop_events
+    layers, notes = coop_events.with_coop_events(layers, args.out, mod_files)
+    for line in notes:
+        print(f'Mods: {line}', file=sys.stderr)
     if args.party_hud:
         import hud_patch
         layers, notes = hud_patch.with_party_hud(args.game, layers, args.out)

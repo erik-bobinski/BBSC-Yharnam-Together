@@ -957,13 +957,34 @@ void ClearStuckDollLevelUpFlag() {
              DollLevelUpFlag, GetCurrentPackedMap());
 }
 
+// See LampTripsLeftOn: before the map's events start, or the lamp's takes the player to the Dream.
+void ClearLampTripsLeftOn() {
+    if (!party_controller) {
+        return;
+    }
+    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    std::string cleared;
+    for (const s32 flag : LampTripsLeftOn(EventFlagOn)) {
+        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
+        cleared += fmt::format(" {}", flag);
+    }
+    if (!cleared.empty()) {
+        LOG_INFO(Debug,
+                 "Bloodborne party: trips to the Dream left on by a guest's lamp trip cleared as "
+                 "map {:#x} loads:{}",
+                 GetCurrentPackedMap(), cleared);
+    }
+}
+
 namespace {
 
 void TakeWorldBeforeMapItems() {
+    map_loaded_as_guest = IsPartyGuestRole() && InPartySession();
     ApplyTeamWorldOnLoad();
     RepairRitualAltars();
     ClearLightRequestsThatLitNothing();
     ClearStuckDollLevelUpFlag();
+    ClearLampTripsLeftOn();
     static std::chrono::steady_clock::time_point last{};
     static OncePerTrip trip_load;
     const auto now = std::chrono::steady_clock::now();
@@ -1763,6 +1784,9 @@ void PS4_SYSV_ABI KeepLocalFlagsFromOthers(u64, GuestRegisterSnapshot* registers
     // The Doll's blessing steps: this game's own come back through this message too.
     if (party_controller && !Invading() &&
         TakesDollBlessingStep(flag, (registers->r15 & 0xFF) != 0, EventFlagOn(DollBlessingFlag))) {
+        return;
+    }
+    if (SetByOwnEvent(flag)) {
         return;
     }
     // Invasions: the invaded world's flags never go into the invader's (every one stays its own).

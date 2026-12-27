@@ -1,3 +1,7 @@
+## Known bugs
+
+- Open bugs, how to make them happen and what is ruled out: `docs/KNOWN-BUGS.md`. Read the entry before you work on a bug, add new bugs there, and remove an entry in the pull request that fixes it.
+
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so

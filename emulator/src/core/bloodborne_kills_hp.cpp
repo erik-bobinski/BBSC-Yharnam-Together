@@ -252,6 +252,35 @@ u64 OwnershipWordAddress(u64 world, u64 character) {
     return words >= 0x10000 ? words + 2 * slot : 0;
 }
 
+// Event command 2004:8 (a script gives a character an effect), just before its call of the
+// add-effect virtual: rax = the character, r15d = the effect, r8b = "in this game only", which the
+// command always leaves off. On: no check of who runs the character, and nothing is sent.
+constexpr u64 ScriptEffectOffset = 0x017BCAC8;
+constexpr std::array<u8, 12> ScriptEffect{0x45, 0x31, 0xC9, 0x44, 0x89, 0xFE,
+                                          0x48, 0x89, 0xC7, 0x48, 0x89, 0xC2};
+
+void PS4_SYSV_ABI GiveScriptEffectHere(u64, GuestRegisterSnapshot* registers) {
+    if (!IsPartyGuestRole() || !InPartySession()) {
+        return;
+    }
+    const u64 character = registers->rax;
+    const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
+    const u64 word =
+        character >= 0x10000 && world >= 0x10000 ? OwnershipWordAddress(world, character) : 0;
+    if (!KeepsScriptEffectHere(true, true,
+                               word != 0 ? std::optional{ReadValue<s16>(word, 0)} : std::nullopt)) {
+        return;
+    }
+    registers->r8 = 1;
+    static std::atomic<u32> logged{};
+    if (logged.fetch_add(1) < 200) {
+        LOG_INFO(Debug,
+                 "Bloodborne party: a script's effect {} on {:#x}, which another member's game "
+                 "runs: given in this game too",
+                 static_cast<s32>(registers->r15), ReadValue<u32>(character, 0x08));
+    }
+}
+
 // The eboot offset of the vtable of the object at [character + offset] (0 when none): tells a
 // character's AI-driven parts from network-driven ones.
 u64 VtableOffsetAt(u64 character, u64 offset) {
@@ -923,8 +952,13 @@ std::optional<u8> NpcTypeOf(u64 character) {
     return ReadValue<u8>(npc, NpcTypeOffset);
 }
 
+// One of the game's bosses, whatever its HP: co-op's HP scaling makes many enemies boss-sized.
+bool IsGameBoss(u64 character) {
+    return HandsOutBoss(NpcTypeOf(character), IsBossSized(character));
+}
+
 std::string BossRunnerOf(u64 character) {
-    if (!HandsOutBoss(NpcTypeOf(character), IsBossSized(character))) {
+    if (!IsGameBoss(character)) {
         return {};
     }
     const auto at = CharacterPosition(character);
@@ -2018,6 +2052,21 @@ void PS4_SYSV_ABI NoteEffectHpChange(u64, const GuestRegisterSnapshot* registers
 
 namespace Coop {
 
+void InstallScriptEffects(u64 base, u64 image_size) {
+    if (!party_controller) {
+        return;
+    }
+    if (ScriptEffectOffset + ScriptEffect.size() > image_size ||
+        !InstallCoopHook(reinterpret_cast<void*>(base + ScriptEffectOffset), ScriptEffect, 0,
+                         GiveScriptEffectHere)) {
+        LOG_ERROR(Debug, "Bloodborne script effect hook unavailable; an enemy that waits with an "
+                         "effect may attack in a guest's game only");
+        coop_features.Skipped("script effects", SiteFailure(base, image_size, ScriptEffectOffset));
+        return;
+    }
+    coop_features.On("script effects");
+}
+
 void InstallOwnHitCount(u64 base, u64 image_size) {
     if (!party_controller || HitAppliedOffset + HitApplied.size() > image_size) {
         return;
@@ -2858,7 +2907,7 @@ void KeepEnemyDeathsInStep(bool sharing) {
         const u32 handle = characters[index].handle;
         if (characters[index].hp <= 0 && IsRealDeath(ReadValue<u8>(pointers[index], 0x1E3))) {
             dead_here.push_back({handle, dead_since.try_emplace(handle, now_ms).first->second,
-                                 IsBossSized(pointers[index])});
+                                 IsGameBoss(pointers[index])});
         } else {
             dead_since.erase(handle);
         }
@@ -3287,7 +3336,7 @@ void ShowCharactersLikeTheHost(u32 map, std::span<const u64> characters,
         mine.push_back({ReadValue<u32>(character, 0x08), ReadValue<u8>(character, 0x28) != 0,
                         IsCharacterDisabled(character),
                         hosting && FarFromHost(host_at, CharacterPosition(character)),
-                        hosting && DeadInItsWorld(character) && !IsBossSized(character),
+                        hosting && DeadInItsWorld(character) && !IsGameBoss(character),
                         CharacterHitsOff(character)});
     }
     if (hosting) {

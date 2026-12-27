@@ -6,6 +6,9 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+
 namespace BbOverlayInput {
 
 /// What is open over the game this frame.
@@ -39,6 +42,22 @@ inline bool WantsTextInput(const Screens& s, bool box_focused) {
 /// The system cursor shows over the game, fullscreen too: the screens chosen on with the mouse.
 inline bool ShowsCursor(const Screens& s) {
     return s.menu || s.quit || s.team || s.travel;
+}
+
+/// A stick's axis as two of ImGui's analog keys, 0 at rest and 1 all the way.
+struct StickKeys {
+    float negative = 0.0f; // left, up
+    float positive = 0.0f; // right, down
+};
+
+/// What ImGui hears of an axis (SDL's -32768..32767): a little dead zone in the middle, and rest
+/// while no screen takes the events. 2026-12-26: a stick still pushed as its screen shut stayed
+/// pushed for ImGui, and the next screen ran up its buttons by itself until the stick was moved.
+inline StickKeys StickAsKeys(int axis, bool takes_events) {
+    constexpr float Dead = 0.2f;
+    const float v = takes_events ? std::clamp(float(axis) / 32767.0f, -1.0f, 1.0f) : 0.0f;
+    const float out = std::max(0.0f, (std::abs(v) - Dead) / (1.0f - Dead));
+    return v < 0.0f ? StickKeys{.negative = out} : StickKeys{.positive = out};
 }
 
 } // namespace BbOverlayInput

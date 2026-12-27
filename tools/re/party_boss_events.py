@@ -699,6 +699,59 @@ def let_guests_wake_ambushes(emevd: bytes, wanted: set[int],
     return bytes(data), patched
 
 
+# Events that say where this player is (3:2 player 10000 in a region: a flag on, outside: off), for
+# a talk that works only close by, per file. They end for anyone not alive in its own world (4:3
+# player 10000 type 0, then 1000:2 on that group), so the flag said where the host stands: a guest
+# could talk to Brador through his cell door (m35_00 13500942, flag 73500410) only while the host
+# stood there too, and its prompt flashed once the host walked off (2026-12-26). The alive check
+# moves to a condition group nothing tests (an empty group passes), and each game runs its own
+# (LOCAL_EVENTS; the flag is each player's own too, bloodborne_flags.h). Three more talks have the
+# same event: m24_01 12410748 (flag 72410393), m28_00 12800906 (72800310), m35_00 13500998
+# (73500338).
+OWN_PLACE_EVENTS = {
+    'm24_01_00_00.emevd.dcx': {12410748},
+    'm28_00_00_00.emevd.dcx': {12800906},
+    'm35_00_00_00.emevd.dcx': {13500942, 13500998},
+}
+IF_IN_REGION = (3, 2)
+# Events that show this player something of a boss's attack, told by the boss's animation (4:8), per
+# file, with the same alive check: a guest did not see it. m35_00 13504865 turns the sky purple while
+# the Living Failures call their meteors down (SpEffect 8035 on this player, map effect 3503854),
+# until flag 13504866 goes off, which the host's 13505680 does and the guests get (2026-12-26).
+OWN_SIGHT_EVENTS = {'m35_00_00_00.emevd.dcx': {13504865}}
+IF_ANIMATION_EVENT = (4, 8)
+
+
+def let_guests_know_their_place(emevd: bytes, wanted: set[int], edits: list | None = None,
+                                asks: tuple[int, int] = IF_IN_REGION) -> tuple[bytes, int]:
+    data = bytearray(emevd)
+    fields = struct.unpack_from('<16q', data, 16)
+    event_count, event_offset, instruction_offset, args_offset = (fields[0], fields[1], fields[3],
+                                                                  fields[13])
+    patched = 0
+    for index in range(event_count):
+        event, count, first, _, _, _, _ = struct.unpack_from('<qqqqqii', data,
+                                                             event_offset + index * 48)
+        if event not in wanted:
+            continue
+        records = [struct.unpack_from('<iiqqq', data, instruction_offset + first + k * 32)
+                   for k in range(count)]
+        if not any((bank, ident) == asks for bank, ident, _, _, _ in records):
+            raise EventPatchError(f'event {event} does not ask {asks[0]}:{asks[1]}')
+        checks = [(k, args_offset + offset) for k, (bank, ident, length, offset, _)
+                  in enumerate(records) if (bank, ident) == (4, 3) and length >= 9 and
+                  struct.unpack_from('<i', data, args_offset + offset + 4)[0] == LOCAL_PLAYER and
+                  data[args_offset + offset + 8] == ALIVE]
+        if not checks:
+            raise EventPatchError(f'event {event} has no alive check')
+        for k, at in checks:
+            if data[at] != UNUSED_GROUP:
+                data[at] = UNUSED_GROUP
+                note(edits, event, k, 4, 3, 'alive check no longer ends it')
+                patched += 1
+    return bytes(data), patched
+
+
 # Events that get 2000:2 0 (no network sync) as their first instruction, per file.
 # m21_00 12107100 (a slot per ritual altar) warps into the chalice dungeon picked at that altar.
 # m21_00 12107200 (a slot per layer) then warps to the layer's respawn point: kept in step, the
@@ -707,7 +760,8 @@ def let_guests_wake_ambushes(emevd: bytes, wanted: set[int],
 # (12101004: the Hunter Chief Emblem); kept in step, a guest's Dream waited on the host's.
 # 12105040 rises the shop messengers in the bath (2100211-2100213) while this player's shop menu
 # is open (12105041, their talk) and sinks them after; kept in step, another player's restart
-# of it rose them and played their tune again and again (Kaniel 2026-10-21).
+# of it rose them and played their tune again and again (Kaniel 2026-10-21). m29 12905235 (a slot
+# per bath, shop open: 12907224) is the same event for the chalice dungeons' shop messengers.
 # m29 12906824 (started by the story layouts m29_20_90_00 and m29_31_90_00) sets a Bath shop flag
 # (5090 Bone Ash, 5091 Madman) once the layer 2 boss is dead; the shop flags are each player's
 # own, so kept in step the first game to run it ended it in the other's, which never set its own
@@ -718,9 +772,10 @@ LOCAL_EVENTS = {
     'm21_00_00_00.emevd.dcx': {12101000, 12101020, 12101021, 12101022, 12101024, 12101026,
                                12101028, 12105040, 12107100, 12107200},
     'm28_00_00_00.emevd.dcx': {12800430},
-    'm29.emevd.dcx': {12906824},
+    'm29.emevd.dcx': {12905235, 12906824},
 }
-for _name, _events in ACTION_PICKUP_EVENTS.items():
+for _name, _events in (*ACTION_PICKUP_EVENTS.items(), *OWN_PLACE_EVENTS.items(),
+                       *OWN_SIGHT_EVENTS.items()):
     LOCAL_EVENTS[_name] = LOCAL_EVENTS.get(_name, set()) | set(_events)
 NETWORK_SYNC = (2000, 2)
 INSTRUCTION_SIZE = 32
@@ -1250,7 +1305,8 @@ def patch_file(name: str, original: bytes) -> tuple[bytes | None, list, dict]:
               'item pickup checks': 0, 'host door effects': 0, 'ambush checks': 0,
               'chalice reward checks': 0, 'one-time enemy checks': 0, 'lake dive checks': 0,
               'ending checks': 0, 'dropped banners': 0, 'own animation checks': 0,
-              'plain action buttons': 0, 'arena wall checks': 0, 'hidden fog checks': 0}
+              'plain action buttons': 0, 'arena wall checks': 0, 'hidden fog checks': 0,
+              'own place checks': 0, 'own sight checks': 0}
     try:
         if name.startswith('m'):
             emevd, counts['boss event checks'] = patch_events(emevd, edits)
@@ -1272,6 +1328,12 @@ def patch_file(name: str, original: bytes) -> tuple[bytes | None, list, dict]:
         if name in AMBUSH_EVENTS:
             emevd, counts['ambush checks'] = let_guests_wake_ambushes(emevd, AMBUSH_EVENTS[name],
                                                                       edits)
+        if name in OWN_PLACE_EVENTS:
+            emevd, counts['own place checks'] = let_guests_know_their_place(
+                emevd, OWN_PLACE_EVENTS[name], edits)
+        if name in OWN_SIGHT_EVENTS:
+            emevd, counts['own sight checks'] = let_guests_know_their_place(
+                emevd, OWN_SIGHT_EVENTS[name], edits, IF_ANIMATION_EVENT)
         if name in CHALICE_WALL_EVENTS:
             emevd, counts['chalice wall checks'] = patch_chalice_walls(
                 emevd, edits, CHALICE_WALL_EVENTS[name])

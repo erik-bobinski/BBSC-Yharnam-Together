@@ -75,10 +75,18 @@ TEST(BloodborneLampRest, AGuestsLampTripGoesToTheHuntersDreamLamp) {
     EXPECT_EQ(PackedMapOfWarpPoint(HuntersDreamWarpPoint), 0x15000000u);
     EXPECT_EQ(PackedMapOfWarpPoint(2412951), 0x18010000u); // Central Yharnam's first lamp
     // By role, not character type: after a trip the guest is no longer a white phantom.
-    EXPECT_TRUE(GuestMakesItsOwnLampTrip(true, PartyRole::Guest));
-    EXPECT_FALSE(GuestMakesItsOwnLampTrip(true, PartyRole::Host))
+    EXPECT_TRUE(GuestMakesItsOwnLampTrip(true, PartyRole::Guest, true));
+    EXPECT_TRUE(GuestMakesItsOwnLampTrip(true, PartyRole::Guest, false)) << "joined on this map";
+    EXPECT_FALSE(GuestMakesItsOwnLampTrip(true, PartyRole::Host, false))
         << "the host's trip is the game's";
-    EXPECT_FALSE(GuestMakesItsOwnLampTrip(false, PartyRole::Guest));
+    EXPECT_FALSE(GuestMakesItsOwnLampTrip(false, PartyRole::Guest, false));
+}
+
+// 2026-12-26: the host's game crashed with both in the Dream, and the guest hosted from there. The
+// trip events had ended as the Dream loaded, so its headstone did nothing until the next load.
+TEST(BloodborneLampRest, AGuestThatTookOverMakesItsOwnTripsUntilTheNextLoad) {
+    EXPECT_TRUE(GuestMakesItsOwnLampTrip(true, PartyRole::Host, true));
+    EXPECT_TRUE(GuestMakesItsOwnLampTrip(false, PartyRole::Host, true)) << "alone by now";
 }
 
 // The Hunter's Dream headstones set 7210MMML (map MMM, lamp L) for event 12107000, which ends for

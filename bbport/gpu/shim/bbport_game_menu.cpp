@@ -156,7 +156,7 @@ int applied[FieldCount]; // what Poll applied last
 std::atomic<bool> values_valid{false};
 constexpr float SharpnessStep = 0.2f; // the game's slider: 0..10 -> 0.0 .. 2.0
 constexpr int SharpnessSteps = 11;
-constexpr int LodValues[] = {-2, 0, 1, 2};
+constexpr int LodValues[] = {-2, 0, 1};
 constexpr float HighlightsStep = 0.1f; // the game's slider: 0..10 -> 0.0 .. 1.0
 constexpr float LightingAoStep = 0.1f; // 0..10 -> 0.0 .. 1.0
 constexpr float LightingGiStep = 0.2f; // 0..10 -> 0.0 .. 2.0
@@ -233,7 +233,7 @@ void Fill(const BbSettings::Values& s, int* values) {
     values[RayTracedAo] = s.ray_traced_ao;
     values[FastShaderMath] = s.fast_shader_math;
     values[ModelLod] = 1;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (LodValues[i] == s.model_lod) values[ModelLod] = i;
     }
     for (int e = 0; e < BbSettings::EffectCount; ++e) {
@@ -322,7 +322,7 @@ void DefineTexts() {
         "After a restart: 0-1 highest, 2-4 game default, 5-7 lower, 8-10 lowest",
         "После перезапуска: 0-1 максимальная, 2-4 как в игре, 5-7 ниже, 8-10 минимальная",
         {AddText("Highest", "Максимальная"), AddText("Game default", "Как в игре"),
-         AddText("Lower", "Ниже"), AddText("Lowest", "Минимальная")},
+         AddText("Lower", "Ниже")},
         Kind::Steps);
     // The page's only pop-up list, last: it opens below itself.
     row(Upscaler, "Upscaler", "Апскейлер", "Temporal upscaler and anti-aliasing",
@@ -1156,7 +1156,7 @@ void Poll() {
     s.screen_lighting_ao = std::clamp(values[ScreenLightingAo], 0, 10) * LightingAoStep;
     s.screen_lighting_gi = std::clamp(values[ScreenLightingGi], 0, 10) * LightingGiStep;
     s.ray_traced_ao = values[RayTracedAo] != 0;
-    s.model_lod = LodValues[std::clamp(values[ModelLod], 0, 3)];
+    s.model_lod = LodValues[std::clamp(values[ModelLod], 0, 2)];
     s.fast_shader_math = values[FastShaderMath] != 0;
     for (int e = 0; e < BbSettings::EffectCount; ++e) {
         s.effects[e] = values[FirstEffect + e] != 0;

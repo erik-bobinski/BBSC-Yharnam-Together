@@ -450,6 +450,8 @@ void NpHandler::DisconnectUser(s32 user_id, bool tell_game) {
     client->Stop();
     if (tell_game) {
         FireStateCallback(user_id, NpManager::OrbisNpState::SignedOut);
+    } else {
+        NpMatching2::OnMmConnectionLost();
     }
     LOG_INFO(NpHandler, "user_id={} disconnected{}", user_id,
              tell_game ? "" : " (the game stays signed in while it comes back)");

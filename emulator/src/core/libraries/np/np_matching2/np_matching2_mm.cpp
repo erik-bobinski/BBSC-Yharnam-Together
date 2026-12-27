@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,9 @@ struct PendingRequest {
     bool a_variant = false;
     OrbisNpMatching2RequestCallback request_cb = nullptr;
     void* request_cb_arg = nullptr;
+    u64 leaves_room = 0; // LeaveRoom: the room
+    bool restarts =
+        false; // a started context's start again after a sign-in the game was not told of
 };
 
 struct MmClientState {
@@ -44,6 +48,7 @@ struct MmClientState {
 
     std::mutex pending_mutex;
     std::map<u64, PendingRequest> pending;
+    std::set<OrbisNpMatching2ContextId> starts_owed; // asked for while signed out
 
     std::mutex sig_mutex;
     std::condition_variable sig_cv;
@@ -151,14 +156,12 @@ std::string ExtractProtoBytes(const std::vector<u8>& payload, size_t offset = 0)
     return std::string(reinterpret_cast<const char*>(payload.data() + offset + 4), len);
 }
 
-void DispatchRequestComplete(const PendingRequest& pr, ShadNet::ErrorType error,
+void DispatchRequestComplete(const PendingRequest& pr, s32 error_code,
                              const std::vector<u8>& body) {
     ContextObject* ctx = ContextManager::Instance().Get(pr.ctx_id);
     if (!ctx) {
         return;
     }
-
-    const s32 error_code = (error == ShadNet::ErrorType::NoError) ? 0 : static_cast<s32>(error);
 
     if (pr.req_event == ORBIS_NP_MATCHING2_CONTEXT_EVENT_STARTED ||
         pr.req_event == ORBIS_NP_MATCHING2_CONTEXT_EVENT_STOPPED) {
@@ -262,6 +265,56 @@ void DispatchRequestComplete(const PendingRequest& pr, ShadNet::ErrorType error,
                 pr.req_event == ORBIS_NP_MATCHING2_REQUEST_EVENT_CREATE_JOIN_ROOM_A)) {
         StartMatching2SignalingForRoomPeers(*ctx, ctx->room_id);
     }
+}
+
+// A request the server never answers: its connection died, or there was none to send it on. The
+// game waits for every answer: after a drop its unanswered LeaveRoom kept its matching waiting for
+// good, and two players never got back together (20 s and more, or a server restart; 2026-12-26).
+// The server takes a player it signs out off its room and forgets its context, so leaving the room
+// and stopping the context are done; anything else timed out.
+void AnswerWithoutServer(const PendingRequest& pr) {
+    if (pr.restarts) {
+        return; // the next sign-in starts it again
+    }
+    LOG_INFO(Lib_NpMatching2, "ctx={} reqId={} event={:#x} answered here: no server connection",
+             pr.ctx_id, pr.req_id, static_cast<u16>(pr.req_event));
+    if (pr.req_event == ORBIS_NP_MATCHING2_REQUEST_EVENT_LEAVE_ROOM) {
+        shadnet::LeaveRoomReply reply;
+        reply.set_room_id(pr.leaves_room);
+        DispatchRequestComplete(pr, ORBIS_OK, MakeProtoPayload(reply));
+        return;
+    }
+    const bool stops = pr.req_event == ORBIS_NP_MATCHING2_CONTEXT_EVENT_STOPPED;
+    DispatchRequestComplete(pr, stops ? ORBIS_OK : ORBIS_NP_MATCHING2_ERROR_TIMEDOUT, {});
+}
+
+// A context's start, by the game or (restarts) again after a sign-in the game was not told of,
+// whose answer it does not get. Without a connection the next sign-in sends the game's.
+void SubmitContextStart(OrbisNpMatching2ContextId ctx_id, bool restarts) {
+    std::shared_ptr<ShadNet::ShadNetClient> client;
+    {
+        std::lock_guard lock(g_mm.mutex);
+        client = g_mm.client;
+    }
+    shadnet::ContextStartRequest req;
+    req.set_ctx_id(ctx_id);
+    PendingRequest request{.ctx_id = ctx_id,
+                           .req_event = ORBIS_NP_MATCHING2_CONTEXT_EVENT_STARTED,
+                           .restarts = restarts};
+    std::lock_guard lock(g_mm.pending_mutex);
+    if (!client || !client->IsAuthenticated()) {
+        LOG_WARNING(Lib_NpMatching2, "ctx={} starts at the next sign-in: not connected", ctx_id);
+        if (!restarts) {
+            g_mm.starts_owed.insert(ctx_id);
+        }
+        return;
+    }
+    g_mm.starts_owed.erase(ctx_id);
+    const u64 pkt_id = client->SubmitRequest(
+        static_cast<ShadNet::CommandType>(MmCommand::ContextStart), MakeProtoPayload(req));
+    g_mm.pending[pkt_id] = request;
+    LOG_INFO(Lib_NpMatching2, "ctx={} start sent{}", ctx_id,
+             restarts ? " again after a new sign-in" : "");
 }
 
 void AppendEventMemberBinAttrs(CallbackPayload& p, const MemberCache& mc) {
@@ -708,7 +761,40 @@ void OnMatchingReply(ShadNet::CommandType cmd, u64 pkt_id, ShadNet::ErrorType er
     }
     LOG_DEBUG(Lib_NpMatching2, "reply pkt_id={} cmd={} -> ctx={} reqId={} event={:#x}", pkt_id,
               static_cast<u16>(cmd), pr.ctx_id, pr.req_id, static_cast<u16>(pr.req_event));
-    DispatchRequestComplete(pr, error, body);
+    if (pr.restarts) {
+        LOG_INFO(Lib_NpMatching2, "ctx={} started again on the server (error {})", pr.ctx_id,
+                 static_cast<u32>(error));
+        return;
+    }
+    // A room the server took the player off while it was signed out: left, as asked.
+    if (pr.req_event == ORBIS_NP_MATCHING2_REQUEST_EVENT_LEAVE_ROOM &&
+        error == ShadNet::ErrorType::RoomMissing) {
+        AnswerWithoutServer(pr);
+        return;
+    }
+    DispatchRequestComplete(pr, static_cast<s32>(error), body);
+}
+
+void OnMmConnectionLost() {
+    std::map<u64, PendingRequest> open;
+    {
+        std::lock_guard lock(g_mm.pending_mutex);
+        open.swap(g_mm.pending);
+        // A context's start is not refused: the next sign-in sends it again.
+        std::erase_if(open, [](const auto& entry) {
+            const PendingRequest& pr = entry.second;
+            if (pr.req_event != ORBIS_NP_MATCHING2_CONTEXT_EVENT_STARTED) {
+                return false;
+            }
+            if (!pr.restarts) {
+                g_mm.starts_owed.insert(pr.ctx_id);
+            }
+            return true;
+        });
+    }
+    for (const auto& [pkt_id, pr] : open) {
+        AnswerWithoutServer(pr);
+    }
 }
 
 void SetMmShadNetClient(std::shared_ptr<ShadNet::ShadNetClient> client,
@@ -761,6 +847,20 @@ void SetMmShadNetClient(std::shared_ptr<ShadNet::ShadNetClient> client,
     }
     client->onRoomEvent = [](const ShadNet::NotifyRoomEvent& n) { HandleRoomEvent(n); };
     client->onRoomMessage = [](const ShadNet::NotifyRoomMessage& n) { HandleRoomMessage(n); };
+
+    // The server keeps a context per sign-in, and the game starts its own once: after a sign-in it
+    // was not told of, its contexts start again here (without one the server also left the player
+    // in its room at the next drop).
+    for (OrbisNpMatching2ContextId id = 1; id <= ContextManager::kMaxContexts; ++id) {
+        if (const ContextObject* ctx = ContextManager::Instance().Get(id); ctx && ctx->started) {
+            bool owed = false;
+            {
+                std::lock_guard lock(g_mm.pending_mutex);
+                owed = g_mm.starts_owed.contains(id);
+            }
+            SubmitContextStart(id, !owed);
+        }
+    }
 }
 
 void ClearMmShadNetClient() {
@@ -794,13 +894,14 @@ bool IsMmClientRunning() {
 }
 
 void MmContextStart(OrbisNpMatching2ContextId ctx_id) {
-    shadnet::ContextStartRequest req;
-    req.set_ctx_id(ctx_id);
-    MmSubmitRequest(ctx_id, 0, ORBIS_NP_MATCHING2_CONTEXT_EVENT_STARTED, MmCommand::ContextStart,
-                    MakeProtoPayload(req));
+    SubmitContextStart(ctx_id, false);
 }
 
 s32 MmContextStop(OrbisNpMatching2ContextId ctx_id) {
+    {
+        std::lock_guard lock(g_mm.pending_mutex);
+        g_mm.starts_owed.erase(ctx_id);
+    }
     shadnet::ContextStopRequest req;
     req.set_ctx_id(ctx_id);
     return MmSubmitRequest(ctx_id, 0, ORBIS_NP_MATCHING2_CONTEXT_EVENT_STOPPED,
@@ -815,10 +916,6 @@ s32 MmSubmitRequest(OrbisNpMatching2ContextId ctx_id, OrbisNpMatching2RequestId 
         std::lock_guard lock(g_mm.mutex);
         client = g_mm.client;
     }
-    if (!client || !client->IsAuthenticated()) {
-        LOG_ERROR(Lib_NpMatching2, "MmSubmitRequest({}): not connected", static_cast<u16>(cmd));
-        return ORBIS_NP_MATCHING2_ERROR_INVALID_CONTEXT_ID;
-    }
 
     ContextObject* ctx = ContextManager::Instance().Get(ctx_id);
     if (!ctx) {
@@ -827,6 +924,19 @@ s32 MmSubmitRequest(OrbisNpMatching2ContextId ctx_id, OrbisNpMatching2RequestId 
         return ORBIS_NP_MATCHING2_ERROR_INVALID_CONTEXT_ID;
     }
     const RequestCallbackInfo request_cb = ConsumeRequestCallback(ctx);
+    PendingRequest request{ctx_id,        req_id, req_event, a_variant, request_cb.callback,
+                           request_cb.arg};
+    if (cmd == MmCommand::LeaveRoom) {
+        shadnet::LeaveRoomRequest leave;
+        if (leave.ParseFromString(ExtractProtoBytes(payload))) {
+            request.leaves_room = leave.room_id();
+        }
+    }
+    if (!client || !client->IsAuthenticated()) {
+        LOG_WARNING(Lib_NpMatching2, "MmSubmitRequest({}): not connected", static_cast<u16>(cmd));
+        AnswerWithoutServer(request);
+        return ORBIS_OK;
+    }
     if (IsMatching2BackendDisabled() && !IsContextLifecycleEvent(req_event)) {
         LOG_INFO(Lib_NpMatching2,
                  "MmSubmitRequest: matching2 backend disabled; failing ctx={} reqId={} "
@@ -880,10 +990,16 @@ s32 MmSubmitRequest(OrbisNpMatching2ContextId ctx_id, OrbisNpMatching2RequestId 
         // Held across the send: the reply can come back on the reader thread before the request
         // is filed (rig 2026-10-15, a JoinRoom's on localhost: "has no pending entry", and the
         // guest never joined); OnMatchingReply waits for the filing instead.
-        std::lock_guard lock(g_mm.pending_mutex);
+        // The connection can have died since the check above: OnMmConnectionLost, which runs once
+        // the client has stopped, must find the request filed, or it is answered here.
+        std::unique_lock lock(g_mm.pending_mutex);
+        if (!client->IsAuthenticated()) {
+            lock.unlock();
+            AnswerWithoutServer(request);
+            return ORBIS_OK;
+        }
         pkt_id = client->SubmitRequest(static_cast<ShadNet::CommandType>(cmd), payload);
-        g_mm.pending[pkt_id] = {ctx_id,        req_id, req_event, a_variant, request_cb.callback,
-                                request_cb.arg};
+        g_mm.pending[pkt_id] = request;
     }
     LOG_DEBUG(Lib_NpMatching2, "submit cmd={} pkt_id={} ctx={} reqId={}", static_cast<u16>(cmd),
               pkt_id, ctx_id, req_id);

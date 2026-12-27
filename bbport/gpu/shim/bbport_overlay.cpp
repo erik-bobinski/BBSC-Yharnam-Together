@@ -2134,13 +2134,13 @@ void UpscalerTab() {
 void EffectsTab() {
     auto& s = BbSettings::Get();
     const char* lods[] = {T("Highest (-2)", "Максимальная (-2)"), T("Game default", "Как в игре"),
-                          T("Lower (1)", "Ниже (1)"), T("Lowest (2)", "Минимальная (2)")};
-    static constexpr int lod_values[] = {-2, 0, 1, 2};
+                          T("Lower (1)", "Ниже (1)")};
+    static constexpr int lod_values[] = {-2, 0, 1};
     int lod_index = 1;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (lod_values[i] == s.model_lod) lod_index = i;
     }
-    Choice("lod", T("Model detail", "Детализация моделей"), lod_index, 4, [&](int i) { return lods[i]; },
+    Choice("lod", T("Model detail", "Детализация моделей"), lod_index, 3, [&](int i) { return lods[i]; },
            [](int) { return true; },
            T("Level of detail of models (game patch). Applies after restarting the game.",
              "Детализация моделей (патч игры). Применяется после перезапуска игры."),
@@ -9356,15 +9356,13 @@ bool HandleEvent(const SDL_Event& event) {
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         // Kaniel 2026-10-18 ("no way to scroll the map on the gamepad"): the sticks and triggers as
         // ImGui's analog keys (they never reached it before), a little dead zone in the middle.
-        if (!is_open) {
-            return false;
-        }
-        const float v = std::clamp(float(event.gaxis.value) / 32767.0f, -1.0f, 1.0f);
+        // With every screen shut they rest, as a key's release above (StickAsKeys).
         const auto put = [&](ImGuiKey negative, ImGuiKey positive) {
-            const float dead = 0.2f, out = std::abs(v) < dead ? 0.0f : (std::abs(v) - dead) / (1.0f - dead);
-            io.AddKeyAnalogEvent(negative, v < 0.0f && out > 0.0f, v < 0.0f ? out : 0.0f);
-            io.AddKeyAnalogEvent(positive, v > 0.0f && out > 0.0f, v > 0.0f ? out : 0.0f);
+            const auto keys = BbOverlayInput::StickAsKeys(event.gaxis.value, is_open);
+            io.AddKeyAnalogEvent(negative, keys.negative > 0.0f, keys.negative);
+            io.AddKeyAnalogEvent(positive, keys.positive > 0.0f, keys.positive);
         };
+        const float v = is_open ? std::max(0.0f, float(event.gaxis.value) / 32767.0f) : 0.0f;
         switch (event.gaxis.axis) {
         case SDL_GAMEPAD_AXIS_LEFTX:
             put(ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight);
@@ -9379,15 +9377,15 @@ bool HandleEvent(const SDL_Event& event) {
             put(ImGuiKey_GamepadRStickUp, ImGuiKey_GamepadRStickDown);
             break;
         case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
-            io.AddKeyAnalogEvent(ImGuiKey_GamepadL2, v > 0.3f, std::max(0.0f, v));
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadL2, v > 0.3f, v);
             break;
         case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
-            io.AddKeyAnalogEvent(ImGuiKey_GamepadR2, v > 0.3f, std::max(0.0f, v));
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadR2, v > 0.3f, v);
             break;
         default:
             break;
         }
-        return true;
+        return is_open;
     }
     default:
         return false;

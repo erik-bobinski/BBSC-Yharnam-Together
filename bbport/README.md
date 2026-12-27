@@ -222,6 +222,8 @@ Support for the DLC license is experimental. The license is reported to the game
 
 Put each mod in its own folder under `mods\` (`dvdroot_ps4\...`, or `chr\`, `parts\` and so on directly). Enable them and set their order on **Mods & patches**. The game files are never changed. Without Windows Developer Mode, the port links folders with junctions and files with hard links. When the game is on another drive, the temporary mod view is made next to the game folder.
 
+Mods that change the game's event files (`event\`, a randomizer for example) work in co-op too: the co-op rules are added to a copy of the mod's files as the game starts. Everyone in the party needs the same mods, with the same settings and seed.
+
 Third-party patches are shadPS4 or GoldHEN XML files for 1.09 in `patches\`. See [mods and patches](docs/MODS.md).
 
 </details>
@@ -529,7 +531,7 @@ Game patches are by Kyo, Lance McDonald, auser1337, illusion, emoose and other c
 
 The Windows build also uses: [magic_enum](https://github.com/Neargye/magic_enum) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xbyak](https://github.com/herumi/xbyak) (BSD-3-Clause), [SDL3](https://github.com/libsdl-org/SDL) (zlib), [FFmpeg](https://ffmpeg.org), [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) (MIT), [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [fmt](https://github.com/fmtlib/fmt), [Boost](https://www.boost.org), [robin-map](https://github.com/Tessil/robin-map), [xxHash](https://github.com/Cyan4973/xxHash), [Zydis](https://github.com/zyantific/zydis), all built with [MSYS2](https://www.msys2.org) CLANG64 ([LLVM/Clang](https://llvm.org), libc++, mingw-w64 winpthreads).
 
-The launcher is frozen with [PyInstaller](https://pyinstaller.org) and the icon is drawn with [Pillow](https://python-pillow.org). FSR 4 assets for the in-launcher download come from [FireBurn/Q2RTX](https://github.com/FireBurn/Q2RTX). The Windows guest memory layout follows the placeholder approach of shadPS4's Windows memory manager.
+The launcher's window is drawn with [GPUI](https://gpui.rs) (Apache-2.0) in the fonts [Inter](https://rsms.me/inter) and [Cormorant Garamond](https://github.com/CatharsisFonts/Cormorant) (SIL Open Font License); its logic is frozen with [PyInstaller](https://pyinstaller.org) and the icon is drawn with [Pillow](https://python-pillow.org). FSR 4 assets for the in-launcher download come from [FireBurn/Q2RTX](https://github.com/FireBurn/Q2RTX). The Windows guest memory layout follows the placeholder approach of shadPS4's Windows memory manager.
 
 DLSS runs through `bbport_dlss.dll` (`gpu/dlss_bridge`, MIT), adapted from the DLSS bridge of [IFreemz/shadPS4-Bloodborne-DLSS-FSR](https://github.com/IFreemz/shadPS4-Bloodborne-DLSS-FSR) and built against the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS). NVIDIA's `nvngx_dlss.dll` is redistributed under its license (`licenses/NVIDIA-DLSS-LICENSE.txt` in the package). NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation. The port itself contains no NVIDIA code.
 

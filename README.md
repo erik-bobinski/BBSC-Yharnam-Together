@@ -1,26 +1,20 @@
-# Yharnam Together: Bloodborne Seamless Co-op
+# syan's Better Co-op
 
-Seamless co-op for **Bloodborne** on PC, in the spirit of
-[Elden Ring Seamless Co-op](https://www.nexusmods.com/eldenring/mods/510): up to five hunters
-make a team, share one world, join each other without bells, signs or Insight, and keep playing
-together through lamp trips, deaths, boss fights and chalice dungeons.
+Seamless co-op for **Bloodborne** on PC: up to five hunters make a team, share one world, join each
+other without bells, signs or Insight, and keep playing together through lamp trips, deaths, boss
+fights and chalice dungeons.
 
-**Website, download and guides: <https://bloodborne.seamlesscoop.dev>**
+**This is a fork of [Yharnam Together: Bloodborne Seamless Co-op](https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together) 1.5.0** by Yharnam Together,
+AMANISES and Supermedo. It is made on its own, with a focus on long sessions: fixing crashes, broken
+graphics and things only one of two players sees. The two do not play together, so everyone in a
+team needs this one. Please report its bugs here, not to them.
 
-**New here? Follow the [easy setup guide](https://bloodborne.seamlesscoop.dev/docs/install).**
-
-| [Trailer](https://www.youtube.com/watch?v=MBlRNpzBqmo) | [Gameplay showcase 1](https://youtu.be/2p2LF5YfhRM) | [Gameplay showcase 2](https://youtu.be/JzaeJXrHaFE) |
-| :---: | :---: | :---: |
-| [![Trailer](https://img.youtube.com/vi/MBlRNpzBqmo/hqdefault.jpg)](https://www.youtube.com/watch?v=MBlRNpzBqmo) | [![Gameplay showcase 1](https://img.youtube.com/vi/2p2LF5YfhRM/hqdefault.jpg)](https://youtu.be/2p2LF5YfhRM) | [![Gameplay showcase 2](https://img.youtube.com/vi/JzaeJXrHaFE/hqdefault.jpg)](https://youtu.be/JzaeJXrHaFE) |
-
-- [Download](https://bloodborne.seamlesscoop.dev/download): the newest release
-- [Install and set up](https://bloodborne.seamlesscoop.dev/docs/install): the setup, the
-  launcher's Co-op page, reaching the host
-- [Playing together](https://bloodborne.seamlesscoop.dev/docs/play): teams, the party
-  list, going down, giving items
-- [How it works](https://bloodborne.seamlesscoop.dev/docs/architecture) and
-  [the server netcode](https://bloodborne.seamlesscoop.dev/docs/netcode)
-- [Build from source](https://bloodborne.seamlesscoop.dev/docs/build)
+- [Download](https://github.com/erik-bobinski/syans-Better-Co-op/releases): the newest release
+- [What is known to be broken](docs/KNOWN-BUGS.md)
+- Guides by the original project, which apply here too:
+  [install and set up](https://bloodborne.seamlesscoop.dev/docs/install),
+  [playing together](https://bloodborne.seamlesscoop.dev/docs/play),
+  [how it works](https://bloodborne.seamlesscoop.dev/docs/architecture)
 
 It runs on **Bloodborne PC**, the native Windows port of the PS4 game (the game's own code runs on
 your CPU, its graphics go through Vulkan; there is no emulator in between). The co-op server and
@@ -32,10 +26,9 @@ everything else it needs run on the players' own PCs.
 > installs them). This project is not affiliated with Sony Interactive Entertainment or
 > FromSoftware.
 
-**Status: experimental, playable.** It is played regularly in parties of two and three and
-checked by an automated two- and three-game test rig on every change, but it is a fan project:
-expect rough edges and keep backups of your saves. New builds come out as GitHub
-**pre-releases**; the launcher updates itself from them.
+**Status: experimental, playable.** It is played regularly by two and checked with an automated
+multi-game test rig, but it is a fan project: expect rough edges and keep backups of your saves. The
+launcher updates itself from this repository's releases.
 
 ## Contents
 
@@ -103,14 +96,12 @@ expect rough edges and keep backups of your saves. New builds come out as GitHub
 
 ## Play it
 
-The illustrated version of this is the
-[install guide](https://bloodborne.seamlesscoop.dev/docs/install).
+The original project's [install guide](https://bloodborne.seamlesscoop.dev/docs/install) shows the same
+steps with pictures. Its download is another program; use the one below.
 
-1. Download the setup `.exe` from the
-   [download page](https://bloodborne.seamlesscoop.dev/download) (or the
-   [releases page](https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together/releases)) and run it. Everyone in a
+1. Download the setup `.exe` from the [releases page](https://github.com/erik-bobinski/syans-Better-Co-op/releases) and run it. Everyone in a
    team, the host included, uses the same release.
-2. Open **Bloodborne Seamless Co-op** (the launcher) and go to its **Co-op** page: your Bloodborne
+2. Open **syan's Better Co-op** (the launcher) and go to its **Co-op** page: your Bloodborne
    folder (**Find it for me**, **Browse…** or **Install from PKG…**), the host's IP address (the
    host types their own) and Enemies (Off or Harder). **Done** lights up once nothing is missing.
    There is no account to make.
@@ -184,7 +175,7 @@ More detail: [docs/BBPORT.md](docs/BBPORT.md) (the port and its co-op wiring),
 | `backend/` | stand-in for the game's online services | the LocalServer of the Bloodborne PC Online community package |
 | `tools/` | build, local CI, the co-op kits and releases, the test rig (`tools/rig`), RE helpers (`tools/re`) | |
 | `docs/` | design notes and handovers | |
-| `website/` | the project's website ([live](https://bloodborne.seamlesscoop.dev)): landing page, download and docs (Next.js, deploys to Vercel) | |
+| `website/` | the original project's website ([live](https://bloodborne.seamlesscoop.dev)): landing page, download and docs (Next.js, deploys to Vercel) | |
 
 All upstreams are imported with their full history (subtree merges), so `git log` shows their
 authors. The shadPS4 build of the co-op (`emulator/`) still works but the port is the main target;
@@ -203,7 +194,7 @@ Windows only for now. Prerequisites:
   for the local CI script.
 
 ```powershell
-git clone https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together.git C:\bb\bloodborne-server
+git clone https://github.com/erik-bobinski/syans-Better-Co-op.git C:\bb\bloodborne-server
 cd C:\bb\bloodborne-server
 git config submodule.emulator/externals/mesa-kosmickrisp.update none   # macOS-only
 git submodule update --init --recursive
@@ -270,14 +261,14 @@ launcher updates itself from them and the website's download page offers the new
 
 ## Credits and forks
 
-**Made together by** [Yharnam Together](https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together) (Kaniel),
+**The co-op this is a fork of was made together by** [Yharnam Together](https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together) (Kaniel),
 [AMANISES](https://github.com/CLSAMG22/BBSC) (CLS_AMG) and
 [Supermedo](https://github.com/Supermedo/bloodborne_pc).
 
-**Supporters:** Fett750, abood, Kotori长尺, Prohorov Ilja, and one supporter who stayed anonymous.
+**Its supporters:** Fett750, abood, Kotori长尺, Prohorov Ilja, and one supporter who stayed anonymous.
 Thank you.
 
-**Testers:** fra98_ (framilano), Hardwater, Onesadeye, aboood888848, Fahad, Mob, lelial, J2mF,
+**Its testers:** fra98_ (framilano), Hardwater, Onesadeye, aboood888848, Fahad, Mob, lelial, J2mF,
 Kukar3x, Kaniel, Prohorov Ilja, .ζ͜长𐌏𐌕𐌏ᚱ𐌆, Lisara. **Special thanks** to framilano (fra98_) for the
 [Bloodborne Nucleus Co-op Handler](https://github.com/framilano/BloodborneNucleusCoopHandler) and
 Fahad (fhody125) for [No Dream For The Hunter](https://github.com/Mob100percent/NoDreamForTheHunterBB).

@@ -136,7 +136,7 @@ class BundleTests(unittest.TestCase):
 
 class ReportTests(unittest.TestCase):
     def test_bundle_name_and_folder(self):
-        self.assertRegex(support.bundle_name(1792900000), r'^Yharnam Together support \d{8}-\d{6}\.zip$')
+        self.assertRegex(support.bundle_name(1792900000), r'^syans Better Co-op support \d{8}-\d{6}\.zip$')
         with tempfile.TemporaryDirectory() as home:
             self.assertEqual(support.default_folder(home), Path(home))
             (Path(home) / 'Desktop').mkdir()
@@ -158,7 +158,7 @@ class ReportTests(unittest.TestCase):
         # Kaniel 2026-11-01: "support bundle don't open correct folder". The zip's name has spaces, and
         # a list made subprocess quote the whole "/select,<path>" switch, which Explorer does not read:
         # it opened its default folder. Only the path is quoted.
-        target = support.PureWindowsPath(r'C:\Users\Kaniel\Desktop') / 'Yharnam Together support 20261101-180914.zip'
+        target = support.PureWindowsPath(r'C:\Users\Kaniel\Desktop') / 'syans Better Co-op support 20261101-180914.zip'
         command = support.reveal_command(target, r'C:\Windows')
         self.assertIsInstance(command, str)
         self.assertEqual(command, r'"C:\Windows\explorer.exe" /select,"' + str(target) + '"')

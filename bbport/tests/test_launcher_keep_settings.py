@@ -165,7 +165,9 @@ class SetupKeepsSettingsTests(unittest.TestCase):
         install: even a release that carried a bbport.ini by mistake leaves the player's in place."""
         source = (REPO / 'tools' / 'release' / 'setup.iss').read_text(encoding='utf-8-sig')
         files = [line for line in source.splitlines() if line.startswith('Source: "{#SourceDir}')]
-        self.assertEqual(len(files), 1, files)
+        # The release folder, and the host's server settings where there are none yet.
+        self.assertEqual(len(files), 2, files)
+        self.assertRegex(files[1], r'^Source: "\{#SourceDir\}\\server\\shadnet\.cfg";.*Flags: onlyifdoesntexist$')
         excludes = re.search(r'Excludes:\s*"([^"]*)"', files[0])
         self.assertIsNotNone(excludes, files[0])
         names = {name.strip().lower() for name in excludes.group(1).split(',')}

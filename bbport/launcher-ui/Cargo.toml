@@ -1,0 +1,43 @@
+[package]
+name = "syans-launcher"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "syan's Better Co-op: the launcher's window"
+publish = false
+
+[[bin]]
+name = "BLauncher"
+path = "src/main.rs"
+
+[features]
+# Pictures of the window for reviews, drawn without showing it (the order "shot").
+pictures = ["gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit", "windows-manifest"] }
+gpui_platform = "0.3.0"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+# Quick builds while the window is being changed.
+[profile.look]
+inherits = "release"
+lto = "off"
+incremental = true
+codegen-units = 16
+strip = false
+debug = "line-tables-only"

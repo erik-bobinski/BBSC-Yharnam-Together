@@ -306,7 +306,9 @@ def missing(settings):
 # Kaniel 2026-11-04: password only (the server's own accounts, a name and a password: bbport_auth.py).
 
 # The public server's address, once it runs: https only, its directory or the server itself.
-GLOBAL_SERVER = 'https://seamlesshunt.com'
+# None: the original project's (seamlesshunt.com) is for its own release, which does not play with this one.
+# A 'global_server' setting still names one, for a server of our own some day.
+GLOBAL_SERVER = ''
 GLOBAL_CLOSED_TEXT = 'The public server is not open yet.'
 # A new id on a Global server without a sign-in, or an old or signed-out secret (the server's
 # link_server.cpp AccountFirst).
@@ -466,8 +468,7 @@ def server_ids_of(saved):
 # ships here, by its name as typed (server_key): its operator reads it from shadNet's log or the admin
 # `key` command. Any other server's (a friend's home host) is trusted the first time, as the game's
 # log says it (p2p_sockets.cpp), and kept in coop.json's server_keys.
-# Kaniel's Fornex VPS (199.195.193.131), shadNet deployed 2026-11-05.
-KNOWN_SERVER_KEYS = {'https://seamlesshunt.com': 'e55f4f13d3845aa4eddeb0e12a9d143cb5f68af0a71e0dba111c688a1014c958'}
+KNOWN_SERVER_KEYS = {}
 LEARNED_KEY_LINE = "Server link: the server's key, trusted on first use: "
 OTHER_KEY_LINE = 'Server link: the server says another key than the one pinned'
 OTHER_KEY_TEXT = ("The server answered with another key than the one kept for it: someone else may be answering "
@@ -700,6 +701,8 @@ def read_settings(install):
         settings['server_keys'] = server_keys_of(saved)
         if not settings['global_name'] and isinstance(saved.get('discord_name'), str):
             settings['global_name'] = saved['discord_name']  # 1.3.2's first builds
+        if settings['server_type'] == 'global' and not global_url(settings):
+            settings['server_type'] = 'local'  # settings brought from the original project's release
         return settings
     except (OSError, ValueError, AttributeError):
         pass
@@ -842,7 +845,7 @@ def search_game(install, drives=None, homes=None, depth=5, budget_s=20.0, near=N
     # Beside the install, unless that is a folder of many programs: installed per user, the parents
     # are %LOCALAPPDATA%\Programs and %LOCALAPPDATA% (thousands of folders, walked with no time
     # limit while the launcher waited).
-    # A drive's root is left to the timed search below (the setup's default is D:\Games\Yharnam Together).
+    # A drive's root is left to the timed search below (the setup's default is D:\Games\syans Better Co-op).
     for folder in (install.parent, install.parent.parent):
         if folder.name.lower() not in CROWDED and folder.parent != folder:
             first.append(folder)
@@ -1085,6 +1088,13 @@ def script_command(install, script, *args):
     return [sys.executable, str(script), *map(str, args)]
 
 
+def update_over(game, settings):
+    """The folder of the 1.09 update that goes over GAME: None when the game has it, or there is none."""
+    if (game_version(game) or ('', ''))[1] == GAME_VERSION:
+        return None
+    return find_game_folder(settings['update'], 0) if settings.get('update') else update_folder(game)
+
+
 def prepare(install, settings, say=print):
     """What 1 - SETUP did after its questions: the game view with the update over it, the co-op
     event files made from the player's own game (and compared with the tested ones), and the
@@ -1095,9 +1105,8 @@ def prepare(install, settings, say=print):
     if not game:
         raise RuntimeError(f'No Bloodborne game folder (with eboot.bin) at {settings["game"]}.')
     title, version = game_version(game) or ('?', '?')
-    update = None
+    update = update_over(game, settings)
     if version != GAME_VERSION:
-        update = find_game_folder(settings['update'], 0) if settings.get('update') else update_folder(game)
         if not update:
             raise RuntimeError(f'Your game is version {version}; co-op needs the 1.09 update over it. '
                                'Put the dumped update folder next to the game (CUSA03173-patch) '
@@ -1179,6 +1188,25 @@ def events_current(install):
         return False
 
 
+def events_of_game(install, settings):
+    """Whether the event files were made from the ones the game has now: a mod copied into the game's own
+    folder, or taken out of it again, changes them behind the launcher's back (the names in the manifest,
+    with the hash of what each was made from)."""
+    game = find_game_folder(settings.get('game', ''))
+    if not game:
+        return False
+    folders = [Path(folder) / 'dvdroot_ps4' / 'event' for folder in (update_over(game, settings), game) if folder]
+    try:
+        made = json.loads((Path(install) / 'event-patch' / 'manifest.json').read_text(encoding='utf-8'))['files']
+        for name, entry in made.items():
+            source = next((folder / name for folder in folders if (folder / name).is_file()), None)
+            if source is None or file_sha256(source) != entry['input_sha256']:
+                return False
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 # Files the game view must reach through its links. Kaniel 2026-11-05: a view left from an older
 # install still had its hard-linked eboot.bin while the sce_module and menu links no longer led to
 # the game, and PLAY failed ("prepare failed: ... sce_module\\libc.prx") instead of making it again.
@@ -1193,7 +1221,7 @@ def view_complete(view):
 def needs_prepare(install, settings):
     root = view_root(install)
     return (settings.get('prepared') != prepared_key(settings) or not view_complete(root / 'CUSA03173')
-            or not events_current(install))
+            or not events_current(install) or not events_of_game(install, settings))
 
 
 def can_play_unattended(settings):
@@ -1634,13 +1662,12 @@ def server_command(install):
 
 def start_servers(install, host_ip, wait_s=10.0):
     """HOST - Start Servers: shadnet (accounts, matchmaking, the party boards; it answers the game's
-    backend port itself), and the Python backend only when nothing answers that port. Returns the
-    lines to show."""
+    backend port itself), and the Python backend only when nothing answers that port. Returns what went
+    wrong ('' when nothing did); that it runs, server_state says."""
     install = Path(install)
     server = server_folder(install)
     log = install / 'user' / 'log'
     log.mkdir(parents=True, exist_ok=True)
-    said = []
     if not servers_running():
         env = server_environment(host_ip)
         if server != install / 'server' and 'BB_RELEASE_VERSION' not in env:
@@ -1658,7 +1685,6 @@ def start_servers(install, host_ip, wait_s=10.0):
             subprocess.Popen(server_command(install), cwd=server, env=env, stdout=out, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, creationflags=NO_WINDOW | DETACHED,
                              start_new_session=DETACH_SESSION)
-        said.append('Started the co-op server.')
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline and not (servers_running() and port_open(BACKEND_PORT)):
         time.sleep(0.25)
@@ -1669,10 +1695,9 @@ def start_servers(install, host_ip, wait_s=10.0):
                                             BACKEND_PORT, '--shadnet-webapi', f'http://{host_ip}:{WEBAPI_PORT}'),
                              cwd=backend, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                              creationflags=NO_WINDOW | DETACHED, start_new_session=DETACH_SESSION)
-        said.append('Started the backend.')
     if not servers_running():
-        said.append(f'The co-op server did not start (log: {log / "shadnet.txt"}).')
-    return said
+        return f'The co-op server did not start (log: {log / "shadnet.txt"}).'
+    return ''
 
 
 def console_text(data):
@@ -1716,6 +1741,10 @@ def linux_process_rows(proc='/proc'):
     return rows
 
 
+# The launcher: its window, and its logic (which is also run.py and the scripts of a release).
+LAUNCHERS = ('blauncher.exe', 'blaunchercore.exe')
+
+
 def process_rows():
     """(pid, name, executable path, command line) of every process that may be this release's: the
     co-op server, the backend, the launcher in each of its roles, and the game. None when Windows
@@ -1725,6 +1754,7 @@ def process_rows():
     # UTF-8 out, so an install path in any language comes back as it is (not through the OEM code page).
     script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
               "Get-CimInstance Win32_Process -Filter \"Name='shadnet.exe' OR Name='BLauncher.exe' OR "
+              "Name='BLauncherCore.exe' OR "
               "Name='bb-probe.exe' OR Name='python.exe' OR Name='pythonw.exe'\" | ForEach-Object { "
               "\"$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)|$($_.CommandLine)\" }")
     try:
@@ -1752,7 +1782,7 @@ def our_processes(install, rows=None):
             found.append((pid, name, command))
         elif 'bb_dummy_server.py' in command and install in command.lower():
             found.append((pid, name, command))
-        elif (name.lower() == 'blauncher.exe' and path.lower().startswith(install) and STOP_WHEN_UNUSED in command
+        elif (name.lower() in LAUNCHERS and path.lower().startswith(install) and STOP_WHEN_UNUSED in command
               and pid != os.getpid()):
             found.append((pid, name, command))
     return found
@@ -1813,7 +1843,7 @@ def stop_servers(install):
 # the server as Stop server does.
 STOP_WHEN_UNUSED = '--coop-stop-servers'
 # The launcher's roles that play nothing and show no window: they never keep the server.
-IDLE_ROLES = ('--script', STOP_WHEN_UNUSED, '--coop-uninstall', '--install-update')
+IDLE_ROLES = ('--script', STOP_WHEN_UNUSED, '--coop-uninstall', '--install-update', '--relaunch')
 
 
 def install_users(rows, install, own_pid=None):
@@ -1829,7 +1859,7 @@ def install_users(rows, install, own_pid=None):
             continue
         if name.lower() == 'bb-probe.exe':
             users.append(pid)
-        elif name.lower() == 'blauncher.exe' and not any(role in command for role in IDLE_ROLES):
+        elif name.lower() in LAUNCHERS and not any(role in command for role in IDLE_ROLES):
             users.append(pid)
     return users
 
@@ -2072,11 +2102,11 @@ def allow_through_firewall(install, host):
 
 # --- updates (Kaniel 2026-10-16) ---------------------------------------------------------------
 # The launcher looks for a newer release of this repository: every release counts, pre-releases too
-# (everyone runs one build). A release carries YharnamTogether-v<version>-setup.exe (any -setup.exe counts) and its
+# (everyone runs one build). A release carries syans-Better-Co-op-v<version>-setup.exe (any -setup.exe counts) and its
 # .sha256; the update downloads both, checks the file against the sum, and runs the setup silently
 # into this install (it keeps user\), which starts the launcher again when it is done.
 # By repository id, not owner/name: the id survives a rename of the owner. This fork's
-# (erik-bobinski/BBSC-Yharnam-Together): the project's own releases (1405692683) do not play with it.
+# (erik-bobinski/syans-Better-Co-op): the project's own releases (1405692683) do not play with it.
 RELEASES_API = 'https://api.github.com/repositories/1508134850/releases?per_page=100'  # every one: Home's notes
 SETUP_SUFFIX = '-setup.exe'
 
@@ -2141,8 +2171,9 @@ def plain(text):
 
 
 def release_notes(releases):
-    """[{'version', 'date', 'notes', 'known'}] of every published release in GitHub's /releases list, newest
-    first; a release without any point is left out."""
+    """[{'version', 'date', 'notes', 'known', 'leads'}] of every published release in GitHub's /releases list,
+    newest first; a release without any point is left out. LEADS: how many characters at the start of each note
+    are its bold first words."""
     if not isinstance(releases, list):
         return []
     found = []
@@ -2152,7 +2183,7 @@ def release_notes(releases):
         version = release['tag_name'].lstrip('v')
         if not version_key(version)[0]:
             continue
-        notes, known = [], []
+        notes, known, leads = [], [], []
         section = notes
         for line in (release.get('body') or '').replace('\r', '').split('\n') if isinstance(release.get('body'), str) else []:
             heading = line.startswith('#') or (line.startswith('**') and line.rstrip().endswith('**') and
@@ -2162,6 +2193,8 @@ def release_notes(releases):
                 section = known if 'known' in title else None if 'getting started' in title else notes
             elif line.startswith('- ') and section is not None and plain(line[2:]):
                 section.append(plain(line[2:])[:400])
+                if section is notes:
+                    leads.append(len(plain(lead.group(1))) if (lead := re.match(r'- \*\*(.+?)\*\*', line)) else 0)
             elif re.match(r'\s+- ', line) and section and plain(line.strip()[2:]):
                 # a sub point goes on its point's line ("Party death is always on: a killing blow ...")
                 section[-1] = f'{section[-1]} {plain(line.strip()[2:])}'[:600]
@@ -2173,7 +2206,8 @@ def release_notes(releases):
         match = re.match(r'(\d{4})-(\d\d)-(\d\d)', release.get('published_at') or '')
         date = f'{int(match.group(3))} {MONTHS[int(match.group(2)) - 1]} {match.group(1)}' if match and \
             1 <= int(match.group(2)) <= 12 else ''
-        found.append({'version': version, 'date': date, 'notes': notes[:40], 'known': known[:10]})
+        found.append({'version': version, 'date': date, 'notes': notes[:40], 'known': known[:10],
+                      'leads': leads[:40]})
     found.sort(key=lambda r: version_key(r['version']), reverse=True)
     return found
 

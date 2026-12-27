@@ -27,7 +27,7 @@ SERVICES = ('urn:schemas-upnp-org:service:WANIPConnection:2',
             'urn:schemas-upnp-org:service:WANPPPConnection:1')
 SEARCH_TARGETS = ('urn:schemas-upnp-org:device:InternetGatewayDevice:2',
                   'urn:schemas-upnp-org:device:InternetGatewayDevice:1') + SERVICES
-DESCRIPTION = 'Yharnam Together co-op'
+DESCRIPTION = 'syans Better Co-op'
 # What the guests reach on the host's PC, as its firewall rules (bbport_coop.firewall_commands): the WebAPI
 # and the game's backend, and the UDP port of matching and the game traffic it routes. shadNet's own TCP
 # port stays on the host's PC.

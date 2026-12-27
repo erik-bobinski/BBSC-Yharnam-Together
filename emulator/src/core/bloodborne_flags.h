@@ -33,6 +33,10 @@ enum FlagBehaviour : u32 {
     FlagCarriesHome = 1u << 0,
     // A guest loading the host's map takes the host's value (TakesHostMapFlag).
     FlagTakesHostMap = 1u << 1,
+    // Each player's own, and set by a map event that runs in each game by itself (LOCAL_EVENTS in
+    // party_boss_events.py: it sends nothing). KeepLocalFlagsFromOthers sits where the game carries
+    // out every event's "set flag", this game's own too, so it lets these pass.
+    FlagSetByOwnEvent = 1u << 10,
     // A map item's pickup: a guest keeps its own pickups in their own list (IsMapPickupFlag).
     FlagMapPickup = 1u << 2,
     // A lamp's "travel to the Hunter's Dream" request (IsLampTravelFlag).
@@ -549,6 +553,14 @@ inline constexpr std::array FirstRows{
           "while this player's shop menu is open (their talk t210691), and the event rises and "
           "sinks them by it; the other player's end of the event restarted it, so they rose and "
           "played their tune again and again (Kaniel 2026-10-21)"),
+    Range(
+        12905235, 12905238, FlagOwner::PerPlayer, 0,
+        "the shop messengers in a chalice dungeon's bath (m29 12905235, a slot per bath, 0-3): the "
+        "Dream's 12105040 again, each game's own"),
+    Range(
+        12907224, 12907224, FlagOwner::PerPlayer, 0,
+        "on while this player's shop menu is open at a chalice dungeon's bath (12905235 rises and "
+        "sinks the messengers by it), as the Dream's 12105041"),
     Range(12204000, 12204008, FlagOwner::Shared, FlagCarriesHome | FlagTakesHostMap,
           "the Hemwick woods' mist ambush (m22_00 event 12204000, a slot per enemy "
           "2200500-2200508): its slot's done flag; the host's copy rises when it turns on, so "
@@ -563,6 +575,15 @@ inline constexpr std::array FirstRows{
           "a Tonsil Stone giver's first talk (GiftTalkFlags)"),
     Range(73200350, 73200355, FlagOwner::PerPlayer, FlagCarriesHome,
           "a Tonsil Stone giver's first talk (GiftTalkFlags)"),
+    Range(73500410, 73500410, FlagOwner::PerPlayer, FlagSetByOwnEvent,
+          "on while this player stands at Brador's cell door (m35_00 13500942): as the host's, a "
+          "guest could talk to him only while the host stood there too (2026-12-26)"),
+    Range(72410393, 72410393, FlagOwner::PerPlayer, FlagSetByOwnEvent,
+          "the same for a talk in Central Yharnam (m24_01 12410748)"),
+    Range(72800310, 72800310, FlagOwner::PerPlayer, FlagSetByOwnEvent,
+          "the same in Yahar'gul (m28_00 12800906)"),
+    Range(73500338, 73500338, FlagOwner::PerPlayer, FlagSetByOwnEvent,
+          "the same in the Research Hall (m35_00 13500998)"),
 };
 
 // Rows after the boss fogs': the general ranges the earlier rows cut into.

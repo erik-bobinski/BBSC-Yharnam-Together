@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 
 if sys.platform == 'win32':
     import bbport_launcher_win as launcher
+    import bbport_window
 
 
 def release(tag, prerelease=False, draft=False, assets=('bbport-windows.zip',)):
@@ -346,8 +347,6 @@ class MonitorRowTests(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        import tkinter
-        from tkinter import filedialog, messagebox, ttk
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         scratch = Path(self.tmp.name)
@@ -363,18 +362,9 @@ class MonitorRowTests(unittest.TestCase):
                       mock.patch.object(launcher, 'LANG', 'en')):
             patch.start()
             self.addCleanup(patch.stop)
-        import time
-        for _attempt in range(5):  # Tk now and then cannot find its scripts right after another window closed
-            try:
-                self.root = tkinter.Tk()
-                break
-            except tkinter.TclError:
-                time.sleep(0.5)
-        else:
-            self.skipTest('no display for Tk')
+        self.root = bbport_window.Window()  # nothing is drawn: no program behind it
         self.addCleanup(self.root.destroy)
-        self.tk = tkinter
-        self.app = launcher.Launcher(self.root, tkinter, ttk, filedialog, messagebox)
+        self.app = launcher.Launcher(self.root, *bbport_window.modules(self.root))
 
     def settle(self, seconds=0.4):
         import time
@@ -389,7 +379,7 @@ class MonitorRowTests(unittest.TestCase):
             yield from self.widgets(child)
 
     def monitor_rows(self):
-        return [w for w in self.widgets(self.root) if isinstance(w, self.tk.Label) and w.cget('text') == 'Monitor']
+        return [w for w in self.widgets(self.root) if w.kind == 'label' and w.cget('text') == 'Monitor']
 
     def run_gpu_check(self):
         self.app.detect_gpu()  # what the start-up thread and the FSR 4.1.1 download run
@@ -400,7 +390,7 @@ class MonitorRowTests(unittest.TestCase):
         self.run_gpu_check()
         self.run_gpu_check()
         self.assertEqual(len(self.monitor_rows()), 1)
-        comboboxes = [w for w in self.widgets(self.app.monitor_frame) if w.winfo_class() == 'TCombobox']
+        comboboxes = [w for w in self.widgets(self.app.monitor_frame) if w.kind == 'combo']
         self.assertEqual(len(comboboxes), 1)
         self.assertEqual(len(comboboxes[0]['values']), 3)  # primary, Q27GAZD, DELL U2417H
 
@@ -408,7 +398,7 @@ class MonitorRowTests(unittest.TestCase):
         self.run_gpu_check()
         self.app.var('monitor', 'app').set('Gone Monitor')
         self.run_gpu_check()
-        notes = [w.cget('text') for w in self.widgets(self.app.monitor_frame) if isinstance(w, self.tk.Label)]
+        notes = [w.cget('text') for w in self.widgets(self.app.monitor_frame) if w.kind == 'label']
         self.assertTrue(any('Gone Monitor' in text for text in notes), notes)
         self.assertEqual(len(self.monitor_rows()), 1)
 
@@ -497,13 +487,20 @@ class PatchNotesTests(unittest.TestCase):
     """Kaniel 2026-10-20: Home lists every release's patch notes; the cache read back is checked."""
 
     def test_a_cached_list_keeps_only_what_is_a_release(self):
-        cached = [{'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['A', 3, ''], 'known': 'x'},
-                  {'version': 7}, 'junk', None, {'version': '0.3.18-local', 'notes': ['B']}]
+        cached = [{'version': '1.6.1', 'date': '20 Oct 2026', 'notes': ['A', 3, ''], 'known': 'x'},
+                  {'version': 7}, 'junk', None, {'version': '1.6.0-local', 'notes': ['B']}]
         self.assertEqual(launcher.valid_patch_notes(cached),
-                         [{'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['A'], 'known': []},
-                          {'version': '0.3.18-local', 'date': '', 'notes': ['B'], 'known': []}])
-        self.assertEqual(launcher.valid_patch_notes({'version': '1.0.0'}), [])
+                         [{'version': '1.6.1', 'date': '20 Oct 2026', 'notes': ['A'], 'known': [], 'leads': []},
+                          {'version': '1.6.0-local', 'date': '', 'notes': ['B'], 'known': [], 'leads': []}])
+        self.assertEqual(launcher.valid_patch_notes({'version': '1.6.0'}), [])
         self.assertEqual(launcher.valid_patch_notes(None), [])
+
+    def test_only_this_forks_notes_are_shown(self):
+        # a list kept by an older launcher held the original project's: "What's new in v1.5.0" on 1.6.0
+        old = [{'version': v, 'notes': ['Theirs']} for v in ('1.5.1', '1.5.0', '0.1.0', 'junk')]
+        self.assertEqual(launcher.valid_patch_notes(old), [])
+        ours = {'version': '1.6.0', 'date': '', 'notes': ['Ours'], 'known': [], 'leads': []}
+        self.assertEqual(launcher.valid_patch_notes([ours, *old]), [ours])
 
     def test_no_notes_when_github_cannot_be_read(self):
         with mock.patch.object(launcher.bbport_coop, 'fetch_releases', side_effect=OSError('offline')):

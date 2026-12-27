@@ -31,8 +31,8 @@ LEFT_OUT = '(left out)'
 
 
 def bundle_name(now=None):
-    """'Yharnam Together support 20261025-120000.zip', in local time."""
-    return time.strftime('Yharnam Together support %Y%m%d-%H%M%S.zip', time.localtime(now))
+    """'syans Better Co-op support 20261025-120000.zip', in local time."""
+    return time.strftime('syans Better Co-op support %Y%m%d-%H%M%S.zip', time.localtime(now))
 
 
 def known_desktop():

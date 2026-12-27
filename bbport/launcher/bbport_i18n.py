@@ -206,7 +206,6 @@ EN = {
     "Как в игре": "As in the game",
     "Максимальная (-2)": "Highest (-2)",
     "Ниже (1)": "Lower (1)",
-    "Минимальная (2)": "Lowest (2)",
     "Хроматическая аберрация": "Chromatic aberration",
     "Глубина резкости (DoF)": "Depth of field (DoF)",
     "Размытие в движении": "Motion blur",

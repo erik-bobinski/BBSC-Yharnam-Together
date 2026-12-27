@@ -455,6 +455,11 @@ bool MoveToRespawnPoint(bool arriving_from_trip);
 // that skip it. The game's thread only.
 bool RestockFromStorage(std::string_view why);
 extern std::optional<std::chrono::steady_clock::time_point> guest_lamp_trip_at;
+// This map loaded with this player a party guest: the game's trip events ended then (see
+// GuestMakesItsOwnLampTrip). The game's thread only.
+extern bool map_loaded_as_guest;
+// This player's trip to a lamp, as the map screen makes it. The game's thread only.
+void StartMapTrip(s32 point);
 constexpr u64 WarpNextStageBonfireOffset = 0x0132E050;
 void InstallLampsAsCampfires(u64 base, u64 image_size);
 extern std::atomic<u32> coop_trace_file;
@@ -625,6 +630,13 @@ void SetSpectateCamera(u32 handle, std::string_view name);
 void CoopCameraTurn(float x, float y);
 bool ToggleFreeCameraNow(bool forced);
 bool FreeCameraOn();
+// The rig's camera (bloodborne_autoplay.cpp, camera): held where it is put, over every other one,
+// with no hint on the screen. `fov` in radians, up to down; 0 the game's own. Nothing: gone.
+struct PlacedCamera {
+    std::array<float, 3> at{};
+    float heading = 0.0f, pitch = 0.0f, fov = 0.0f;
+};
+void PlaceCamera(const std::optional<PlacedCamera>& camera);
 
 void TickAutoplay();
 // The rig's watch-unseen check (bloodborne_autoplay.cpp), after the co-op tick.
@@ -872,6 +884,7 @@ void QueueGuestNpcGift(const NpcGift& gift);
 // See GivesNpcDeathDrop; `map` the packed map this game plays (0 none). The game's thread.
 void GiveNpcDeathDrops(bool in_session, u32 map);
 void InstallKeepLocalFlags(u64 base, u64 image_size);
+void InstallScriptEffects(u64 base, u64 image_size);
 void InstallDeferredBossItems(u64 base, u64 image_size);
 extern std::atomic<s64> world_changed_ms;
 // The last load that started a new world (StartsNewWorld) alone, for StoryRemovals: no owner

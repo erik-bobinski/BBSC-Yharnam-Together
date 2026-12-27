@@ -384,6 +384,7 @@ add_executable(shadps4_bloodborne_test
     bloodborne/test_bloodborne_map.cpp
     bloodborne/test_bloodborne_party_controller.cpp
     bloodborne/test_bloodborne_lamp_rest.cpp
+    bloodborne/test_bloodborne_sound_log.cpp
     bloodborne/test_bloodborne_boss_clear.cpp
     bloodborne/test_bloodborne_three_players.cpp
     bloodborne/test_bloodborne_eboot.cpp

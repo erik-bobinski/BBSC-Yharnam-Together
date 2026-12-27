@@ -281,6 +281,9 @@ typedef struct bbcoop_report_place {
     float x, y, z;
 } bbcoop_report_place;
 int bbcoop_report_places(bbcoop_report_place *places, int most);
+/* The same: the newest sounds the game started, a line each, `now_ms` on the steady clock. How long
+ * the text is, all of it or not. */
+size_t bbcoop_report_sounds(char* text, size_t size, int64_t now_ms);
 /* The same: asks the party's games for a report of this moment too, and who hears a teammate ask
  * (any thread; `id` names the moment in both). */
 void bbcoop_report_ask_team(uint32_t id);

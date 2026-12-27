@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Writes BLauncher.exe's version resource for PyInstaller (--version-file; package.sh runs it).
+"""Writes BLauncherCore.exe's version resource for PyInstaller (--version-file; package.sh runs it). The window's,
+BLauncher.exe's, is in launcher-ui/build.rs.
 
 Windows Defender's machine learning flagged the v1.3.0 launcher as Trojan:Win32/Bearfoos.A!ml (player
 report 2026-10-26): an unsigned PyInstaller exe with no version resource at all, so nothing in it says
@@ -12,10 +13,10 @@ import re
 import sys
 from pathlib import Path
 
-PRODUCT = 'Yharnam Together: Bloodborne Seamless Co-op'
-COMPANY = 'Yharnam Together'
-DESCRIPTION = 'Yharnam Together launcher'
-COPYRIGHT = 'GPL-2.0-or-later, https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together'
+PRODUCT = "syan's Better Co-op"
+COMPANY = "syan's Better Co-op"
+DESCRIPTION = "syan's Better Co-op (the launcher's logic)"
+COPYRIGHT = 'GPL-2.0-or-later, https://github.com/erik-bobinski/syans-Better-Co-op'
 
 
 def numbers(version):
@@ -30,9 +31,9 @@ def text(version):
         'CompanyName': COMPANY,
         'FileDescription': DESCRIPTION,
         'FileVersion': version or '0.0.0',
-        'InternalName': 'BLauncher',
+        'InternalName': 'BLauncherCore',
         'LegalCopyright': COPYRIGHT,
-        'OriginalFilename': 'BLauncher.exe',
+        'OriginalFilename': 'BLauncherCore.exe',
         'ProductName': PRODUCT,
         'ProductVersion': version or '0.0.0',
     }

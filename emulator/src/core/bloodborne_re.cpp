@@ -903,15 +903,16 @@ void ReconcileMemberPresence() {
                 const auto& at = others[i].at;
                 LOG_INFO(Debug,
                          "Bloodborne presence: a member stands by player {:#x} at ({:.0f}, {:.0f}, "
-                         "{:.0f}) again: shown; board (self {}):{}",
+                         "{:.0f}) again: shown (faded to {:.2f}); board (self {}):{}",
                          ReadValue<u32>(character, 0x08), at ? (*at)[0] : 0.0f,
-                         at ? (*at)[1] : 0.0f, at ? (*at)[2] : 0.0f, self, board_text);
+                         at ? (*at)[1] : 0.0f, at ? (*at)[2] : 0.0f, CharacterFade(character), self,
+                         board_text);
             }
             continue;
         }
         const s64 since = unmatched_since.try_emplace(character, now_ms).first->second;
-        if (PresenceHides(now_ms, first_seen.at(character), since) && !hidden.contains(character) &&
-            !IsCharacterDisabled(character)) {
+        if (PresenceHides(now_ms, first_seen.at(character), since, WaitsAtOrigin(others[i].at)) &&
+            !hidden.contains(character) && !IsCharacterDisabled(character)) {
             set_disabled(character, true);
             ForgetGroundOfHidden(character);
             hidden.insert(character);

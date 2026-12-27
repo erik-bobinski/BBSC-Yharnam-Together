@@ -45,7 +45,7 @@ def notes(version, points, setup, portable):
 
 {listed}
 
-**Already installed?** Open Yharnam Together and press **Update** next to PLAY. Saves, settings and mods are kept. Everyone in a team needs the same version.
+**Already installed?** Open syan's Better Co-op and press **Update** next to PLAY. Saves, settings and mods are kept. Everyone in a team needs the same version.
 
 **New players**: run `{setup}`, or unpack `{portable}` anywhere and start `BLauncher.exe`. You need your own Bloodborne 1.09; no game files are included.
 
@@ -74,7 +74,7 @@ def main(argv):
                 return 1
             newest = max(plain, key=lambda tag: tuple(map(int, tag[1:].split('.'))))
             points = changes(git('log', '--no-merges', '--format=%s', f'{newest}..HEAD'))
-        stem = f'YharnamTogether-v{argv[1]}'
+        stem = f'syans-Better-Co-op-v{argv[1]}'
         pathlib.Path(argv[2]).write_text(notes(argv[1], points, f'{stem}-setup.exe', f'{stem}-portable.zip'),
                                          encoding='utf-8', newline='\n')
         return 0
