@@ -1239,7 +1239,7 @@ class UpdateTests(unittest.TestCase):
         self.assertNotIn('DefaultDirName={localappdata}', iss)
         self.assertIn("'D:\\Games\\{#ShortName}'", iss)
         self.assertIn("ExpandConstant('{sd}') + '\\Games\\{#ShortName}'", iss)
-        self.assertIn('#define ShortName "Yharnam Together Fork"', iss)
+        self.assertIn('#define ShortName "syans Better Co-op"', iss)
         self.assertRegex(iss, r'(?m)^PrivilegesRequired=lowest$')  # no Program Files: updates run without admin
 
     def test_an_update_leaves_the_desktop_shortcut_where_it_is(self):
@@ -1256,16 +1256,16 @@ class UpdateTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / 'tools'
         iss = (root / 'release' / 'setup.iss').read_text(encoding='utf-8-sig')
         release = (root / 'make-release.ps1').read_text(encoding='utf-8-sig')
-        self.assertRegex(iss, r'(?m)^OutputBaseFilename=YharnamTogether-v\{#AppVersion\}-setup$')
-        self.assertIn('$setupName = "YharnamTogether-$tag-setup.exe"', release)
+        self.assertRegex(iss, r'(?m)^OutputBaseFilename=syans-Better-Co-op-v\{#AppVersion\}-setup$')
+        self.assertIn('$setupName = "syans-Better-Co-op-$tag-setup.exe"', release)
         self.assertTrue(coop.SETUP_SUFFIX == '-setup.exe')
 
     def test_the_setup_has_the_new_name(self):
-        # Kaniel 2026-10-20: Yharnam Together in the launcher and the setup; the old Start menu entries go
+        # the fork's own name in the launcher and the setup; the Start menu entries of its first one go
         iss = (Path(__file__).resolve().parents[2] / 'tools' / 'release' / 'setup.iss').read_text(encoding='utf-8-sig')
-        self.assertIn('#define AppName "Yharnam Together: Bloodborne Seamless Co-op"', iss)
-        self.assertIn('Type: files; Name: "{autoprograms}\\Bloodborne Seamless Co-op.lnk"', iss)
-        self.assertNotRegex(iss, r'\{(autoprograms|autodesktop)\}\\\{#AppName\}', 'no colon in a shortcut name')
+        self.assertIn("#define AppName \"syan's Better Co-op\"", iss)
+        self.assertIn('Type: files; Name: "{autoprograms}\\Yharnam Together Fork.lnk"', iss)
+        self.assertNotRegex(iss, r'\{(autoprograms|autodesktop)\}\\\{#AppName\}', 'no apostrophe in a shortcut name')
 
     def test_the_setup_starts_the_launcher_again_after_a_silent_update(self):
         iss = (Path(__file__).resolve().parents[2] / 'tools' / 'release' / 'setup.iss').read_text(encoding='utf-8')

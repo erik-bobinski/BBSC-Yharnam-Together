@@ -27,7 +27,7 @@ class NextRelease(unittest.TestCase):
         self.assertIsNone(bbport_coop.update_offer('1.6.10', {'version': '1.6.10-pr9.1'}))
 
     def test_a_release_with_the_published_files_is_found(self):
-        stem = 'YharnamTogether-v1.6.0'
+        stem = 'syans-Better-Co-op-v1.6.0'
         files = [f'{stem}-portable.zip', f'{stem}-portable.zip.sha256', f'{stem}-setup.exe', f'{stem}-setup.exe.sha256']
         found = bbport_coop.newest_release([{'tag_name': 'v1.6.0', 'assets': [
             {'name': name, 'browser_download_url': f'https://example.invalid/{name}'} for name in files]}])

@@ -23,7 +23,7 @@ class LauncherVersionInfoTest(unittest.TestCase):
     def test_the_file_is_one_python_expression_naming_the_launcher(self):
         text = version_info.text('1.3.1')
         ast.parse(text, mode='eval')  # PyInstaller eval()s it
-        for value in ('Yharnam Together', 'BLauncher.exe', '1.3.1', 'GPL', 'filevers=(1, 3, 1, 0)'):
+        for value in ("syan's Better Co-op", 'BLauncher.exe', '1.3.1', 'GPL', 'filevers=(1, 3, 1, 0)'):
             self.assertIn(value, text)
 
     def test_pyinstaller_reads_it(self):
@@ -36,7 +36,7 @@ class LauncherVersionInfoTest(unittest.TestCase):
             version_info.write('1.3.1', path)
             info = versioninfo.load_version_info_from_text_file(str(path))
         self.assertEqual((info.ffi.fileVersionMS, info.ffi.fileVersionLS), (1 << 16 | 3, 1 << 16))
-        self.assertIn('Yharnam Together', str(info))
+        self.assertIn("syan's Better Co-op", str(info))
 
 
 if __name__ == '__main__':

@@ -1,5 +1,5 @@
-BLOODBORNE SEAMLESS CO-OP (BLOODBORNE PC, THE NATIVE PORT)
-==========================================================
+SYAN'S BETTER CO-OP (SEAMLESS CO-OP FOR BLOODBORNE)
+===================================================
 
 Seamless co-op for Bloodborne, in the spirit of Elden Ring Seamless Co-op: up to five players
 make a team, share one world, join each other without bells, signs or Insight, keep playing together through lamp
@@ -26,7 +26,7 @@ YOU NEED
 
 STEPS (everyone)
   1. Run the setup .exe. Keep "Create a desktop shortcut" ticked if you want one.
-  2. Open "Bloodborne Seamless Co-op" (the desktop shortcut or the Start menu). It offers the
+  2. Open "syans Better Co-op" (the desktop shortcut or the Start menu). It offers the
      public server once: Switch to the public server, then sign in or create an account (a name
      and a password), pick your Bloodborne folder and go on to step 3. Nobody starts a server.
      Keep Local plays on a server of your own instead. For Local, on the Co-op card:
@@ -81,9 +81,10 @@ PROBLEMS
     it is over. For a co-op bug turn on "Report bugs with your team" in the port's menu, and your
     game saves one when a teammate does; or both press it. Then send the launcher's Support bundle, which
     has it, and say what happened. Its texts name nobody, but its pictures show your screen.
-  - Report issues at https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together/issues
+  - Report issues at https://github.com/erik-bobinski/BBSC-Yharnam-Together/issues
 
-Made together by Yharnam Together, AMANISES and Supermedo.
+A fork of Yharnam Together: Bloodborne Seamless Co-op, made by Yharnam Together, AMANISES and Supermedo
+(https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together). The two do not play together.
 
 This project is not affiliated with Sony Interactive Entertainment or FromSoftware. CREDITS.txt
 lists the projects it is built on and their licenses (licenses folder).

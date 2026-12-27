@@ -236,9 +236,8 @@ def production_build(port_dir=PORT_DIR):
 PRODUCTION = production_build()
 DEV_TOOL_EXTRAS = ('debug_camera', 'debug_menu')
 COOP_INSTALL = os.environ.get('BB_COOP_INSTALL') == '1' or (PORT_DIR / 'event-reference.json').is_file()
-# The co-op release's name in the launcher: the repository's (Kaniel 2026-11-04,
-# Amanises-Yharnam-Together/BBSC-Yharnam-Together). The setup, its folder and shortcuts keep theirs.
-COOP_NAME, COOP_SHORT_NAME = 'BBSC: Yharnam Together', 'BBSC: Yharnam Together'
+# This fork's own name, not that of the project it comes from (credited in CREDITS.txt).
+COOP_NAME = COOP_SHORT_NAME = "syan's Better Co-op"
 
 
 def coop_release_version():
@@ -1577,66 +1576,29 @@ def console_encoding():
         return 'utf-8'
 
 
-# The home page's banner (Kaniel 2026-10-16): news and patch notes from the website, a file the site
-# serves as it is (website/public/launcher/news.json). The last copy read is kept for a start offline.
-NEWS_URL = 'https://bloodborne.seamlesscoop.dev/launcher/news.json'
+# The home page's banner. Its news are this fork's own releases (fetch_patch_notes), never those of the
+# project it comes from.
+RELEASES_WEB = 'https://github.com/erik-bobinski/BBSC-Yharnam-Together/releases'
 # The co-op connection help's links: the website's Radmin VPN guide and Radmin's own download page.
 RADMIN_GUIDE = 'https://bloodborne.seamlesscoop.dev/docs/radmin'
 RADMIN_DOWNLOAD = 'https://www.radmin-vpn.com'
-NEWS_FALLBACK = {
+NEWS = {
     'kicker': 'Seamless Co-op',
-    'title': 'Hunt Yharnam together',
+    'title': 'Hunt together',
+    'version': '',
+    'date': '',
     'intro': 'Up to five hunters share one world: no bells, no signs, no peer-to-peer. Set the co-op up once, '
              'press PLAY, then make or join a team on the screen after Continue.',
     'notes': [],
-    'link': {'text': 'Open the website', 'url': 'https://bloodborne.seamlesscoop.dev'},
-    'info': [],
+    'link': {'text': 'All releases', 'url': RELEASES_WEB},
 }
-
-
-def parse_news(data):
-    """The banner from news.json's data, every field checked and cut to a sane length; None when it is not
-    the file the launcher knows."""
-    if not isinstance(data, dict) or not isinstance(data.get('title'), str) or not data['title'].strip():
-        return None
-
-    def text(value, limit):
-        return value.strip()[:limit] if isinstance(value, str) else ''
-
-    news = {'kicker': text(data.get('kicker'), 60), 'title': text(data.get('title'), 90),
-            'date': text(data.get('date'), 30), 'version': text(data.get('version'), 30),
-            'intro': text(data.get('intro'), 600),
-            'notes': [text(n, 240) for n in data.get('notes', []) if isinstance(n, str) and n.strip()][:8]
-            if isinstance(data.get('notes'), list) else [],
-            'link': None, 'info': []}
-    link = data.get('link')
-    if isinstance(link, dict) and text(link.get('url'), 300).startswith('https://'):
-        news['link'] = {'text': text(link.get('text'), 40) or 'Read more', 'url': text(link.get('url'), 300)}
-    for item in data.get('info', []) if isinstance(data.get('info'), list) else []:
-        if isinstance(item, dict) and text(item.get('title'), 60):
-            news['info'].append({'title': text(item.get('title'), 60), 'text': text(item.get('text'), 300)})
-    news['info'] = news['info'][:3]
-    return news
-
-
-def fetch_news(url=NEWS_URL, timeout=6):
-    """news.json from the website, parsed; None when it cannot be read."""
-    try:
-        request = urllib.request.Request(url, headers={'User-Agent': f'bbport-launcher/{VERSION}'})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return parse_news(json.loads(response.read(200_000).decode('utf-8')))
-    except (OSError, ValueError):
-        return None
-
-
-def cached_news():
-    return parse_news(load_json(CONFIG_DIR / 'news.json', None)) or parse_news(NEWS_FALLBACK)
 
 
 # Under the banner, every release's patch notes from the latest back to the first (Kaniel 2026-10-20,
 # in place of the website's info cards): the releases' own (bbport_coop.release_notes), the last list
 # read kept for a start offline.
 PATCH_NOTES_FILE = 'patch-notes.json'
+OWN_SINCE = (1, 6, 0)  # the fork's first release; a kept list may still hold the project's older ones
 
 
 def valid_patch_notes(data):
@@ -1645,7 +1607,8 @@ def valid_patch_notes(data):
         return [t for t in value if isinstance(t, str) and t.strip()] if isinstance(value, list) else []
     return [{'version': r['version'], 'date': r.get('date') if isinstance(r.get('date'), str) else '',
              'notes': texts(r.get('notes')), 'known': texts(r.get('known'))}
-            for r in data if isinstance(r, dict) and isinstance(r.get('version'), str)] if isinstance(data, list) else []
+            for r in data if isinstance(r, dict) and isinstance(r.get('version'), str) and
+            (bbport_coop.version_key(r['version'])[0] or (0,)) >= OWN_SINCE] if isinstance(data, list) else []
 
 
 def cached_patch_notes():
@@ -1655,7 +1618,7 @@ def cached_patch_notes():
 def fetch_patch_notes():
     """Every release's notes as GitHub lists them now; None when they cannot be read."""
     try:
-        return bbport_coop.release_notes(bbport_coop.fetch_releases(timeout=10)) or None
+        return valid_patch_notes(bbport_coop.release_notes(bbport_coop.fetch_releases(timeout=10))) or None
     except (OSError, ValueError):
         return None
 
@@ -3415,7 +3378,7 @@ class Launcher:
         root = self.root
         # Like a game's title menu: the side column (emblem, title, a short menu, a night scene) on the
         # left; the chosen page and, under it, the bar with the ready check, the server and PLAY on the right.
-        # Kaniel 2026-10-16: no Simple/Advanced views; Home shows the website's news, Co-op opens the co-op
+        # Kaniel 2026-10-16: no Simple/Advanced views; Home shows the patch notes, Co-op opens the co-op
         # settings over the window, and every other page sits under Settings.
         entries = [('home', _('Home', 'Главная'))]
         if COOP_INSTALL:
@@ -3662,17 +3625,16 @@ class Launcher:
         label.bind('<Configure>', lambda e: label.configure(wraplength=max(self.px(80), e.width - self.px(4))))
         return label
 
-    # --- home: the website's news --------------------------------------------------------------
+    # --- home: the patch notes ---------------------------------------------------------------
 
     def build_home(self):
-        """The home page: the banner of news and patch notes from the website (news.json), its cards of
-        information under it."""
+        """The home page: the banner of the latest patch notes, every earlier release's under it."""
         self.street_art = load_art('home-banner.jpg')
         page = self.scrolled_page('home', None, None)
         self.news_holder = self.tk.Frame(page, bg=PANEL)
         self.news_holder.pack(fill='both', expand=True)
         self.patch_notes = cached_patch_notes()
-        self.render_news(cached_news())
+        self.render_news(NEWS)
 
     def paint_street(self, header, width):
         """The street picture covering the header at its width (kept to the right, where the moon is), fading
@@ -3693,23 +3655,20 @@ class Launcher:
         header.painted_width = width
 
     def load_news(self):
-        """Off the window's thread: the website's news.json and the releases' patch notes; kept for the next
-        start offline."""
-        news, notes = fetch_news(), fetch_patch_notes()
-        if not news and not notes:
+        """Off the window's thread: the releases' patch notes; kept for the next start offline."""
+        notes = fetch_patch_notes()
+        if not notes:
             return
-        for name, data in (('news.json', news), (PATCH_NOTES_FILE, notes)):
-            if data:
-                try:
-                    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-                    (CONFIG_DIR / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
-                except OSError:
-                    pass
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            (CONFIG_DIR / PATCH_NOTES_FILE).write_text(json.dumps(notes, ensure_ascii=False, indent=1),
+                                                       encoding='utf-8')
+        except OSError:
+            pass
 
         def show():
-            if notes:
-                self.patch_notes = notes
-            self.render_news(news or self.news)
+            self.patch_notes = notes
+            self.render_news(NEWS)
         self.ui_calls.put(show)
 
     def news_point(self, parent, row, text, fg=TEXT):
@@ -3727,16 +3686,14 @@ class Launcher:
         self.news = news
         for child in self.news_holder.winfo_children():
             child.destroy()
-        # The banner is the latest release's (Kaniel 2026-10-20: its notes as the release has them); the
-        # website's title and intro only while they are about that release.
+        # The banner is the latest release's (Kaniel 2026-10-20: its notes as the release has them), NEWS
+        # while there is none to show.
         releases = getattr(self, 'patch_notes', None) or []
         latest = releases[0] if releases else None
         points, known = (latest['notes'], latest['known']) if latest else (news['notes'], [])
         if latest:
-            current = news['version'].lstrip('v') == latest['version']
             news = dict(news, kicker=_('Patch notes'), version=f"v{latest['version']}", date=latest['date'],
-                        title=news['title'] if current else _("What's new in v{}").format(latest['version']),
-                        intro=news['intro'] if current else '')
+                        title=_("What's new in v{}").format(latest['version']), intro='')
         banner = self.card(self.news_holder, None, pad=34)
         banner.frame.pack_configure(pady=(px(28), px(18)))
         meta = '   ·   '.join(part for part in (news['kicker'], news['version'], news['date']) if part)

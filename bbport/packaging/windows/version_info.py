@@ -12,10 +12,10 @@ import re
 import sys
 from pathlib import Path
 
-PRODUCT = 'Yharnam Together: Bloodborne Seamless Co-op'
-COMPANY = 'Yharnam Together'
-DESCRIPTION = 'Yharnam Together launcher'
-COPYRIGHT = 'GPL-2.0-or-later, https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together'
+PRODUCT = "syan's Better Co-op"
+COMPANY = "syan's Better Co-op"
+DESCRIPTION = "syan's Better Co-op launcher"
+COPYRIGHT = 'GPL-2.0-or-later, https://github.com/erik-bobinski/BBSC-Yharnam-Together'
 
 
 def numbers(version):

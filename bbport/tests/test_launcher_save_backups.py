@@ -67,7 +67,6 @@ class DialogTests(unittest.TestCase):
                       mock.patch.object(launcher, 'LANG', 'en'),
                       mock.patch.object(launcher, 'COOP_INSTALL', False),
                       mock.patch.object(bbport_coop, 'search_game', return_value=None),
-                      mock.patch.object(launcher, 'fetch_news', return_value=None),
                       mock.patch.object(launcher, 'fetch_patch_notes', return_value=None)):
             patch.start()
             self.addCleanup(patch.stop)

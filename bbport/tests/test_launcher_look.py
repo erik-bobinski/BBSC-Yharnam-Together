@@ -56,7 +56,6 @@ class LookTests(unittest.TestCase):
                       mock.patch.object(launcher, 'LANG', 'en'),
                       mock.patch.object(launcher, 'COOP_INSTALL', False),
                       mock.patch.object(bbport_coop, 'search_game', return_value=None),
-                      mock.patch.object(launcher, 'fetch_news', return_value=None),
                       mock.patch.object(launcher, 'fetch_patch_notes', return_value=None),
                       mock.patch.object(Image, 'open', side_effect=recording_open)):
             patch.start()
@@ -137,22 +136,14 @@ class LookTests(unittest.TestCase):
         self.assertFalse(icons['upscaler'].canvas.winfo_ismapped(), 'only once the upscaler was changed')
         self.assertEqual(icons['game'].state, '✗', 'no eboot.bin in the test folder')
 
-    def test_the_home_banner_shows_the_websites_news(self):
-        news = launcher.parse_news({'title': 'Patch 9', 'version': '9.9', 'intro': 'Hello',
-                                    'notes': ['One', 'Two', 3], 'link': {'text': 'More', 'url': 'https://x.test/'},
-                                    'info': [{'title': 'Tip', 'text': 'Text'}]})
-        self.assertEqual(news['notes'], ['One', 'Two'])
-        self.assertIsNone(launcher.parse_news({'title': ''}), 'not the file the launcher knows')
-        self.assertIsNone(launcher.parse_news([1, 2]))
-        self.assertIsNone(launcher.parse_news({'title': 'x', 'link': {'url': 'http://plain'}})['link'],
-                          'only https links')
+    def test_the_home_banner_is_this_forks_own_before_any_release(self):
         self.app.patch_notes = []
-        self.app.render_news(news)
+        self.app.render_news(launcher.NEWS)
         self.settle()
         texts = self.home_texts()
-        for expected in ('Patch 9', 'Hello', 'One', 'Two'):
+        for expected in (launcher.NEWS['title'], launcher.NEWS['intro'], 'All releases'):
             self.assertIn(expected, texts)
-        self.assertNotIn('Text', texts, 'Kaniel 2026-10-20: no info cards under the banner')
+        self.assertIn('erik-bobinski', launcher.NEWS['link']['url'], "not the original project's page")
 
     def home_texts(self):
         texts = []
@@ -172,34 +163,20 @@ class LookTests(unittest.TestCase):
 
     def test_home_lists_every_releases_patch_notes(self):
         # Kaniel 2026-10-20: the latest release's notes in the banner, then every earlier one in a row
-        news = launcher.parse_news({'title': 'Old patch', 'version': '0.3.4', 'intro': 'Old intro', 'notes': ['Old']})
         self.app.patch_notes = [
             {'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['Chalices together'], 'known': ['Root chalices']},
             {'version': '0.3.18-local', 'date': '19 Oct 2026', 'notes': ['Crash reports'], 'known': []},
             {'version': '0.1.0', 'date': '13 Oct 2026', 'notes': ['First co-op'], 'known': []}]
-        self.app.render_news(news)
+        self.app.render_news(launcher.NEWS)
         self.settle()
         texts = self.home_texts()
         joined = '\n'.join(t for t in texts if isinstance(t, str))
         for expected in ("What's new in v1.0.0", 'Chalices together', 'Known issue: Root chalices', 'Crash reports',
                          'First co-op'):
             self.assertIn(expected, joined)
-        for stale in ('Old patch', 'Old intro', 'Old'):
-            self.assertNotIn(stale, texts, 'the website text is about another release')
+        for stale in (launcher.NEWS['title'], launcher.NEWS['intro']):
+            self.assertNotIn(stale, texts, 'the notes stand in its place')
         self.assertLess(joined.index('Crash reports'), joined.index('First co-op'), 'newest first')
-        news = launcher.parse_news({'title': 'Together 1.0', 'version': '1.0.0', 'intro': 'Intro 1.0'})
-        self.app.render_news(news)
-        self.settle()
-        texts = self.home_texts()
-        self.assertIn('Together 1.0', texts)
-        self.assertIn('Intro 1.0', texts)
-
-    def test_the_website_news_file_is_one_the_launcher_reads(self):
-        site = Path(__file__).resolve().parents[2] / 'website' / 'public' / 'launcher' / 'news.json'
-        news = launcher.parse_news(json.loads(site.read_text(encoding='utf-8')))
-        self.assertIsNotNone(news)
-        self.assertTrue(news['notes'])
-        self.assertTrue(launcher.NEWS_URL.endswith('/launcher/news.json'))
 
     def test_the_window_is_tall_enough_for_the_menu(self):
         self.root.update_idletasks()
@@ -266,7 +243,6 @@ class CoopSettingsTests(unittest.TestCase):
                       mock.patch.object(launcher, 'gpu_tool', return_value=(scratch / 'no-such.exe', {})),
                       mock.patch.object(launcher, 'LANG', 'en'),
                       mock.patch.object(launcher, 'COOP_INSTALL', True),
-                      mock.patch.object(launcher, 'fetch_news', return_value=None),
                       mock.patch.object(launcher, 'fetch_patch_notes', return_value=None),
                       mock.patch.object(bbport_coop, 'load_settings', return_value=settings),
                       mock.patch.object(bbport_coop, 'save_settings',
@@ -784,8 +760,8 @@ class CoopSettingsTests(unittest.TestCase):
         self.assertEqual(self.app.status.cget('text'), 'Version 1.0.1 is available.', 'not left on Checking…')
 
     def test_the_launcher_has_the_new_name(self):
-        self.assertEqual(self.root.title(), 'BBSC: Yharnam Together')
-        self.assertIn('BBSC: Yharnam Together', self.app.side.canvas.itemcget(self.app.side.sub, 'text'))
+        self.assertEqual(self.root.title(), "syan's Better Co-op")
+        self.assertIn("syan's Better Co-op", self.app.side.canvas.itemcget(self.app.side.sub, 'text'))
 
     def test_a_newer_release_shows_the_update_button_and_installs_with_the_switch(self):
         """Kaniel 2026-10-16: an Update button when a newer release is out; with the automatic update

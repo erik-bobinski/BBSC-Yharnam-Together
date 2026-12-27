@@ -842,7 +842,7 @@ def search_game(install, drives=None, homes=None, depth=5, budget_s=20.0, near=N
     # Beside the install, unless that is a folder of many programs: installed per user, the parents
     # are %LOCALAPPDATA%\Programs and %LOCALAPPDATA% (thousands of folders, walked with no time
     # limit while the launcher waited).
-    # A drive's root is left to the timed search below (the setup's default is D:\Games\Yharnam Together).
+    # A drive's root is left to the timed search below (the setup's default is D:\Games\syans Better Co-op).
     for folder in (install.parent, install.parent.parent):
         if folder.name.lower() not in CROWDED and folder.parent != folder:
             first.append(folder)
@@ -2072,7 +2072,7 @@ def allow_through_firewall(install, host):
 
 # --- updates (Kaniel 2026-10-16) ---------------------------------------------------------------
 # The launcher looks for a newer release of this repository: every release counts, pre-releases too
-# (everyone runs one build). A release carries YharnamTogether-v<version>-setup.exe (any -setup.exe counts) and its
+# (everyone runs one build). A release carries syans-Better-Co-op-v<version>-setup.exe (any -setup.exe counts) and its
 # .sha256; the update downloads both, checks the file against the sum, and runs the setup silently
 # into this install (it keeps user\), which starts the launcher again when it is done.
 # By repository id, not owner/name: the id survives a rename of the owner. This fork's

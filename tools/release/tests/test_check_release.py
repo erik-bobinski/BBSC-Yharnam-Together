@@ -28,7 +28,7 @@ PRODUCTION = b'{"production": true}\n'
 
 
 # A launcher as PyInstaller writes it with package.sh's version file: a version resource naming the product.
-LAUNCHER = b"MZ" + "VS_VERSION_INFO".encode("utf-16-le") + "Yharnam Together".encode("utf-16-le")
+LAUNCHER = b"MZ" + "VS_VERSION_INFO".encode("utf-16-le") + "syan's Better Co-op".encode("utf-16-le")
 
 
 class CheckReleaseTest(unittest.TestCase):

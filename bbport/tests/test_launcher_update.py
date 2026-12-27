@@ -497,13 +497,20 @@ class PatchNotesTests(unittest.TestCase):
     """Kaniel 2026-10-20: Home lists every release's patch notes; the cache read back is checked."""
 
     def test_a_cached_list_keeps_only_what_is_a_release(self):
-        cached = [{'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['A', 3, ''], 'known': 'x'},
-                  {'version': 7}, 'junk', None, {'version': '0.3.18-local', 'notes': ['B']}]
+        cached = [{'version': '1.6.1', 'date': '20 Oct 2026', 'notes': ['A', 3, ''], 'known': 'x'},
+                  {'version': 7}, 'junk', None, {'version': '1.6.0-local', 'notes': ['B']}]
         self.assertEqual(launcher.valid_patch_notes(cached),
-                         [{'version': '1.0.0', 'date': '20 Oct 2026', 'notes': ['A'], 'known': []},
-                          {'version': '0.3.18-local', 'date': '', 'notes': ['B'], 'known': []}])
-        self.assertEqual(launcher.valid_patch_notes({'version': '1.0.0'}), [])
+                         [{'version': '1.6.1', 'date': '20 Oct 2026', 'notes': ['A'], 'known': []},
+                          {'version': '1.6.0-local', 'date': '', 'notes': ['B'], 'known': []}])
+        self.assertEqual(launcher.valid_patch_notes({'version': '1.6.0'}), [])
         self.assertEqual(launcher.valid_patch_notes(None), [])
+
+    def test_only_this_forks_notes_are_shown(self):
+        # a list kept by an older launcher held the original project's: "What's new in v1.5.0" on 1.6.0
+        old = [{'version': v, 'notes': ['Theirs']} for v in ('1.5.1', '1.5.0', '0.1.0', 'junk')]
+        self.assertEqual(launcher.valid_patch_notes(old), [])
+        ours = {'version': '1.6.0', 'date': '', 'notes': ['Ours'], 'known': []}
+        self.assertEqual(launcher.valid_patch_notes([ours, *old]), [ours])
 
     def test_no_notes_when_github_cannot_be_read(self):
         with mock.patch.object(launcher.bbport_coop, 'fetch_releases', side_effect=OSError('offline')):

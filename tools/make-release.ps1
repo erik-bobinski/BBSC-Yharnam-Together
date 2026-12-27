@@ -59,8 +59,8 @@ $bbport = Join-Path $root "bbport"
 if (-not $Out) { $Out = Join-Path $env:BB_ROOT "release" }
 $name = "BloodborneSeamlessCoop"
 $tag = "v$Version"
-$setupName = "YharnamTogether-$tag-setup.exe"  # setup.iss OutputBaseFilename
-$portableName = "YharnamTogether-$tag-portable.zip"
+$setupName = "syans-Better-Co-op-$tag-setup.exe"  # setup.iss OutputBaseFilename
+$portableName = "syans-Better-Co-op-$tag-portable.zip"
 function Step([string]$Text) { Write-Host ""; Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Utf8([string]$Path, [string]$Text) { [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false)) }
 
@@ -273,7 +273,7 @@ if (Test-Path (Join-Path $gameEvents "common.emevd.dcx")) {
 
 $built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
 Write-Utf8 (Join-Path $release "VERSION.txt") (@(
-    "Yharnam Together: Bloodborne Seamless Co-op $tag (Windows, Bloodborne PC native port)",
+    "syan's Better Co-op $tag (Windows, Bloodborne PC native port)",
     "Commit: $commit$(if ($dirty) { ' + uncommitted changes (test build)' })",
     "Built: $built",
     "Game: Bloodborne 1.09 (tested with CUSA03173)",
@@ -335,7 +335,7 @@ Write-Utf8 "$setup.sha256" "$sha *$setupName`n"
 Write-Host "  $setup ($([math]::Round((Get-Item $setup).Length / 1MB)) MB, sha256 $sha)"
 
 Step "Portable zip"
-# The folder the setup installs, under "Yharnam Together\", with portable.txt beside BLauncher.exe: the
+# The folder the setup installs, under "syans Better Co-op\", with portable.txt beside BLauncher.exe: the
 # launcher then keeps its settings in user\launcher and updates the folder with the setup's /PORTABLE=1
 # (no uninstaller, no shortcuts; bbport_coop.PORTABLE_MARK). The staged folder itself stays as checked.
 $portable = Join-Path $Out $portableName
@@ -343,7 +343,7 @@ if (Test-Path $portable) { Remove-Item -Force $portable }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open($portable, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    $top = "Yharnam Together/"
+    $top = "syans Better Co-op/"
     $from = (Resolve-Path -LiteralPath $release).Path
     foreach ($file in Get-ChildItem -LiteralPath $from -Recurse -File -Force) {
         $relative = $file.FullName.Substring($from.Length).TrimStart('\').Replace('\', '/')
@@ -352,7 +352,7 @@ try {
     }
     $entry = $zip.CreateEntry($top + "portable.txt")
     $writer = New-Object IO.StreamWriter($entry.Open(), (New-Object Text.UTF8Encoding $false))
-    $writer.Write("Portable Yharnam Together: play from BLauncher.exe in this folder, no setup needed.`r`n" +
+    $writer.Write("Portable syan's Better Co-op: play from BLauncher.exe in this folder, no setup needed.`r`n" +
                   "Everything stays in this folder (your saves, settings and logs in user\). To remove it, delete the folder.`r`n" +
                   "Updates from the launcher keep it portable. Delete this file and the launcher works as an installed one.`r`n")
     $writer.Dispose()
@@ -369,14 +369,14 @@ Seamless co-op for Bloodborne on Bloodborne PC (the native Windows port).
 
 **No game files are included.** You need your own Bloodborne 1.09 (a dumped game folder with the 1.09 update, or the PS4 .pkg files, which the included launcher installs).
 
-**Already installed?** Just open Yharnam Together and press **Update** next to PLAY (or **Check for updates** there if it isn't shown yet). It installs the new version and opens again; saves, settings and mods are kept.
+**Already installed?** Just open syan's Better Co-op and press **Update** next to PLAY (or **Check for updates** there if it isn't shown yet). It installs the new version and opens again; saves, settings and mods are kept.
 
 $whatsNew
 
 **New players**:
 
-1. Download ``$setupName`` and run it (it installs for your Windows user; keep "Create a desktop shortcut" ticked). No installer wanted? Unpack ``$portableName`` anywhere and start ``BLauncher.exe`` in its Yharnam Together folder.
-2. Open **Yharnam Together**. It finds your game; go through the Co-op setup: Local server, your game folder, the host's IP, the enemies and travel (**How to connect** explains Radmin VPN).
+1. Download ``$setupName`` and run it (it installs for your Windows user; keep "Create a desktop shortcut" ticked). No installer wanted? Unpack ``$portableName`` anywhere and start ``BLauncher.exe`` in its syans Better Co-op folder.
+2. Open **syan's Better Co-op**. It finds your game; go through the Co-op setup: Local server, your game folder, the host's IP, the enemies and travel (**How to connect** explains Radmin VPN).
 3. The host presses **Start server**, then everyone presses **PLAY**. Windows asks once to let co-op through its firewall. Guests must reach the host's TCP ports 31315 and 20443 and UDP port 31314.
 4. Continue, Load Game or New Game opens the team screen: make a team of up to five (guests are ready on their own) and the leader begins the hunt.
 
@@ -391,7 +391,7 @@ Write-Utf8 $notesFile $notes
 py -3.12 -I (Join-Path $PSScriptRoot "release\release_notes.py") check $notesFile
 if ($LASTEXITCODE -ne 0) { throw "the release notes would post nothing on Discord" }
 if (Get-Command gh -ErrorAction SilentlyContinue) {
-    $flags = @("--draft", "--target", $commit, "--title", "Yharnam Together: Bloodborne Seamless Co-op $tag", "--notes-file", $notesFile)
+    $flags = @("--draft", "--target", $commit, "--title", "syan's Better Co-op $tag", "--notes-file", $notesFile)
     if ($Prerelease) { $flags += "--prerelease" }
     gh release create $tag $setup "$setup.sha256" $portable "$portable.sha256" --repo $Repo @flags
     if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
@@ -403,7 +403,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
     }
     if (-not $token) { throw "No gh, GITHUB_TOKEN or git credential for github.com: cannot publish" }
     $headers = @{ Authorization = "Bearer $token"; Accept = "application/vnd.github+json"; "User-Agent" = "make-release" }
-    $body = @{ tag_name = $tag; target_commitish = $commit; name = "Yharnam Together: Bloodborne Seamless Co-op $tag"; body = $notes
+    $body = @{ tag_name = $tag; target_commitish = $commit; name = "syan's Better Co-op $tag"; body = $notes
                draft = $true; prerelease = [bool]$Prerelease } | ConvertTo-Json
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $created = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$Repo/releases" -Headers $headers -Body $body -ContentType "application/json"
