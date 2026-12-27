@@ -43,6 +43,10 @@ int bbgpu_overlay_captures_input(void);
 /* 1 while the game should be silent: bbport.ini mute_unfocused is on and the window does not
  * have focus. Safe from any thread (the audio ports read it for every buffer). */
 int bbgpu_audio_muted(void);
+/* A bug report's (F9): the game's sound as it plays, stereo at 48 kHz, and that its output ran dry.
+ */
+void bbgpu_note_sound(const float* stereo, uint32_t frames);
+void bbgpu_note_sound_dry(void);
 /* Mouse for the game (runtime_pad.c). enable asks the window to hold the mouse in relative mode
  * while the game window has focus and neither the settings menu nor the text dialog is open.
  * take returns the motion (counts), wheel steps and buttons (SDL_BUTTON_MASK, held or clicked)
