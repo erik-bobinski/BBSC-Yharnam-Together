@@ -34,7 +34,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 14 | [A teammate who joins stays invisible](#14-a-teammate-who-joins-stays-invisible) | not tried yet, seen a few times | yes, until a rejoin |
 | 15 | [Brador attacks from one player's game only](#15-brador-attacks-from-one-players-game-only) | not tried yet, seen once | yes, he cannot be hit |
 | 16 | [A door throws a teammate up for a moment](#16-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
-| 17 | [Found by reading the code, not tested](#17-found-by-reading-the-code-not-tested) | - | - |
+| 17 | [Crash on a trip after hours of play](#17-crash-on-a-trip-after-hours-of-play) | not tried yet, seen once | **yes, the game closes** |
+| 18 | [Found by reading the code, not tested](#18-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -319,7 +320,28 @@ not known whether the original game's co-op does this too.
 **Fix idea:** no collision between a teammate's copy and the door while the copy plays the door's animation.
 **Evidence:** `EVIDENCE/evidence/issues/clocktower-jump` (`sheet.jpg`).
 
-## 17. Found by reading the code, not tested
+## 17. Crash on a trip after hours of play
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), host, 90 FPS, 3 h 52 min after the start: the game closed about 4 s after
+arriving from the Hunter's Dream at the Nightmare Grand Cathedral ("Transaction failed", thread `GXWorker:3`).
+**For now:** restart the game every two to three hours, or once the console's `GX heaps` line shows 80,000 blocks.
+
+**Cause, from the crash dump and the log**
+- The GPU-visible GX heap gains small blocks of about 145 bytes that are not given back: 11,283 at the start, 100,437
+  at the end. The guest's game does the same (58,087 at 22:02).
+- Leaving an area collects them in one list (`0x00EC6970`). It had 92,170 entries and was full. The next step needs room
+  for 138,255 (1.05 MiB); the allocation returned nothing (`0x02949460`) and the game panicked.
+- The heap itself was not full: 120 of 280 MiB free, so its size does not help.
+
+**Growth per half minute** (averages over 10 minutes): 0 to 240 in most areas, up to 600 in the Research Hall.
+**Not known:** what the blocks are, whether our port or the game itself forgets them, whether they grow per frame
+(90 FPS) or per object, and which allocator refuses 1.05 MiB.
+**Next:** log the caller of the GPU-visible allocations (`0x02085730`) that stay alive; stand still in the Research Hall
+at 30 and 90 FPS, alone and with a second player, and compare the growth.
+**Fix ideas:** give the blocks back where they are forgotten; until then a bigger pool for that list.
+**Evidence:** `EVIDENCE/evidence/crash-1226-2244` (dump, log, `lst.py` reads the list from the dump).
+
+## 18. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
