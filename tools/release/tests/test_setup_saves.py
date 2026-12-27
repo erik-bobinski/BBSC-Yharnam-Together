@@ -60,5 +60,16 @@ class SetupLeavesSaves(unittest.TestCase):
             self.assertNotIn(call, code)
 
 
+class SetupWaitsForTheLauncher(unittest.TestCase):
+    """2026-12-27: the launcher starts its update and closes two seconds later; a setup that looked for files in use
+    before that cancelled itself."""
+
+    def test_an_update_waits_before_it_looks_for_files_in_use(self):
+        code = (RELEASE / 'setup.iss').read_text(encoding='utf-8-sig')
+        wait = code.split('function PrepareToInstall(', 1)[1].split('\nend;', 1)[0]
+        for part in ('WizardSilent', r'{app}\_internal\BLauncherCore.exe', r'{app}\BLauncher.exe', 'Sleep('):
+            self.assertIn(part, wait)
+
+
 if __name__ == '__main__':
     unittest.main()

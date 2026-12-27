@@ -546,6 +546,37 @@ begin
   Ink(Note, Gold);
 end;
 
+// A program that runs cannot be opened for writing.
+function Runs(Name: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := FileExists(Name);
+  if Result then
+    try
+      Stream := TFileStream.Create(Name, fmOpenReadWrite or fmShareDenyNone);
+      Stream.Free;
+      Result := False;
+    except
+    end;
+end;
+
+// The launcher starts its update (bbport_coop.setup_command) and closes two seconds later. Its logic has no window,
+// so Windows cannot close it for the setup: a setup that was faster than that cancelled itself, and the player was
+// left without the update and without the launcher (2026-12-27). Setup calls this before it looks for files in use.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries: Integer;
+begin
+  Result := '';
+  if WizardSilent then
+    for Tries := 1 to 100 do begin
+      if not Runs(ExpandConstant('{app}\_internal\BLauncherCore.exe')) and not Runs(ExpandConstant('{app}\BLauncher.exe')) then
+        break;
+      Sleep(200);
+    end;
+end;
+
 procedure InitializeWizard;
 begin
   NoClose := WizardSilent;
