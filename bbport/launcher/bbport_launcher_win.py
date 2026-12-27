@@ -1943,6 +1943,7 @@ class Launcher:
             self.side.set_version(platform_text(_('native port · Windows', 'нативный порт · Windows')) +
                                   f'  ·  v{VERSION}')
         self.update_box = None
+        self.update_note_job = None
         self.current_page = None
         self.pages = {}
         self.build_home()
@@ -1982,6 +1983,7 @@ class Launcher:
             self.checks[key].pack(side='left', padx=(0, 6))
         self.checks['upscaler'].pack_forget()  # only once the saved upscaler was changed
         self.server_row = None
+        self.server_problem = ''  # what coop_server_said put on the status line
         # Both lines have the whole width left of the buttons and wrap there: beside the buttons the server's
         # line was cut off in a narrow window.
         line = Frame(left)
@@ -2398,7 +2400,7 @@ class Launcher:
         holder = Frame(cover)
         holder.place(relx=0.5, rely=0.5, anchor='center', width=820)
         self.coop_help_holder = holder
-        card = self.card(holder, _('Co-op', 'Кооператив'), pad=32)
+        card = self.card(holder, _('Co-op Settings', 'Настройки кооператива'), pad=32)
         card.frame.pack_configure(padx=0, pady=0)
         card.columnconfigure(0, weight=1, minsize=0)
         card.columnconfigure(1, weight=1, minsize=0)
@@ -2410,8 +2412,6 @@ class Launcher:
             self.coop_vars[key] = v
             return v
 
-        self.coop_intro = self.flow(card, '', 'body', MUTED)
-        self.coop_intro.grid(row=1, column=0, columnspan=2, sticky='we', pady=(6, 4))
         self.coop_step_names = [_('Server', 'Сервер'), _('Game and host', 'Игра и хост')]
         self.coop_tabs = Tabs(card, list(enumerate(self.coop_step_names)), self.coop_go, look='steps')
         self.coop_tabs.grid(row=2, column=0, columnspan=2, sticky='we', pady=(14, 2))
@@ -2826,19 +2826,6 @@ class Launcher:
         # Kaniel 2026-11-05: the setup's steps (Back, Next) only until it was done once; after that the
         # same pages are plain settings: any tab, and Done on each.
         setup = self.coop_setup_mode()
-        # Kaniel 2026-11-11: the team's rules are nowhere in the launcher, on any server.
-        if setup:
-            intro = _('Set co-op up once, in two steps. Everyone uses this same release; the others see your '
-                      'character\'s name. Enemies and travel are the team leader\'s, on the game\'s team screen.',
-                      'Настройте кооператив один раз, в два шага. Все используют один релиз; другие видят '
-                      'имя вашего персонажа. Враги и путешествия выбирает лидер команды, на экране команды '
-                      'в игре.')
-        else:
-            intro = _('Your co-op settings: pick a tab to change it. Enemies and travel are the team '
-                      'leader\'s, on the game\'s team screen.',
-                      'Ваши настройки кооператива: выберите вкладку, чтобы изменить. Враги и путешествия '
-                      'выбирает лидер команды, на экране команды в игре.')
-        self.coop_intro.configure(text=intro)
         missing = self.coop_missing_by_step()
         blocked = min((at for at, _text in missing), default=last + 1)
         self.coop_tabs.greyed = [index for index in visible if index > blocked]
@@ -2984,11 +2971,10 @@ class Launcher:
 
         def work():
             try:
-                said = self.coop_open_router()
+                self.coop_open_router()
             finally:
                 self.coop_upnp_asking = False
             self.ui_calls.put(self.coop_help_refresh_public)
-            self.coop_say(said, OK if (self.coop_upnp or {}).get('state') == 'open' else MUTED)
         threading.Thread(target=work, daemon=True).start()
 
     def coop_copy_public(self):
@@ -3332,6 +3318,24 @@ class Launcher:
     def coop_say(self, text, color=GOLD):
         self.ui_calls.put(lambda: self.status.configure(text=text, fg=color))
 
+    def coop_server_said(self, text='', color=CAUTION):
+        """A problem with the server, beside its state. Without TEXT the one before goes, and only that:
+        the line may hold something of the game's."""
+        def show():
+            if text or self.status.cget('text') == self.server_problem:
+                self.status.configure(text=text, fg=color)
+            self.server_problem = text
+        self.ui_calls.put(show)
+
+    def coop_show_server(self, state):
+        """The server's line in the bottom bar: whether it runs, and nothing else. '': nothing is hosted here."""
+        text, color = {'running': (_('Running', 'Работает'), OK),
+                       'starting': (_('Starting…', 'Запуск…'), MUTED),
+                       'stopped': (_('Not running', 'Не работает'), MUTED),
+                       'no_backend': (_(bbport_coop.NO_BACKEND_TEXT), CAUTION)}.get(state, ('', MUTED))
+        self.coop_server_line.configure(text=text and _('Co-op Server: {}', 'Сервер кооператива: {}').format(text),
+                                        fg=color)
+
     def coop_start_servers(self):
         if not bbport_coop.valid_ip(self.coop.get('host_ip', '')):
             self.messagebox.showerror('Bloodborne', _("Type the host's IP address first (yours, as the guests reach you).",
@@ -3343,7 +3347,8 @@ class Launcher:
                                                       'IP хоста — не адрес этого ПК: чтобы стать хостом, введите '
                                                       'свой (по которому вас видят другие).'))
             return
-        self.coop_server_line.configure(text=_('Starting…', 'Запуск…'), fg=MUTED)
+        self.coop_show_server('starting')
+        self.coop_server_said()
         host_ip = self.coop['host_ip']
         self.server_starting = True
         self.show_server_button(True)
@@ -3355,21 +3360,20 @@ class Launcher:
             except Exception as error:  # noqa: BLE001 - 2026-11-05: an error left the line on Starting… for good
                 import traceback
                 traceback.print_exc()
-                said = [_('Start server stopped on an unexpected error: {}', 'Запуск сервера остановлен ошибкой: {}'
-                          ).format(f'{type(error).__name__}: {error}')]
+                said = _('Start server stopped on an unexpected error: {}', 'Запуск сервера остановлен ошибкой: {}'
+                         ).format(f'{type(error).__name__}: {error}')
             finally:
                 self.server_starting = False
             state = bbport_coop.server_state()
-            running = state != 'stopped'
-            text, color = {'running': (_('Running', 'Работает'), OK),
-                           'no_backend': (_(bbport_coop.NO_BACKEND_TEXT), CAUTION)}.get(
-                state, (_('Not running', 'Не работает'), BAD))
-            self.ui_calls.put(lambda: self.coop_server_line.configure(text=text, fg=color))
-            said = [_(line) for line in said]
-            if running and bbport_coop.wants_router(host_ip):
-                said.append(self.coop_open_router())
+            self.ui_calls.put(lambda: self.coop_show_server(state))
+            said = [_(said)] if said else []
+            if state != 'stopped' and bbport_coop.wants_router(host_ip):
+                router = self.coop_open_router()
+                # The address to give the friends is in How to connect; None: Stop server was pressed meanwhile.
+                if (self.coop_upnp or {'state': 'open'})['state'] != 'open':
+                    said.append(router)
             if said:
-                self.coop_say(' '.join(said), MUTED)
+                self.coop_server_said(' '.join(said))
         threading.Thread(target=work, daemon=True).start()
 
     def coop_open_router(self):
@@ -3407,6 +3411,8 @@ class Launcher:
                  'Radmin VPN или ручной проброс портов.')
 
     def coop_stop_servers(self):
+        self.coop_server_said()
+
         def work():
             if bbport_coop.wants_router(self.coop.get('host_ip', '')) or \
                     (getattr(self, 'coop_upnp', None) or {}).get('state') == 'open':
@@ -3417,10 +3423,9 @@ class Launcher:
                 self.coop_upnp = None
                 if self.coop_help is not None:
                     self.ui_calls.put(self.coop_help_refresh_public)
-            stopped = bbport_coop.stop_servers(PORT_DIR)
+            bbport_coop.stop_servers(PORT_DIR)
             self.ui_calls.put(lambda: self.show_server_button(False))
-            self.ui_calls.put(lambda: self.coop_server_line.configure(
-                text=_('Stopped ({})', 'Остановлен ({})').format(stopped), fg=MUTED))
+            self.ui_calls.put(lambda: self.coop_show_server('stopped'))
         threading.Thread(target=work, daemon=True).start()
 
     def coop_watch_server(self):
@@ -3434,17 +3439,11 @@ class Launcher:
     def coop_check_server(self):
         try:
             state = bbport_coop.server_state()
-            if state == 'running':
-                text, color = _('Running', 'Работает'), OK
-            elif state == 'no_backend':
-                text, color = _(bbport_coop.NO_BACKEND_TEXT), CAUTION
-            elif bbport_coop.is_this_pc(self.coop.get('host_ip', '')):
-                text, color = _('Not running: press Start server to host',
-                                'Не работает: чтобы стать хостом, нажмите «Запустить сервер»'), CAUTION
-            else:
-                text, color = '', MUTED  # a guest's server is the host's
+            shown = state
+            if state == 'stopped' and not bbport_coop.is_this_pc(self.coop.get('host_ip', '')):
+                shown = ''  # a guest's server is the host's
             if not self.server_starting:
-                self.ui_calls.put(lambda: self.coop_server_line.configure(text=text, fg=color))
+                self.ui_calls.put(lambda: self.coop_show_server(shown))
                 self.ui_calls.put(lambda: self.show_server_button(state != 'stopped'))
         finally:
             self.server_checking = False
@@ -3454,8 +3453,11 @@ class Launcher:
         host = bbport_coop.is_this_pc(self.coop.get('host_ip', ''))
         if bbport_coop.firewall_ready(PORT_DIR, host):
             return True
-        self.coop_say(_('Windows asks to let co-op through its firewall…', 'Windows спрашивает разрешение брандмауэра…'))
-        if not bbport_coop.allow_through_firewall(PORT_DIR, host):
+        self.coop_server_said(_('Windows asks to let co-op through its firewall…',
+                                'Windows спрашивает разрешение брандмауэра…'), GOLD)
+        allowed = bbport_coop.allow_through_firewall(PORT_DIR, host)
+        self.coop_server_said()
+        if not allowed:
             return False
         for _i in range(20):
             time.sleep(0.5)
@@ -4436,20 +4438,8 @@ class Launcher:
                 label.grid_remove()
         if not self.process and not self.installing:
             self.play_button.configure(state='normal' if info else 'disabled')
-            self.status.configure(text=self.summary() if info else _('Choose the game folder first.',
-                                                                     'Сначала выберите папку игры.'), fg=MUTED)
-
-    def summary(self):
-        fps = dict(FPS_MODES).get(self.var('fps_mode', 'app').get(), ('?',))
-        info = self.coop_game_info() if COOP_INSTALL else game_info(self.var('game_dir', 'app').get())
-        if info and info[1] != PATCH_VERSION:
-            fps = ('30 FPS',)
-        upscaler = dict(UPSCALERS).get(self.var('upscaler', 'ini').get(), ('?',))[0].split(' (')[0]
-        output = self.var('output_res', 'ini').get().replace('x', ' × ')
-        parts = [_(*fps).split(' (')[0], upscaler, output]
-        if not COOP_INSTALL:  # there it is always co-op
-            parts.append(_('Online') if self.var('online', 'app').get() else _('Offline'))
-        return '  ·  '.join(parts)
+            self.status.configure(text='' if info else _('Choose the game folder first.',
+                                                         'Сначала выберите папку игры.'), fg=CAUTION)
 
     def check_upscalers(self, tool=None):
         """What each upscaler needs of this PC (bb-gpu-capabilities --upscalers); unknown (every upscaler
@@ -4829,7 +4819,7 @@ class Launcher:
                     if game_is_up(item):  # mods, patches and shaders are prepared; the window exists
                         self.run_up = True
                         self.set_running(True)
-                        self.status.configure(text=_('The game is running.', 'Игра запущена.'), fg=GOLD)
+                        self.status.configure(text='')  # the Stop button says that it runs
                         if self.app.get('close_on_play') and not self.close_scheduled:  # both GAME_UP_LINES arrive
                             self.close_scheduled = True
                             self.coop_release_server()  # the server stays for the game, then stops
@@ -5317,12 +5307,19 @@ class Launcher:
     # --- updates of the co-op release (Kaniel 2026-10-16) ----------------------------------------
 
     def coop_check_now(self):
-        """The side column's Check for updates: says on the status line what it found."""
+        """The side column's Check for updates: what it found shows under it."""
         if self.updating:
             return
         self.side.set_checking(True)
-        self.status.configure(text=_('Checking for updates…'), fg=MUTED)
+        self.update_say(_('Checking for updates…'))
         threading.Thread(target=self.coop_check_update, args=(True,), daemon=True).start()
+
+    def update_say(self, text='', color=MUTED, seconds=0):
+        """What the update has to say, under the version in the side column; for SECONDS, or until the next."""
+        self.side.set_note(text, color)
+        if self.update_note_job:
+            self.root.after_cancel(self.update_note_job)
+        self.update_note_job = self.root.after(seconds * 1000, self.update_say) if seconds else None
 
     def coop_check_update(self, manual=False, auto=False):
         """Helper thread: the newest release of this repository (every release, pre-releases too); a newer
@@ -5340,14 +5337,14 @@ class Launcher:
                 if manual:
                     text = _('Could not check for updates: {}', 'Не удалось проверить обновления: {}').format(failure)
                     self.update_line.configure(text=text, fg=BAD)
-                    self.status.configure(text=text, fg=BAD)
+                    self.update_say(text, BAD, seconds=20)
                 return
             if not release:
                 if manual:
                     text = (_('You have the latest version.', 'У вас последняя версия.') if current else
                             _('This build has no release version.', 'У этой сборки нет версии релиза.'))
                     self.update_line.configure(text=text, fg=MUTED)
-                    self.status.configure(text=text, fg=MUTED)
+                    self.update_say(text, OK if current else MUTED, seconds=8)
                 return
             self.update_release = release
             text = _('Update to v{}', 'Обновить до v{}').format(release['version'])
@@ -5355,8 +5352,7 @@ class Launcher:
             self.show_update_button()
             self.update_line.configure(text=_('Version {} is available.', 'Доступна версия {}.').format(
                 release['version']), fg=GOLD)
-            if manual:
-                self.status.configure(text=self.update_line.cget('text'), fg=GOLD)
+            self.update_say(self.update_line.cget('text'), GOLD)
             if auto and self.var('auto_update', 'app').get() and not self.process:
                 self.coop_install_update()
         self.ui_calls.put(show)
@@ -5368,14 +5364,14 @@ class Launcher:
         if not release or self.updating:
             return
         if self.process:
-            self.status.configure(text=_('Close the game first: the update replaces its files.',
-                                         'Сначала закройте игру: обновление заменяет её файлы.'), fg=CAUTION)
+            self.update_say(_('Close the game first: the update replaces its files.',
+                              'Сначала закройте игру: обновление заменяет её файлы.'), CAUTION)
             return
         self.updating = True
         self.update_button.configure(state='disabled')
         self.play_button.configure(state='disabled')
         self.set_running(False, preparing=True)
-        self.status.configure(text=_('Downloading v{}…', 'Загрузка v{}…').format(release['version']), fg=GOLD)
+        self.update_say(_('Downloading v{}…', 'Загрузка v{}…').format(release['version']), GOLD)
         # The card says what is going on until the setup's own window takes over (Kaniel 2026-10-20: the
         # launcher seemed gone during an update).
         self.show_install_card(_('Updating to v{}', 'Обновление до v{}').format(release['version']),
@@ -5384,8 +5380,8 @@ class Launcher:
         def progress(fraction):
             def show():
                 self.install_bar.set(fraction)
-                self.status.configure(text=_('Downloading v{}… {}%', 'Загрузка v{}… {}%').format(
-                    release['version'], int(fraction * 100)))
+                self.update_say(_('Downloading v{}… {}%', 'Загрузка v{}… {}%').format(
+                    release['version'], int(fraction * 100)), GOLD)
             self.ui_calls.put(show)
 
         def work():
@@ -5412,7 +5408,7 @@ class Launcher:
         self.hide_install_card()
         self.update_button.configure(state='normal')
         self.play_button.configure(state='normal')
-        self.status.configure(text=_('The update failed: {}', 'Обновление не удалось: {}').format(error), fg=BAD)
+        self.update_say(_('The update failed: {}', 'Обновление не удалось: {}').format(error), BAD)
 
     def coop_run_setup(self, setup):
         try:
@@ -5421,8 +5417,7 @@ class Launcher:
         except OSError as error:
             self.coop_update_failed(error)
             return
-        self.status.configure(text=_('Installing the update; the launcher opens again when it is done…',
-                                     'Установка обновления; лаунчер откроется снова, когда она закончится…'), fg=GOLD)
+        self.update_say()
         self.install_bar.set(1.0)
         self.install_detail.configure(text=update_install_note())
         # the setup's window (bbport_coop.setup_command: /SILENT shows its progress) is up before this one goes

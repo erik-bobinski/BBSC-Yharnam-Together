@@ -174,6 +174,12 @@ class SameWordsTests(unittest.TestCase):
                 if name not in ('do', 'look' if widget is window.Button else ''):  # a function stays here
                     self.assertIn(name, fields, f'{widget.__name__}: {option}')
 
+    def test_the_layer_that_turns_the_wheel_has_its_place(self):
+        """2026-12-27: it had none and lay below the page; each notch jumped (cargo test --features pictures
+        turns a wheel, but no CI job runs it)."""
+        glide = (ROOT / 'launcher-ui' / 'src' / 'scroll.rs').read_text(encoding='utf-8').split('pub fn glide(', 1)[1]
+        self.assertRegex(glide, r'\.absolute\(\)\s*\.top_0\(\)\s*\.left_0\(\)\s*\.size_full\(\)')
+
     def test_the_window_has_every_order_colour_and_text_style(self):
         launcher = (ROOT / 'launcher' / 'bbport_launcher_win.py').read_text(encoding='utf-8')
         orders = set(re.findall(r"\.(?:order|ask)\('(\w+)'", launcher + (ROOT / 'launcher' / 'bbport_window.py').read_text(

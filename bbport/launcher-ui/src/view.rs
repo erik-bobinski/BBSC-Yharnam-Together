@@ -2,19 +2,27 @@
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, ClickEvent, ClipboardItem, Context, Div, Entity,
-    FocusHandle, FontWeight, HighlightStyle, Hsla, Image, ImageFormat, KeyDownEvent, MouseButton, ObjectFit, PathPromptOptions, Pixels,
-    ScrollHandle, SharedString, Stateful, StyledText, TimedTransformation, Transformation, UniformListScrollHandle, Window, anchored,
+    FocusHandle, FontWeight, HighlightStyle, Hsla, Image, ImageFormat, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, PathPromptOptions, Pixels, Point, SharedString, Stateful, StyledText, TimedTransformation, Transformation, UniformListScrollHandle, Window, anchored,
     canvas, deferred, div, ease_out_quint, img, linear_color_stop, linear_gradient, percentage, point, prelude::*, px, svg,
     uniform_list,
 };
 use serde_json::json;
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc, time::Duration, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ops::Range,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     field::{Field, FieldEvent},
     link::Link,
     night::{self, Stage},
-    scroll::{Scroller, scroller},
+    scroll::{Scroller, glide, scroller},
+    select::{Key, QUESTION, Texts},
     theme::{self, colour, fade, text_style, veil},
     tree::{Id, Message, Node, Nodes, Order, Place, Props, Spot, Value},
 };
@@ -29,11 +37,13 @@ struct Question {
     text: SharedString,
     buttons: Vec<SharedString>,
     focus: FocusHandle,
+    scroll: Scroller,
 }
 
 struct LogText {
     lines: Rc<RefCell<Vec<SharedString>>>,
     scroll: UniformListScrollHandle,
+    wheel: Scroller,
 }
 
 pub struct Launcher {
@@ -48,7 +58,7 @@ pub struct Launcher {
     places: Rc<RefCell<HashMap<Id, Bounds<Pixels>>>>,
     /// The open dropdown and the choice the keyboard is on.
     open: Option<(Id, usize)>,
-    open_scroll: ScrollHandle,
+    open_scroll: Scroller,
     /// When a switch was last flipped: only then its knob slides.
     flipped: HashMap<Id, Instant>,
     /// What a slider being dragged sends, and how many it sent.
@@ -58,6 +68,13 @@ pub struct Launcher {
     capture: bool,
     animate: bool,
     focused_field: Option<Id>,
+    /// The launcher as a whole: it has the keyboard while nothing in it does (Tab, Escape, Ctrl+C).
+    keys: FocusHandle,
+    texts: Texts,
+    /// While drawing: the region of the texts (select.rs); None on a control, whose text cannot be marked.
+    region: Cell<Option<Id>>,
+    /// The page follows a mark that is pulled over its edge: when it last moved.
+    pulled: Option<Instant>,
     banner: Arc<Image>,
     emblem: Arc<Image>,
 }
@@ -130,7 +147,10 @@ fn tip<E: StatefulInteractiveElement>(element: E, text: &SharedString) -> E {
 }
 
 impl Launcher {
-    pub fn new(link: Link, stage: Stage, _cx: &mut Context<Self>) -> Self {
+    pub fn new(link: Link, stage: Stage, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let keys = cx.focus_handle();
+        window.focus(&keys, cx);
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.keys.clone(), cx)).detach();
         let picture = |format, bytes: &[u8]| Arc::new(Image::from_bytes(format, bytes.to_vec()));
         Self {
             link,
@@ -142,7 +162,7 @@ impl Launcher {
             logs: HashMap::new(),
             places: Rc::default(),
             open: None,
-            open_scroll: ScrollHandle::new(),
+            open_scroll: Scroller::default(),
             flipped: HashMap::new(),
             slides: HashMap::new(),
             dragging: None,
@@ -150,6 +170,10 @@ impl Launcher {
             capture: false,
             animate: true,
             focused_field: None,
+            keys,
+            texts: Texts::default(),
+            region: Cell::new(Some(0)),
+            pulled: None,
             banner: picture(ImageFormat::Jpeg, include_bytes!("../../launcher/art/home-banner.jpg")),
             emblem: picture(ImageFormat::Png, include_bytes!("../../launcher/bloodborne.png")),
         }
@@ -207,10 +231,12 @@ impl Launcher {
                 });
             }
             "log" => {
-                let log = self.logs.entry(id).or_insert_with(|| LogText {
-                    lines: Rc::new(RefCell::new(vec![SharedString::default()])),
-                    scroll: UniformListScrollHandle::new(),
+                let log = self.logs.entry(id).or_insert_with(|| {
+                    let scroll = UniformListScrollHandle::new();
+                    let wheel = Scroller::of(scroll.0.borrow().base_handle.clone());
+                    LogText { lines: Rc::new(RefCell::new(vec![SharedString::default()])), scroll, wheel }
                 });
+                let follows = props.clear || log.scroll.is_scrolled_to_end().unwrap_or(true);
                 let mut lines = log.lines.borrow_mut();
                 if props.clear {
                     *lines = vec![SharedString::default()];
@@ -223,7 +249,8 @@ impl Launcher {
                 let extra = lines.len().saturating_sub(20_000);
                 lines.drain(..extra);
                 let last = lines.len() - 1;
-                if !node.add.is_empty() {
+                if follows && !node.add.is_empty() {
+                    log.wheel.rest();
                     log.scroll.scroll_to_item(last, gpui::ScrollStrategy::Bottom);
                 }
             }
@@ -234,6 +261,9 @@ impl Launcher {
                 }
                 if node.kind == "play" && props.off {
                     self.stage.calling.set(false);
+                }
+                if node.kind == "list" {
+                    self.scrolls.entry(id).or_default();
                 }
             }
             "scroll" => {
@@ -278,6 +308,7 @@ impl Launcher {
                     text: text.into(),
                     buttons: buttons.into_iter().map(SharedString::from).collect(),
                     focus,
+                    scroll: Scroller::default(),
                 });
             }
             Order::Folder { id, title } => self.ask_path(id, title, true, cx),
@@ -368,7 +399,7 @@ impl Launcher {
         }
         match self.questions.last() {
             Some(next) => window.focus(&next.focus.clone(), cx),
-            None => window.blur(cx),
+            None => window.focus(&self.keys.clone(), cx),
         }
         cx.notify();
     }
@@ -384,6 +415,99 @@ impl Launcher {
             self.link.send(json!({"ev": "pick", "id": id, "at": at}));
         }
         cx.notify();
+    }
+
+    // ---- text to mark and copy -------------------------------------------------------------------
+
+    /// What DRAW draws has its texts in REGION.
+    fn within<T>(&self, region: Option<Id>, draw: impl FnOnce() -> T) -> T {
+        let around = self.region.replace(region);
+        let drawn = draw();
+        self.region.set(around);
+        drawn
+    }
+
+    /// TEXT in ELEMENT, with parts of another LOOK; on a control it is only drawn.
+    fn words<E: InteractiveElement + ParentElement + Styled>(
+        &self, element: E, key: Key, text: SharedString, look: Vec<(Range<usize>, HighlightStyle)>, cx: &Context<Self>,
+    ) -> E {
+        let Some(region) = self.region.get().filter(|_| !text.is_empty()) else {
+            return element.child(StyledText::new(text).with_highlights(look));
+        };
+        element.cursor_text().children(self.texts.draw(region, key, text, look))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event, window, cx| this.mark(key, event, window, cx)))
+    }
+
+    fn mark(&mut self, key: Key, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_field.is_some() {
+            window.focus(&self.keys.clone(), cx); // Ctrl+C is for the marked text now
+        }
+        self.texts.press(key, event.position, event.click_count, event.modifiers.shift);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn log_lines(&self) -> impl Fn(Id) -> Option<Vec<SharedString>> {
+        |id| self.logs.get(&id).map(|log| log.lines.borrow().clone())
+    }
+
+    /// Ctrl+C; whether something was marked.
+    fn copy_marked(&self, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.texts.marked(self.log_lines()) else { return false };
+        if cfg!(feature = "pictures") {
+            eprintln!("copied {text:?}"); // a test leaves the player's clipboard alone
+        } else {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        true
+    }
+
+    /// While the mouse is held: the mark goes along with it, wherever it is.
+    fn marking(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let (moved, up) = (cx.entity(), cx.entity());
+        canvas(|_, _, _| (), move |_, _, window, _| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    moved.update(cx, |this, cx| {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            this.texts.release();
+                        } else if this.pulled.is_none() {
+                            this.pull(event.position, window, cx);
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    up.update(cx, |this, cx| {
+                        this.texts.release();
+                        cx.notify();
+                    });
+                }
+            });
+        }).absolute().size_0()
+    }
+
+    /// The mark goes to POSITION; over the page's edge the page moves on, the faster the further out.
+    fn pull(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let last = self.pulled.take();
+        let Some(region) = self.texts.held() else { return };
+        self.texts.reach(position);
+        let page = match region {
+            QUESTION => self.questions.last().map(|question| &question.scroll),
+            _ => self.scrolls.get(&region).or(self.logs.get(&region).map(|log| &log.wheel)),
+        };
+        let past = page.map_or(px(0.), |page| page.past(position));
+        if let Some(page) = page.filter(|_| past != px(0.)) {
+            let now = Instant::now();
+            page.push(past * 10. * last.map_or(0., |last| now.duration_since(last).as_secs_f32().min(0.05)));
+            self.pulled = Some(now);
+            cx.on_next_frame(window, |this, window, cx| {
+                this.pull(window.mouse_position(), window, cx);
+                cx.notify();
+            });
+        }
     }
 
     // ---- layout ----------------------------------------------------------------------------------
@@ -568,12 +692,12 @@ impl Launcher {
             "entry" => self.entry(node, wide, cx),
             "combo" => self.combo(node, wide, cx),
             "list" => self.list(node, cx),
-            "log" => self.log(node),
+            "log" => self.log(node, cx),
             "tabs" => self.tabs(node, cx),
             "side" => self.side(node, cx),
-            "banner" => self.banner(node),
+            "banner" => self.banner(node, cx),
             "status" => self.status(node),
-            "line" => self.line(node),
+            "line" => self.line(node, cx),
             "gem" => self.gem(node, cx),
             "spinner" => turning(node.props.w.max(14.), theme::LANTERN).into_any_element(),
             "rule" => div().h(px(1.)).w_full().bg(linear_gradient(
@@ -583,7 +707,7 @@ impl Launcher {
             )).into_any_element(),
             "bar" => self.bar(node),
             "scroll" => {
-                let content = self.kids(node, cx).w_full().pb(px(12.));
+                let content = self.within(Some(node.id), || self.kids(node, cx)).w_full().pb(px(12.));
                 scroller(&self.scrolls[&node.id], node.id, self.open.is_none(), content).into_any_element()
             }
             _ => return self.frame(node, wide, tall, cx),
@@ -599,7 +723,8 @@ impl Launcher {
         if props.look == "cover" {
             let kids: Vec<AnyElement> = node.kids.iter().filter_map(|id| self.nodes.get(id)).map(|kid| {
                 let width = if let Some(Place::Place(spot)) = &kid.place { spot.width } else { 0. };
-                div().w(px(width)).max_w_full().child(self.draw(kid, true, false, cx)).into_any_element()
+                let kid = self.within(Some(node.id), || self.draw(kid, true, false, cx));
+                div().w(px(width)).max_w_full().child(kid).into_any_element()
             }).collect();
             let content = div().w_full().min_h_full().flex().flex_col().items_center().justify_center()
                 .px(px(24.)).pt(px(CAPTION + 6.)).pb(px(24.)).children(kids);
@@ -612,7 +737,12 @@ impl Launcher {
             ));
             return div().size_full().occlude().relative().bg(theme::INK).child(picture).child(dusk).child(scroller(&self.scrolls[&node.id], node.id, self.open.is_none(), content)).into_any_element();
         }
-        let mut element = self.kids(node, cx);
+        let region = match props.look.as_str() {
+            _ if props.click => None,
+            "footer" => Some(node.id),
+            _ => self.region.get(),
+        };
+        let mut element = self.within(region, || self.kids(node, cx));
         if wide {
             element = element.w_full();
         }
@@ -664,13 +794,15 @@ impl Launcher {
             // Two lines at most, the rest in the note under the pointer.
             element = element.line_clamp(2);
         }
-        let element = match props.t.char_indices().nth(props.lead).filter(|_| props.lead > 0) {
-            Some((end, _)) => {
-                let bold = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), color: Some(theme::BRIGHT.into()), ..Default::default() };
-                element.text_color(theme::SOFT).child(StyledText::new(props.t.clone()).with_highlights([(0..end, bold)]))
-            }
-            None => element.child(props.t.clone()),
-        };
+        let lead = props.t.char_indices().nth(props.lead).filter(|_| props.lead > 0).map(|(end, _)| {
+            let bold = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), color: Some(theme::BRIGHT.into()), ..Default::default() };
+            (0..end, bold)
+        });
+        if lead.is_some() {
+            element = element.text_color(theme::SOFT);
+        }
+        let region = self.region.get().filter(|_| !props.click);
+        let element = self.within(region, || self.words(element, (id, 0), props.t.clone(), lead.into_iter().collect(), cx));
         if !props.click && !props.one && props.tip.is_empty() {
             return element.into_any_element();
         }
@@ -865,8 +997,8 @@ impl Launcher {
     fn unfold(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.nodes.get(&id).map_or(0, |node| node.props.at.max(0) as usize);
         self.open = Some((id, at));
-        self.open_scroll = ScrollHandle::new();
-        self.open_scroll.scroll_to_item(at);
+        self.open_scroll = Scroller::default();
+        self.open_scroll.handle().scroll_to_item(at);
         if let Some(focus) = self.focus.get(&id).cloned() {
             window.focus(&focus, cx);
         }
@@ -881,7 +1013,8 @@ impl Launcher {
             (Some((open, at)), "down" | "up") if open == id && count > 0 => {
                 let at = if key == "down" { (at + 1).min(count - 1) } else { at.saturating_sub(1) };
                 self.open = Some((id, at));
-                self.open_scroll.scroll_to_item(at);
+                self.open_scroll.rest();
+                self.open_scroll.handle().scroll_to_item(at);
                 cx.notify();
             }
             (Some((open, at)), "space" | "enter") if open == id => self.pick(id, at, cx),
@@ -923,8 +1056,8 @@ impl Launcher {
     fn choices(&self, node: &Node, at: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
         let (id, props) = (node.id, &node.props);
         let width = self.places.borrow().get(&id).map_or(px(200.), |bounds| bounds.size.width);
-        let list = styled(div().id("choices"), "body").occlude().min_w(width).max_w(px(640.)).max_h(px(340.)).mt(px(6.))
-            .p(px(5.)).flex().flex_col().overflow_y_scroll().track_scroll(&self.open_scroll).rounded(px(10.))
+        let list = styled(div().id("choices"), "body").occlude().min_w(width).max_w(px(640.)).max_h(px(340.))
+            .p(px(5.)).flex().flex_col().overflow_y_scroll().track_scroll(self.open_scroll.handle()).rounded(px(10.))
             .bg(theme::CARD_HIGH).border_1().border_color(veil(0.16))
             .shadow(vec![shadow(fade(theme::INK, 0.7), 10., 30.)])
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -945,15 +1078,18 @@ impl Launcher {
                     .hover(|style| style.bg(fade(theme::LANTERN, 0.22)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(id, index, cx)))
             }));
-        div().absolute().top_full().left(px(-1.)).child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(list)).with_priority(3))
+        div().absolute().top_full().left(px(-1.)).child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(
+            div().relative().mt(px(6.)).child(list).child(glide(&self.open_scroll, true)),
+        )).with_priority(3))
     }
 
     fn list(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let (id, props) = (node.id, &node.props);
         let rows = props.rows.max(4) as f32;
-        let element = styled(div().id(id), "body").w_full().h(px(rows * 32. + 12.)).p(px(5.)).flex().flex_col()
-            .overflow_y_scroll().rounded(px(10.)).border_1().border_color(veil(0.12)).bg(theme::FIELD);
-        self.pressable(id, element)
+        let wheel = &self.scrolls[&id];
+        let element = styled(div().id(id), "body").size_full().p(px(5.)).flex().flex_col()
+            .overflow_y_scroll().track_scroll(wheel.handle()).rounded(px(10.)).border_1().border_color(veil(0.12)).bg(theme::FIELD);
+        let element = self.pressable(id, element)
             .children(props.items.iter().enumerate().map(|(index, item)| {
                 let chosen = index as i64 == props.at;
                 div().id(index).flex().flex_none().items_center().h(px(32.)).px(px(10.)).rounded(px(6.)).cursor_pointer()
@@ -973,19 +1109,24 @@ impl Launcher {
                 if at >= 0 && (at as usize) < props.items.len() {
                     this.pick(id, at as usize, cx);
                 }
-            }))
-            .into_any_element()
+            }));
+        div().relative().w_full().h(px(rows * 32. + 12.)).child(element).child(glide(wheel, self.open.is_none())).into_any_element()
     }
 
-    fn log(&self, node: &Node) -> AnyElement {
-        let Some(log) = self.logs.get(&node.id) else { return div().into_any_element() };
-        let lines = log.lines.clone();
-        let count = lines.borrow().len();
-        let list = uniform_list(("log", node.id), count, move |range, _, _| {
-            lines.borrow()[range].iter().map(|line| div().whitespace_nowrap().child(line.clone())).collect::<Vec<_>>()
-        });
+    fn log(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
+        let id = node.id;
+        let Some(log) = self.logs.get(&id) else { return div().into_any_element() };
+        let count = log.lines.borrow().len();
+        let list = uniform_list(("log", id), count, cx.processor(move |this, range: Range<usize>, _, cx| {
+            let Some(lines) = this.logs.get(&id).map(|log| log.lines.borrow()[range.clone()].to_vec()) else { return vec![] };
+            range.zip(lines).map(|(at, line)| {
+                this.within(Some(id), || this.words(div().relative().whitespace_nowrap(), (id, at), line, vec![], cx))
+            }).collect()
+        }));
         styled(div(), "mono").size_full().p(px(14.)).rounded(px(12.)).border_1().border_color(veil(0.08)).bg(theme::FIELD)
-            .text_color(theme::hex(0xcac4d2)).child(list.track_scroll(&log.scroll).size_full()).into_any_element()
+            .text_color(theme::hex(0xcac4d2)).child(
+                div().relative().size_full().child(list.track_scroll(&log.scroll).size_full()).child(glide(&log.wheel, self.open.is_none())),
+            ).into_any_element()
     }
 
     fn tabs(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
@@ -1017,12 +1158,15 @@ impl Launcher {
 
     fn side(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let (id, props) = (node.id, &node.props);
+        let words = |element, part, text: &str| {
+            self.within(Some(id), || self.words(element, (id, part), SharedString::from(text.to_owned()), vec![], cx))
+        };
         div().w(px(night::WIDTH)).flex_none().h_full().flex().flex_col().items_center().pt(px(26.))
             .child(img(self.emblem.clone()).size(px(86.)))
-            .child(styled(div(), "h1").mt(px(8.)).text_size(px(31.)).text_color(theme::hex(0xf6efe2)).child("BLOODBORNE"))
-            .child(styled(div(), "small").mt(px(1.)).text_color(theme::GOLD).child("syan’s Better Co-op"))
+            .child(words(styled(div(), "h1").mt(px(8.)).text_size(px(31.)).text_color(theme::hex(0xf6efe2)), 0, "BLOODBORNE"))
+            .child(words(styled(div(), "small").mt(px(1.)).text_color(theme::GOLD), 1, "syan’s Better Co-op"))
             .child(self.version(id, props, cx))
-            .child(styled(div(), "small").mt(px(6.)).text_size(px(11.)).text_color(theme::MUTED).child(props.info.clone()))
+            .child(words(self.under_version(props), 2, if props.hint.is_empty() { &props.info } else { &props.hint }))
             .child(div().w_full().mt(px(20.)).px(px(18.)).flex().flex_col().gap(px(4.)).children(
                 props.items.iter().enumerate().map(|(index, title)| {
                     let chosen = index as i64 == props.at;
@@ -1061,7 +1205,18 @@ impl Launcher {
             .into_any_element()
     }
 
-    fn banner(&self, node: &Node) -> AnyElement {
+    /// The look of the game's version; while the update has something to say, that is there instead: the menu
+    /// stays where it is.
+    fn under_version(&self, props: &Props) -> Div {
+        let line = styled(div(), "small").mt(px(6.)).max_w(px(264.));
+        if props.hint.is_empty() {
+            return line.text_size(px(11.)).text_color(theme::MUTED);
+        }
+        line.text_size(px(12.)).text_color(colour(&props.fg)).line_clamp(3)
+    }
+
+    fn banner(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
+        let words = |element, part, text: &SharedString| self.words(element, (node.id, part), text.clone(), vec![], cx);
         div().relative().w_full().h(px(236.)).overflow_hidden().rounded_t(px(12.))
             .child(img(self.banner.clone()).absolute().size_full().object_fit(ObjectFit::Cover).rounded_t(px(11.)))
             .child(div().absolute().size_full().rounded_t(px(11.)).bg(linear_gradient(
@@ -1076,8 +1231,8 @@ impl Launcher {
             )))
             .child(
                 div().absolute().left(px(34.)).right(px(34.)).bottom(px(22.)).flex().flex_col().gap(px(4.))
-                    .child(styled(div(), "small_bold").text_color(theme::GOLD).child(node.props.info.clone()))
-                    .child(styled(div(), "banner").text_color(theme::hex(0xfaf5ec)).child(node.props.t.clone())),
+                    .child(words(styled(div(), "small_bold").text_color(theme::GOLD), 0, &node.props.info))
+                    .child(words(styled(div(), "banner").text_color(theme::hex(0xfaf5ec)), 1, &node.props.t)),
             )
             .into_any_element()
     }
@@ -1099,7 +1254,7 @@ impl Launcher {
         tip(element, &props.tip).child(badge).into_any_element()
     }
 
-    fn line(&self, node: &Node) -> AnyElement {
+    fn line(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let props = &node.props;
         let mark = if props.busy {
             turning(14., theme::LANTERN).into_any_element()
@@ -1108,7 +1263,7 @@ impl Launcher {
         };
         styled(div(), "small").flex().w_full().gap(px(8.)).text_color(if props.state == "dim" { theme::MUTED } else { theme::TEXT })
             .child(div().h(px(18.5)).w(px(14.)).flex().flex_none().items_center().justify_center().child(mark))
-            .child(div().flex_1().min_w_0().child(props.t.clone()))
+            .child(self.words(div().flex_1().min_w_0(), (node.id, 0), props.t.clone(), vec![], cx))
             .into_any_element()
     }
 
@@ -1146,7 +1301,7 @@ impl Launcher {
 
     fn dialog(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let id = node.id;
-        let panel = self.panel().max_w(px(740.)).child(self.kids(node, cx).occlude());
+        let panel = self.panel().max_w(px(740.)).child(self.within(Some(id), || self.kids(node, cx)).occlude());
         let panel = self.arrive(panel, ("dialog", id), 16.);
         div().absolute().inset_0().occlude().bg(theme::scrim()).flex().items_center().justify_center().p(px(40.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1173,6 +1328,9 @@ impl Launcher {
             };
             button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(index, window, cx)))
         });
+        let words = |element, part, text: &SharedString| {
+            self.within(Some(QUESTION), || self.words(element, (QUESTION, part), text.clone(), vec![], cx))
+        };
         let panel = self.panel().w(px(500.)).max_w_full().p(px(24.)).flex().flex_col()
             .child(
                 div().flex().gap(px(16.)).min_h_0()
@@ -1180,9 +1338,12 @@ impl Launcher {
                         .child(icon(mark.0, 21., mark.1)))
                     .child(
                         div().flex_1().min_w_0().flex().flex_col()
-                            .child(styled(div(), "h2").text_color(theme::hex(0xfaf5ec)).child(question.title.clone()))
-                            .child(styled(div().id("text"), "body").mt(px(6.)).max_h(px(380.)).overflow_y_scroll()
-                                .text_color(theme::TEXT).child(question.text.clone())),
+                            .child(words(styled(div(), "h2").text_color(theme::hex(0xfaf5ec)), 0, &question.title))
+                            .child(div().relative().mt(px(6.)).child(
+                                styled(div().id("text"), "body").max_h(px(380.)).overflow_y_scroll()
+                                    .track_scroll(question.scroll.handle()).text_color(theme::TEXT)
+                                    .child(words(div(), 1, &question.text)),
+                            ).child(glide(&question.scroll, true))),
                     ),
             )
             .child(div().flex().justify_end().gap(px(10.)).mt(px(22.)).children(buttons));
@@ -1222,6 +1383,7 @@ impl Render for Launcher {
         #[cfg(feature = "pictures")]
         let begun = Instant::now();
         self.focused_field = self.fields.iter().find(|(_, field)| field.read(cx).focus.is_focused(window)).map(|(id, _)| *id);
+        self.texts.begin();
         let content = match self.nodes.get(&0) {
             Some(root) => self.kids(root, cx).size_full(),
             // The logic takes a moment to start: the night is there already.
@@ -1231,6 +1393,7 @@ impl Render for Launcher {
         night::frames::count("page drawn", begun);
         let capture = self.capture;
         styled(div().id("launcher"), "body")
+            .track_focus(&self.keys)
             .size_full()
             .text_color(theme::TEXT)
             .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -1244,10 +1407,25 @@ impl Render for Launcher {
                         cx.stop_propagation();
                     }
                     "escape" if this.questions.is_empty() => this.escape(cx),
+                    "c" if event.keystroke.modifiers.control && this.focused_field.is_none() => {
+                        if this.copy_marked(cx) {
+                            cx.stop_propagation();
+                        }
+                    }
+                    "a" if event.keystroke.modifiers.control && this.focused_field.is_none() => {
+                        this.texts.all(this.log_lines());
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
                     _ => {}
                 }
             }))
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Left && !event.modifiers.shift && this.texts.clear() {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if let Some(id) = this.dragging {
                     if event.pressed_button == Some(MouseButton::Left) {
                         this.slide(id, event.position.x, cx);
@@ -1271,6 +1449,7 @@ impl Render for Launcher {
                     }
                 }).absolute().size_full())
             })
+            .when(self.texts.held().is_some(), |element| element.child(self.marking(cx)))
             .child(content)
             .children(self.questions.last().map(|question| self.question(question, cx)))
     }

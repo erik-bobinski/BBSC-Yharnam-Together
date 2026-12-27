@@ -257,7 +257,6 @@ class CoopSettingsTests(unittest.TestCase):
         # Kaniel 2026-11-05: once done, the page is settings, not the setup again: Done on every tab, no
         # Back or Next, and any tab can be picked.
         self.assertEqual(self.app.coop_step, 0)
-        self.assertIn('pick a tab', self.app.coop_intro.cget('text'))
         self.assertTrue(self.app.coop_done.winfo_ismapped(), 'Done on the first tab')
         self.assertFalse(self.app.coop_next.winfo_ismapped(), 'no Next once set up')
         self.assertFalse(self.app.coop_back.winfo_ismapped())
@@ -267,7 +266,6 @@ class CoopSettingsTests(unittest.TestCase):
         self.assertFalse(self.app.coop_back.winfo_ismapped(), 'no Back once set up')
         # Kaniel 2026-11-05, 2026-11-11: the team's leader sets the enemies and travel rules in the game,
         # on the public server and on a local one: the same two tabs on both.
-        self.assertIn('team screen', self.app.coop_intro.cget('text'))
         with mock.patch.object(bbport_coop, 'is_signed_in_global', return_value=True):
             self.app.coop_vars['server_type'].set('global')
             self.app.coop_changed()
@@ -275,7 +273,6 @@ class CoopSettingsTests(unittest.TestCase):
             self.assertEqual(self.app.coop_step, 1)
             self.assertEqual(len(self.app.coop_tabs.tabs), 2)
             self.assertTrue(self.app.coop_tabs.winfo_ismapped())
-            self.assertIn('team screen', self.app.coop_intro.cget('text'))
             self.app.coop_vars['server_type'].set('local')
             self.app.coop_changed()
             self.settle()
@@ -318,24 +315,56 @@ class CoopSettingsTests(unittest.TestCase):
             with mock.patch.object(bbport_coop, 'server_state', return_value='running'):
                 self.app.coop_check_server()
                 self.settle()
-            self.assertEqual(self.app.coop_server_line.cget('text'), 'Running')
+            self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: Running')
+            self.assertEqual(self.app.coop_server_line.cget('fg'), launcher.OK)
             self.assertTrue(self.app.server_stop.winfo_ismapped() and not self.app.server_start.winfo_ismapped())
             # 2026-10-22: the server ran while nothing answered the game's port 20443, and the host's
             # game failed to acquire the server information under a green "Running".
             with mock.patch.object(bbport_coop, 'server_state', return_value='no_backend'):
                 self.app.coop_check_server()
                 self.settle()
-            self.assertEqual(self.app.coop_server_line.cget('text'), bbport_coop.NO_BACKEND_TEXT)
+            self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: ' + bbport_coop.NO_BACKEND_TEXT)
             with mock.patch.object(bbport_coop, 'server_state', return_value='stopped'):
                 self.app.coop_check_server()
                 self.settle()
-            self.assertEqual(self.app.coop_server_line.cget('text'), 'Not running: press Start server to host')
+            self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: Not running')
             self.assertTrue(self.app.server_start.winfo_ismapped() and not self.app.server_stop.winfo_ismapped())
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=False), \
                 mock.patch.object(bbport_coop, 'server_state', return_value='stopped'):
             self.app.coop_check_server()
             self.settle()
         self.assertEqual(self.app.coop_server_line.cget('text'), '', "a guest's server is the host's")
+
+    def test_starting_and_stopping_the_server_leaves_only_its_state(self):
+        """2026-12-27: "Started the co-op server." stayed beside "Not running" after Stop server."""
+        self.app.coop['host_ip'] = '26.1.2.3'
+        self.app.status.configure(text='')
+        states = mock.patch.object(bbport_coop, 'server_state', return_value='running')
+        with mock.patch.object(bbport_coop, 'is_this_pc', return_value=True), states as state, \
+                mock.patch.object(bbport_coop, 'start_servers', return_value='') as start, \
+                mock.patch.object(bbport_coop, 'stop_servers', return_value=1), \
+                mock.patch.object(self.app, 'coop_firewall', return_value=True):
+            self.app.coop_start_servers()
+            self.settle(0.6)
+            self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: Running')
+            self.assertEqual(self.app.status.cget('text'), '')
+            state.return_value = 'stopped'
+            self.app.coop_stop_servers()
+            self.settle(0.6)
+            self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: Not running')
+            self.assertEqual(self.app.status.cget('text'), '')
+            # What went wrong is said, until the next press; what the game says there is left alone.
+            start.return_value = 'The co-op server did not start (log: x).'
+            self.app.coop_start_servers()
+            self.settle(0.6)
+            self.assertIn('did not start', self.app.status.cget('text'))
+            self.app.coop_stop_servers()
+            self.settle(0.6)
+            self.assertEqual(self.app.status.cget('text'), '')
+            self.app.status.configure(text='Could not start: x')
+            self.app.coop_stop_servers()
+            self.settle(0.6)
+            self.assertEqual(self.app.status.cget('text'), 'Could not start: x')
 
     def test_start_server_opens_the_router_and_the_help_shows_the_internet_address(self):
         """UPnP (Kaniel 2026-10-21): without a VPN, Start server asks the router to open the ports and says
@@ -344,14 +373,14 @@ class CoopSettingsTests(unittest.TestCase):
         self.settle()
         opened = {'state': 'open', 'public': '203.0.113.7', 'local': '192.168.4.25', 'failed': []}
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=True), \
-                mock.patch.object(bbport_coop, 'start_servers', return_value=[]), \
+                mock.patch.object(bbport_coop, 'start_servers', return_value=''), \
                 mock.patch.object(bbport_coop, 'servers_running', return_value=True), \
                 mock.patch.object(bbport_upnp, 'open_ports', return_value=opened) as open_ports, \
                 mock.patch.object(self.app, 'coop_firewall', return_value=True):
             self.app.coop_start_servers()
             self.settle(1.0)
         open_ports.assert_called_once()
-        self.assertIn('203.0.113.7', self.app.status.cget('text'))
+        self.assertNotIn('203.0.113.7', self.app.status.cget('text'), 'the address is in the help')
         with mock.patch.object(bbport_coop, 'vpn_addresses', return_value=[]):
             self.app.open_coop_help()
             self.settle()
@@ -369,7 +398,7 @@ class CoopSettingsTests(unittest.TestCase):
         # Behind carrier-grade NAT the host is told the friends need the VPN.
         cgnat = {'state': 'cgnat', 'public': '100.72.1.9', 'local': '192.168.4.25', 'failed': []}
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=True), \
-                mock.patch.object(bbport_coop, 'start_servers', return_value=[]), \
+                mock.patch.object(bbport_coop, 'start_servers', return_value=''), \
                 mock.patch.object(bbport_coop, 'servers_running', return_value=True), \
                 mock.patch.object(bbport_upnp, 'open_ports', return_value=cgnat), \
                 mock.patch.object(self.app, 'coop_firewall', return_value=True):
@@ -380,7 +409,7 @@ class CoopSettingsTests(unittest.TestCase):
         self.app.coop_vars['host_ip'].set('26.12.34.56')
         self.settle()
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=True), \
-                mock.patch.object(bbport_coop, 'start_servers', return_value=[]), \
+                mock.patch.object(bbport_coop, 'start_servers', return_value=''), \
                 mock.patch.object(bbport_coop, 'servers_running', return_value=True), \
                 mock.patch.object(bbport_upnp, 'open_ports') as open_ports, \
                 mock.patch.object(self.app, 'coop_firewall', return_value=True):
@@ -412,7 +441,6 @@ class CoopSettingsTests(unittest.TestCase):
         app.coop_vars['host_ip'].set('26.1.2.3')
         self.settle(0.5)
         self.assertEqual(app.coop_done.state, 'normal')
-        self.assertIn("team leader's", app.coop_intro.cget('text'))
         app.coop_go(5)
         self.settle()
         self.assertEqual(app.coop_step, 1, 'there is no later step')
@@ -714,7 +742,9 @@ class CoopSettingsTests(unittest.TestCase):
             deadline = time.monotonic() + 5
             while self.app.side.checking and time.monotonic() < deadline:
                 self.settle()
-        self.assertEqual(self.app.status.cget('text'), 'You have the latest version.')
+        # 2026-12-27: the answer is under the button, not across the window on the status line.
+        self.assertEqual(self.app.side.view()['hint'], 'You have the latest version.')
+        self.assertNotIn('version', self.app.status.cget('text'))
         release = {'version': '1.0.1', 'setup': 'https://example.test/s.exe', 'sha256': 'https://example.test/s.sha256',
                    'page': '', 'notes': '', 'name': 's.exe'}
         with mock.patch.object(launcher, 'coop_release_version', return_value='1.0.0'), \
@@ -722,7 +752,7 @@ class CoopSettingsTests(unittest.TestCase):
             self.app.coop_check_update(manual=True)
             self.settle()
         self.assertTrue(self.app.update_button.winfo_manager())
-        self.assertEqual(self.app.status.cget('text'), 'Version 1.0.1 is available.', 'not left on Checking…')
+        self.assertEqual(self.app.side.view()['hint'], 'Version 1.0.1 is available.', 'not left on Checking…')
 
     def test_the_launcher_has_the_new_name(self):
         self.assertEqual(self.root.title(), "syan's Better Co-op")

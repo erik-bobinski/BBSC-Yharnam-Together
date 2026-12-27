@@ -1662,13 +1662,12 @@ def server_command(install):
 
 def start_servers(install, host_ip, wait_s=10.0):
     """HOST - Start Servers: shadnet (accounts, matchmaking, the party boards; it answers the game's
-    backend port itself), and the Python backend only when nothing answers that port. Returns the
-    lines to show."""
+    backend port itself), and the Python backend only when nothing answers that port. Returns what went
+    wrong ('' when nothing did); that it runs, server_state says."""
     install = Path(install)
     server = server_folder(install)
     log = install / 'user' / 'log'
     log.mkdir(parents=True, exist_ok=True)
-    said = []
     if not servers_running():
         env = server_environment(host_ip)
         if server != install / 'server' and 'BB_RELEASE_VERSION' not in env:
@@ -1686,7 +1685,6 @@ def start_servers(install, host_ip, wait_s=10.0):
             subprocess.Popen(server_command(install), cwd=server, env=env, stdout=out, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, creationflags=NO_WINDOW | DETACHED,
                              start_new_session=DETACH_SESSION)
-        said.append('Started the co-op server.')
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline and not (servers_running() and port_open(BACKEND_PORT)):
         time.sleep(0.25)
@@ -1697,10 +1695,9 @@ def start_servers(install, host_ip, wait_s=10.0):
                                             BACKEND_PORT, '--shadnet-webapi', f'http://{host_ip}:{WEBAPI_PORT}'),
                              cwd=backend, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                              creationflags=NO_WINDOW | DETACHED, start_new_session=DETACH_SESSION)
-        said.append('Started the backend.')
     if not servers_running():
-        said.append(f'The co-op server did not start (log: {log / "shadnet.txt"}).')
-    return said
+        return f'The co-op server did not start (log: {log / "shadnet.txt"}).'
+    return ''
 
 
 def console_text(data):

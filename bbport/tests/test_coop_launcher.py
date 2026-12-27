@@ -924,7 +924,8 @@ class PlayTests(unittest.TestCase):
             with mock.patch.object(coop, 'servers_running', return_value=False), \
                     mock.patch.object(coop, 'port_open', return_value=True), \
                     mock.patch.object(coop.subprocess, 'Popen') as popen:
-                coop.start_servers(install, '26.1.2.3', wait_s=0)
+                said = coop.start_servers(install, '26.1.2.3', wait_s=0)
+            self.assertIn('did not start', said, 'only what went wrong')
             self.assertEqual(popen.call_args.kwargs['env']['QT_FORCE_STDERR_LOGGING'], '1')
             self.assertEqual((log / 'shadnet.prev.txt').read_text(encoding='utf-8'), 'last start')
             self.assertEqual((log / 'shadnet.txt').read_text(encoding='utf-8'), '')
@@ -1199,12 +1200,6 @@ class UpdateTests(unittest.TestCase):
             table = bbport_lang.table(language)
             for text in texts:
                 self.assertNotIn(text, table, f'{language}: {text}')
-            # The setup's texts that stay say where the rules are now.
-            for text in ("Set co-op up once, in two steps. Everyone uses this same release; the others see your "
-                         "character's name. Enemies and travel are the team leader's, on the game's team screen.",
-                         "Your co-op settings: pick a tab to change it. Enemies and travel are the team "
-                         "leader's, on the game's team screen."):
-                self.assertTrue(table.get(text), f'{language}: {text}')
 
     def test_the_setup_updates_this_install_silently(self):
         command = coop.setup_command(Path('C:/Temp/Setup.exe'), Path('C:/Games/Co-op'))
