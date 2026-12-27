@@ -220,6 +220,9 @@ Two switches in the port's menu, both off until the player turns them on:
   - `flight.csv` (a line a second for the last ten minutes: frame rate, worst frame, heaps, skipped
     draws, party); `moves.txt`: where everybody stood, ten times a second while anybody moves;
     `input.txt`: the pad's last two minutes, which `BB_PAD_REPLAY` plays back;
+  - `sound.wav`: the game's own sound of the last 40 seconds (no microphone, no other program; the one in
+    `small.zip` is packed to a quarter); `sounds.txt`: every sound the game started, with TWICE at one
+    that started again within 60 ms, and when the sound output ran dry;
     `settings.ini`;
   - `freeze.txt`, when the game was stuck: where its thread was (`user\log\freeze-*.dmp` has them all);
   - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`.
