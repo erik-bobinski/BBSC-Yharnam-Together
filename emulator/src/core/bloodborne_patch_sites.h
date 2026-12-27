@@ -624,6 +624,11 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     {"camera manager result", "co-op camera", CoopSiteKind::Hook, 0x0193BE5A,
      "49 8B 85 28 01 00 00"},
 
+    // The end of the stage load's "is everything here" check (0x019E8190), its four answers in the
+    // registers: what a load that does not end waits for (InstallLoadWatch, LoadWatch).
+    {"stage load check", "endless loading", CoopSiteKind::Hook, 0x019E93C2,
+     "8A 95 5F F0 FF FF 20 CA 41 20 D4 44 20 E0"},
+
     // Kaniel 2026-10-25: the game's KillCharacter (an event's ForceCharacterDeath and the like),
     // which never asks IsNoDead of the player: a boss fight's kill of it spectates instead.
     {"kill character", "boss fight deaths", CoopSiteKind::Hook, 0x018BF9A0, "55 48 89 E5 41 57"},

@@ -1663,6 +1663,22 @@ void InstallCoopCamera(u64 base, u64 image_size) {
 #endif
 }
 
+// Says what a loading screen that does not end waits for (LoadWatch).
+void InstallLoadWatch(u64 base, u64 image_size) {
+    if (!CoopSitesMatch(base, image_size, "endless loading",
+                        "the log does not say what a loading screen hangs on")) {
+        return;
+    }
+    static constexpr std::array<u8, 14> Bytes{0x8A, 0x95, 0x5F, 0xF0, 0xFF, 0xFF, 0x20,
+                                              0xCA, 0x41, 0x20, 0xD4, 0x44, 0x20, 0xE0};
+    if (!InstallCoopHook(reinterpret_cast<void*>(base + StageLoadCheckEndOffset), Bytes, 0,
+                         GuestCodeHook{WatchStageLoad})) {
+        coop_features.Skipped("endless loading", "the hook did not go in");
+        return;
+    }
+    coop_features.On("endless loading");
+}
+
 void InstallNoMultiplayerBanners(u64 base, u64 image_size) {
     if (!party_controller || !CoopSitesMatch(base, image_size, "no multiplayer banners",
                                              "join and leave banners show")) {
@@ -1969,6 +1985,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallOwnHitCount(base, image_size);
     InstallTrading(base, image_size);
     InstallCoopCamera(base, image_size);
+    InstallLoadWatch(base, image_size);
     StartSaveBackups();
     StartCoopTrace();
     InstallNativePacketTrace(base, image_size);

@@ -590,8 +590,12 @@ void OnTeamAsks(uint32_t id) {
 /// what tells why. Once per freeze. On a thread of its own: the recorder's may wait for the game.
 void Watchdog() {
     constexpr int64_t Frozen = 15'000;
+    uint32_t loads = 0;
     for (bool told = false;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
+        if (const uint32_t endless = bbcoop_endless_loads(); endless != std::exchange(loads, endless)) {
+            Press("the game: a loading screen does not end");
+        }
         const bool frozen = bbcoop_game_stalled_ms() >= Frozen && NowMs() - flipped_ms.load() >= Frozen;
         if (frozen && !told) {
             Press("the game: it froze");

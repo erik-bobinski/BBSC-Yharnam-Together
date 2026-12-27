@@ -2041,6 +2041,38 @@ std::optional<std::string> StuckLoadWatch::Tick(PlaceState state, const PlaceRea
                        (*reading.at)[0], (*reading.at)[1], (*reading.at)[2]);
 }
 
+bool LoadWatch::Tick(u64 new_load, const LoadAnswers& answers, u64 waiting_file, s64 now_ms) {
+    if (!began_ms || new_load != load || now_ms - asked_ms > GapMs) {
+        load = new_load;
+        began_ms = now_ms;
+        file = 0;
+        said = false;
+    }
+    asked_ms = now_ms;
+    if (waiting_file != file) {
+        file = waiting_file;
+        file_ms = now_ms;
+    }
+    const bool stuck = file != 0 && now_ms - file_ms >= FileMs;
+    if (said || answers.All() || now_ms - *began_ms < (stuck ? StuckMs : LongMs)) {
+        return false;
+    }
+    said = true;
+    return true;
+}
+
+std::string FormatLoadAnswers(const LoadAnswers& answers) {
+    std::string missing;
+    for (const auto& [loaded, name] :
+         {std::pair{answers.parts, "map parts"}, std::pair{answers.collision, "collision"},
+          std::pair{answers.objects, "objects"}, std::pair{answers.characters, "characters"}}) {
+        if (!loaded) {
+            missing += fmt::format("{}{}", missing.empty() ? "" : ", ", name);
+        }
+    }
+    return missing.empty() ? "nothing" : missing;
+}
+
 std::string_view PlaceStateName(PlaceState state) {
     switch (state) {
     case PlaceState::Unknown:
