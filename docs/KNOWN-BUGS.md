@@ -259,7 +259,7 @@ player against two, and 30 against 90 FPS. Look for the 512 sample copy with `ec
 
 2026-12-26, build `80cbfc5c` (1.6.0-test.8): the guest rejoined in the Nightmare from the Dream. The host saw
 the guest's name and health bar but no hunter. The players met it a few times before, also with 1.5.0.
-**For now:** the guest leaves the team and joins again.
+**For now:** restart (worked once); a guest who leaves the team and joins again may help too.
 
 *Likely:* the game makes a joining member's character at the map's origin and moves it once the member's game
 is in. `ReconcileMemberPresence` (`bloodborne_re.cpp`) hid a character by no member after 15 s
@@ -280,26 +280,28 @@ slow the guest's load to more than 15 s. Look at the host's screen: the logs say
 only a wisp of smoke. Both are hit, neither can hit him. He stops while the host is near and attacks again once
 the host walks away.
 
-**Known, from the scripts and both players' reports (the guest's covers the whole fight)**
-- He is entity 3500936 (character 0x1003c008). m35_00 event 13505902 keeps him waiting with four settings: side 30
-  (2004:17), invincible (2004:15), hits off (2004:39) and SpEffect 5560, which leaves only the smoke.
-- He did not invade. That needs goods 4015 (Underground Cell Inner Chamber Key), which neither player has, and sets
-  flags 13505910 and 13505911, which never came on in either game.
-- In the guest's game he was half awake: seen and hostile, but his hits stayed off. The host posts them off (bits
-  0x10) and the guest's game never had to change them.
-- The host's game ran the enemies there (the guest's was the follower), so near the host he stands still.
-- The other hidden hunter of that corridor (3500934, event 13505110) did not wake: his event ended in neither game.
-- The host loaded the area 2 min 35 s before the guest joined, and 3 min before the guest loaded it.
+Seen again 25 minutes later after a trip to the Dream; Brador stands there, visible, from the first look.
 
-**Likely, not tested:** the guest's copy never got all of his waiting settings, because the host's game had made them
-before the guest was there. Then every hunter or enemy that waits this way can be half awake for a guest who joins late.
-**Reproduce:** two players without the key. The host goes to the Nightmare Grand Cathedral lamp, the guest joins
-three minutes later, both walk down to the corridor. Compare with both travelling there together. Look at 0x1003c008 in
-both games: side (character +0x88), effect 5560, hits (`CharacterHitsOff`).
-**Fix idea:** give the guest's copy the host's waiting state as it loads the map, side and effects too, as
-`HitsLikeTheHost` does for the hits.
-**For now:** not known. Travelling by lamp together may help, as both games then load the area anew.
-**Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122` is the guest's, `par.py` prints an event with its values).
+**Cause, read in the game's code (proven there, not yet by a test)**
+- He is entity 3500936 (character 0x1003c008). m35_00 event 13505902 keeps him waiting: AI order 30 (2004:17),
+  invincible (2004:15), hits off (2004:39) and SpEffect 5560 (2004:8), which leaves only a wisp of smoke.
+- A guest's game (state +0x124 == 6) refuses an effect a script puts on an enemy that another player's game runs:
+  AddSpEffect `0x018C6DB0`, check at `0x018C6F52` and `0x018C6FE9` (the ownership word's top bit). The host's game
+  applies it and sends it to the others once (`0x018C7080`), as the host loads the area.
+- So a guest who loads the area after the host never gets it: loaded 3 min later the first time, 12 s later the second.
+  The hits are off in both games (a plain switch, no such check), so nobody can hit him.
+- He did not invade: neither player has goods 4015, and flags 13505910 and 13505911 never came on.
+
+**Not known:** why his AI does not keep its order 30 when the guest's game runs him. The order goes to the AI object,
+or to the network controller while another game runs him (`0x01318670`).
+**For now, not tested:** the guest takes the lamp first and the host follows once the guest is in.
+**Reproduce:** two players without the key, the host loads the Nightmare Grand Cathedral lamp 15 s before the guest,
+both walk down. Then the other way round.
+**Fix idea:** on a guest, a script's effect on an enemy (2004:8, handler `0x017BAB93`) is applied in this game only,
+as the function's fifth argument (r8b = 1) does: no check and nothing sent. The same script runs in every game. Then
+look at the AI order. Other enemies that wait with an effect profit too.
+**Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122`, `guest-2140` are the guest's), `EVIDENCE/issues/ghost`
+(`cases.py` disassembles a script command, `par.py` prints an event with its values).
 
 ## 16. Found by reading the code, not tested
 
