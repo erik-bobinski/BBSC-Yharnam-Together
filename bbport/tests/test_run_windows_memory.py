@@ -68,7 +68,8 @@ class ResolutionMemoryTests(unittest.TestCase):
                 (scripts / f'{name}.py').write_text('pass\n')
             (scripts / 'patches.py').write_text(PATCHES)
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('BB_', 'STUB_'))}
-            env.update(BB_GAME_DIR=str(root), BB_DATA_DIR=str(root), BB_PROBE=str(root / 'bb-probe.exe'), **extra)
+            env.update(BB_GAME_DIR=str(root), BB_DATA_DIR=str(root), BB_PROBE=str(root / 'bb-probe.exe'),
+                       **{'BB_TRAVEL_HEAPS': '0', **extra})
             if resolution is not None:
                 env['BB_RENDER_RES'] = resolution
             if memory is not None:
@@ -122,6 +123,24 @@ class ResolutionMemoryTests(unittest.TestCase):
 
     def test_a_game_without_the_patches_keeps_its_memory(self):
         self.assertIsNone(self.memory('3840x2160', STUB_VERSION='01.00'))
+        self.assertIsNone(self.memory(None, STUB_VERSION='01.00', BB_TRAVEL_HEAPS='1'))
+
+    def test_the_larger_travel_heaps_bring_their_memory(self):
+        # Two areas are in memory during a trip: 2660 MiB of textures in a 2287 MiB heap left Upper
+        # Cathedral Ward without its buildings (2026-12-23).
+        for memory in (None, '5056', 'nonsense'):
+            with self.subTest(memory=memory):
+                self.assertEqual(self.memory(None, memory, BB_TRAVEL_HEAPS='1'), '6912')
+        self.assertEqual(self.memory(None, '8000', BB_TRAVEL_HEAPS='1'), '8000')
+        self.assertEqual(self.memory('3840x2160', BB_TRAVEL_HEAPS='1'), '9152')
+
+    def test_the_travel_heaps_need_a_pc_with_the_memory(self):
+        self.assertTrue(run_py.travel_heaps({}, ram=16000))
+        self.assertTrue(run_py.travel_heaps({}, ram=12200))
+        self.assertFalse(run_py.travel_heaps({}, ram=8000))
+        self.assertFalse(run_py.travel_heaps({}, ram=0))  # unknown
+        self.assertTrue(run_py.travel_heaps({'BB_TRAVEL_HEAPS': '1'}, ram=8000))
+        self.assertFalse(run_py.travel_heaps({'BB_TRAVEL_HEAPS': '0'}, ram=64000))
 
 
 class RestartLogTests(unittest.TestCase):

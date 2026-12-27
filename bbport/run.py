@@ -24,6 +24,11 @@ EXE = '.exe' if sys.platform == 'win32' else ''  # Linux: out/bb-probe, out/bb-g
 # graphics heap ("Increased Graphics Heap Sizes").
 FULL_HD_PIXELS = 1920 * 1080
 HIGH_RESOLUTION_DMEM_MB = '9152'
+# Up to 1080p the texture and model heaps grow too (patches.py TRAVEL_HEAPS), for the two areas a trip
+# holds at once: 1.8 GiB more memory than the PS4's 5056 MiB. BB_TRAVEL_HEAPS=0 or 1 decides; without
+# it, on PCs with 12 GB or more (reported a little under that).
+TRAVEL_HEAPS_DMEM_MB = '6912'
+TRAVEL_HEAPS_MIN_RAM_MB = 11500
 
 
 # Co-op: the community service that answers Bloodborne's own game-server requests
@@ -225,6 +230,30 @@ def render_pixels(size):
     """Pixels of a "WxH" render size (BB_RENDER_RES, as patches.py reads it), 0 when absent or malformed."""
     match = re.fullmatch(r'\s*(\d+)\s*[xX]\s*(\d+)\s*', size or '')
     return int(match.group(1)) * int(match.group(2)) if match else 0
+
+
+def installed_memory_mb():
+    """The PC's memory in MiB, 0 when unknown."""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [
+                    (name, ctypes.c_uint64) for name in ('total', 'available', 'page_total', 'page_available',
+                                                         'virtual_total', 'virtual_available', 'extended')]
+            status = Status(length=ctypes.sizeof(Status))
+            return status.total >> 20 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else 0
+        return os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') >> 20
+    except (AttributeError, OSError, ValueError):
+        return 0
+
+
+def travel_heaps(env, ram=None):
+    choice = env.get('BB_TRAVEL_HEAPS', '').strip()
+    if choice in ('0', '1'):
+        return choice == '1'
+    return (installed_memory_mb() if ram is None else ram) >= TRAVEL_HEAPS_MIN_RAM_MB
 
 
 def memory_mb(value):
@@ -560,6 +589,10 @@ def main():
             env['BB_DMEM_MB'] = HIGH_RESOLUTION_DMEM_MB
             if not scaled:
                 print(f'Render {env["BB_RENDER_RES"]}: direct memory {env["BB_DMEM_MB"]} MiB')
+        # The larger texture and model heaps: patches.py writes them only with this much memory.
+        env['BB_TRAVEL_HEAPS'] = '1' if patched and travel_heaps(env) else '0'
+        if env['BB_TRAVEL_HEAPS'] == '1' and memory_mb(env.get('BB_DMEM_MB')) < int(TRAVEL_HEAPS_DMEM_MB):
+            env['BB_DMEM_MB'] = TRAVEL_HEAPS_DMEM_MB
         if scaled:
             print(f'Output {scaled_output}: scene {scaled_render}, direct memory {env["BB_DMEM_MB"]} MiB '
                   '(live_resolution=1: live changes)')

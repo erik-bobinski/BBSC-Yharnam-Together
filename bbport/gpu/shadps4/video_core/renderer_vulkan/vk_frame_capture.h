@@ -44,6 +44,12 @@ public:
     /// Contents of a bound buffer (first 1 KiB), kept for small passes and a pass's first draw.
     static void Buffer(u64 stage_hash, u32 slot, VAddr address, const void* data, u64 size);
     static void Note(const char* text);
+    /// A glitch report's capture (shim/bbport_glitch_report.h): every draw's inputs, not only the
+    /// passes. The vertex and index buffers of the draw that comes next.
+    static bool Full();
+    static std::string Folder(); ///< Full()'s
+    static void Vertices(u32 slot, VAddr address, u32 stride, u32 records, u64 size);
+    static void Indices(VAddr address, u32 count, u32 index_size, u64 size);
 
 private:
     enum : u32 { Idle, Armed, Recording };

@@ -27,6 +27,7 @@
 #include "../bbgpu.h"
 #include "bbport_game_art.h"
 #include "bbport_game_menu.h"
+#include "bbport_glitch_report.h"
 #include "bbport_prompts.h"
 #include "bbport_coop_art.h"
 #include "bbport_key_guide.h"
@@ -8251,6 +8252,11 @@ bool HandleEvent(const SDL_Event& event) {
             bbcoop_ping_aim();
             return false; // the game may see it too: no default control is on it
         }
+        // F9: a glitch report, whatever is open (bbport_glitch_report.h).
+        if (down && !event.key.repeat && event.key.key == SDLK_F9) {
+            BbGlitch::Press("the player (F9)");
+            return true;
+        }
         // Kaniel 2026-10-25: F7 toggles the free camera (its setting allows it, see bbcoop.h).
         if (down && !event.key.repeat && event.key.key == SDLK_F7 && !is_open && !prompt_active &&
             BbSettings::Get().free_camera) {
@@ -8454,7 +8460,8 @@ bool Visible() {
         SyncMousePos();
         Team::focus.fresh = true;
     }
-    return initialized && (menu_open || quit_open || prompt_active || BbSettings::Get().show_fps || party || compass ||
+    return initialized && (menu_open || quit_open || prompt_active || BbGlitch::Message() ||
+                           BbSettings::Get().show_fps || party || compass ||
                            pings || skip_vote || invasion || rot || team_travel || Team::open ||
                            Joining::open || Map::open || FreeCamera::flying || ScriptedKeysWaiting());
 }
@@ -8650,6 +8657,17 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, v
     }
     if (TeamTravel::shown && !menu_open && !quit_open && !Team::open && !Joining::open && !Map::open) {
         TeamTravel::Draw(ImGui::GetIO().DisplaySize);
+    }
+    if (const char* line = BbGlitch::Message()) {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        const float size = display.y / 45.0f;
+        ImFont* font = MenuArt::Font();
+        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, line);
+        const ImVec2 at((display.x - extent.x) / 2, display.y * 0.12f);
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        draw->AddRectFilled(ImVec2(at.x - size, at.y - size * 0.4f),
+                            ImVec2(at.x + extent.x + size, at.y + extent.y + size * 0.4f), IM_COL32(0, 0, 0, 170), 4.0f);
+        draw->AddText(font, size, at, IM_COL32(230, 220, 200, 255), line);
     }
     if (menu_open) {
         Menu();

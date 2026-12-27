@@ -360,6 +360,21 @@ struct Fsr4Upscaler::Impl {
             if (const VkResult result = Register(*std::get<0>(images[i]), std::get<1>(images[i]),
                                                  std::get<2>(images[i]));
                 result != VK_SUCCESS) {
+                if (result == VK_ERROR_OUT_OF_POOL_MEMORY) {
+                    // The provider keeps every view it was ever given, eight at most, and has no
+                    // call to forget one. The game's color and depth images are made again after
+                    // area loads: once full, each later frame failed here and the picture fell
+                    // back to the simpler upscaler until a restart (20 minutes of travelling,
+                    // 2026-12-23). A new context starts with an empty list at the next frame.
+                    static u32 restarts = 0;
+                    if (++restarts <= 4 || restarts % 50 == 0) {
+                        std::printf("Upscaler: FSR 4 starts again for the scene's new images "
+                                    "(%u so far)\n",
+                                    restarts);
+                    }
+                    Destroy(true);
+                    return false;
+                }
                 Fail(std::string{"external image registration failed ("} + names[i] + ", " +
                          std::to_string(int(result)) + ")",
                      false);

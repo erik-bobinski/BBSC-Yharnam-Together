@@ -29,6 +29,7 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/texture_cache/gc_policy.h"
 #include "video_core/texture_cache/host_compatibility.h"
+#include "video_core/texture_cache/overlap_policy.h"
 #include "video_core/texture_cache/texture_cache.h"
 #include "video_core/texture_cache/tile_manager.h"
 
@@ -909,8 +910,29 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
                         vk::to_string(image_resolved.info.pixel_format),
                         image_resolved.info.resources.levels, image_resolved.info.resources.layers,
                         u32(image_resolved.info.tile_mode));
-            FreeImage(image_id);
-            image_id = {};
+            // As Supermedo's 1.9.8.5: what the GPU drew into it goes along (overlap_policy.h).
+            const auto& found = image_resolved.info;
+            const bool keep = KeepsReplacedContents({
+                .gpu_valid = image_resolved.HasGpuValidData(),
+                .same_size = found.size == info.size,
+                .same_type = found.type == info.type,
+                .same_samples = found.num_samples == info.num_samples,
+                .compatible_format = IsVulkanFormatCompatible(found.pixel_format, info.pixel_format),
+                .view_mip = view_mip,
+                .view_slice = view_slice,
+            });
+            LOG_WARNING(Render_Vulkan, "Image overlap: {}",
+                        keep ? "the GPU's contents copied into the new image"
+                             : "the new image made from guest memory");
+            if (keep) {
+                image_id = ExpandImage(info, image_id); // looks the old image up again itself
+            } else {
+                FreeImage(image_id);
+                image_id = {};
+            }
+            // The new image is made for this request: viewed from its first mip and layer.
+            view_mip = -1;
+            view_slice = -1;
         }
     }
     // Create and register a new image

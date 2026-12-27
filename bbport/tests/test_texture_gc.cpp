@@ -6,6 +6,7 @@
 // mips whose guest bytes did not change), were dropped and later rebuilt from stale memory.
 #include <cassert>
 #include "gpu/shadps4/video_core/texture_cache/gc_policy.h"
+#include "gpu/shadps4/video_core/texture_cache/overlap_policy.h"
 #include "gpu/shadps4/video_core/texture_cache/types.h"
 #include "gpu/shadps4/video_core/texture_cache/vram_placement.h"
 
@@ -25,6 +26,32 @@ using VideoCore::VramPlacement;
 using VideoCore::VramPlacementFrom;
 
 int main() {
+    // An image replaced for having too few mips (a player's log, 2026-12-23: 256x256 sRGB with one
+    // mip found where UINT with two was wanted, 23 times in a session): what the GPU drew is kept.
+    using VideoCore::KeepsReplacedContents;
+    using VideoCore::ReplacedImage;
+    constexpr ReplacedImage blood{.gpu_valid = true,
+                                  .same_size = true,
+                                  .same_type = true,
+                                  .same_samples = true,
+                                  .compatible_format = true};
+    assert(KeepsReplacedContents(blood));
+    const auto with = [&](auto change) {
+        ReplacedImage image = blood;
+        change(image);
+        return KeepsReplacedContents(image);
+    };
+    // The CPU wrote it since, or it is another picture: guest memory has the contents.
+    assert(!with([](auto& i) { i.gpu_valid = false; }));
+    assert(!with([](auto& i) { i.same_size = false; }));
+    assert(!with([](auto& i) { i.same_type = false; }));
+    assert(!with([](auto& i) { i.same_samples = false; }));
+    assert(!with([](auto& i) { i.compatible_format = false; }));
+    // Found inside a larger image: only its first mip and layer are the wanted picture.
+    assert(with([](auto& i) { i.view_mip = 0, i.view_slice = 0; }));
+    assert(!with([](auto& i) { i.view_mip = 1; }));
+    assert(!with([](auto& i) { i.view_slice = 2; }));
+
     // Where VRAM pressure goes (Supermedo 5f65e2d): by default textures stay in VRAM and game
     // memory has a reserve; "system" (bbport.ini vram_placement, BB_VRAM_PLACEMENT wins) is
     // #187's rule, new textures in system memory near the limit.

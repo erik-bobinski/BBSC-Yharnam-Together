@@ -125,6 +125,41 @@ the Insert menu (the launcher's Window card edits the same keys):
   short drops of the display's HDR state (90 presents). Background:
   /mnt/project-files/research/hdr-feasibility.md.
 
+## The game's fixed heaps
+
+The 1.09 eboot sizes its heaps from a table at 0x04b36dc8 and never grows them. `ReportGxHeaps`
+prints the GX heaps' free space with the Perf line; the glitch report below records all four.
+
+| Heap | Size in the table | Object (from the image base) | Free bytes |
+|---|---|---|---|
+| GX, CPU side (per-frame commands) | `0x04b36dc8`: 276 MiB | [[+0x55406c8]] + 0xdc10 | +0x28 |
+| GX, GPU-visible (resource tables, shader objects, occlusion queries) | `0x04b36dd0`: 152 MiB | [[+0x55406c8]] + 0xdc18 | +0x28 |
+| Textures | `0x04b36dd8`: 2287 MiB | +0x569cdd0 | +0xe0 |
+| Models | `0x04b36de0`: 886 MiB | +0x569cf28 | +0x10 |
+
+- The GPU-visible GX heap gets 280 MiB (`BB_GX_RESOURCE_HEAP=0` leaves it): about 5 MiB of the 152
+  is free in the first area. When it is full, the game hands the GPU null tables, or panics
+  ("Transaction failed", a write of 0xdeadba to address 0).
+- Textures and models get 3311 and 1398 MiB on PCs with 12 GB of memory or more
+  (`BB_TRAVEL_HEAPS=0` or `1` decides instead), with 6912 MiB of direct memory: a trip holds the
+  area left and the area entered, and what does not fit is never loaded (missing buildings).
+
+## Glitch report (F9)
+
+F9 saves what the game was doing to `user\log\glitch-<time>`, in every build, for bugs that take
+hours to show and are gone after a restart. The game asks for one itself, once, when 500 draws a
+second have no tables or the GPU-visible GX heap is full. `BB_GLITCH_REPORT=0` turns both off.
+
+- `small.zip`: what to send. It holds the picture, `state.txt` (map, party, heaps), `flight.csv` (a
+  line a second for the last ten minutes: frame rate, worst frame, heaps, skipped draws, party),
+  `frame.txt` and `draws.txt` (every pass and draw of one frame), `console.txt` and `shad_log.txt`.
+- `draws.bin`: the game's memory that frame's draws read (vertices, indices, constants), which
+  `draws.txt` points into, and `gpu.bin`: the vertices and indices as the GPU had them (animated ones
+  never reach the game's memory). `tools/re/glitch_draws.py <folder> --than <a healthy report>` lists
+  the draws with bad data.
+- `memory.bin`: the game's memory without its texture and model heaps, for the newest two reports
+  and with 8 GB of free disk space or more.
+
 ## Rig
 
 - `py -3.12 tools\rig\run_scenario.py --engine port --setup` makes `C:\bb\rig\port`: the game

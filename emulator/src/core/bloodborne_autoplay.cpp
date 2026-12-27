@@ -88,6 +88,9 @@ struct AutoplayRun {
     std::optional<LampPoint> travel_planned; // the lamp the travel was placed at, if any
     u32 attack_handle = 0;
     std::optional<u32> attack_placed; // the attack cycle the player was last put in place for
+    std::vector<u32> cleared;         // clear: the enemies it is done with (dead or given up)
+    double clear_since = 0.0;         // clear: when it turned to attack_handle (step seconds)
+    u32 clear_kills = 0;              // clear: how many died
     s32 noted_max_hp = 0;             // note-max-hp: the player's max HP then
     u32 pickup_handle = 0;            // pickup: the map item it went for
     LampPosition pickup_at{};         // pickup: where the player was put on it
@@ -719,6 +722,100 @@ bool AutoplayAttack(const AutoplayStep& step) {
     return false;
 }
 
+// clear [<meters>] [<seconds>]: goes from enemy to enemy within that distance of where it began
+// (default 35 m, 45 s), nearest first, each to 1 HP and then killed by a real hit as attack does,
+// so blood, rewards and deaths run as in play; one no hit reaches in 6 s dies by the game's own
+// kill. Done when none is left or the time is up; it fails nothing. Teams from 20 up are the maps'
+// enemies and bosses (the census: 20, 23, 26), players and talking NPCs are below.
+constexpr s32 FirstEnemyTeam = 20;
+constexpr double ClearGivesUpAfter = 6.0;
+
+std::optional<AutoplayCharacter> NextToClear(const LampPosition& from, float meters) {
+    const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
+    if (world < 0x10000) {
+        return std::nullopt;
+    }
+    std::optional<AutoplayCharacter> next;
+    ForEachWorldCharacter(world, [&](u64 character) {
+        const u64 modules = ReadValue<u64>(character, 0x3B0);
+        const u64 data = modules >= 0x10000 ? ReadValue<u64>(modules, 0x20) : 0;
+        const u64 physics = modules >= 0x10000 ? ReadValue<u64>(modules, 0x68) : 0;
+        if (character == GetLocalPlayer() || data < 0x10000 || physics < 0x10000 ||
+            ReadValue<s32>(character, CharacterTeamOffset) < FirstEnemyTeam ||
+            ReadValue<s32>(data, 0xF8) <= 0 || IsCharacterDisabled(character) ||
+            std::ranges::contains(autoplay_run.cleared, ReadValue<u32>(character, 0x08))) {
+            return;
+        }
+        const float dx = ReadValue<float>(physics, 0x1E0) - from[0];
+        const float dy = ReadValue<float>(physics, 0x1E4) - from[1];
+        const float dz = ReadValue<float>(physics, 0x1E8) - from[2];
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance < meters && (!next || distance < next->distance)) {
+            next = AutoplayCharacter{character, data, distance};
+        }
+    });
+    return next;
+}
+
+bool AutoplayClear(const AutoplayStep& step) {
+    static LampPosition from{};
+    if (!step.begun) {
+        const auto at = LocalPlayerPosition();
+        if (!at) {
+            step.failure = "no player";
+            return false;
+        }
+        from = *at;
+        autoplay_run.cleared.clear();
+        autoplay_run.clear_kills = 0;
+        autoplay_run.attack_handle = 0;
+    }
+    const auto finish = [&](const char* why) {
+        autoplay_buttons.store(0);
+        TeleportLocalPlayer(from, LocalPlayerHeading().value_or(0.0f));
+        LOG_INFO(Debug,
+                 "Bloodborne autoplay: cleared {} enemies of {} on map {:#x} in {:.0f} s ({})",
+                 autoplay_run.clear_kills, autoplay_run.cleared.size(), GetCurrentPackedMap(),
+                 step.elapsed, why);
+        return true;
+    };
+    if (step.elapsed > step.Number(1, 45)) {
+        return finish("time is up");
+    }
+    if (autoplay_run.attack_handle != 0) {
+        const auto found = FindAutoplayCharacter(autoplay_run.attack_handle);
+        const bool dead = !found || ReadValue<s32>(found->data, 0xF8) <= 0;
+        const double spent = step.elapsed - autoplay_run.clear_since;
+        if (!dead && spent < ClearGivesUpAfter) {
+            AutoplayAttackCycle(*found, spent, false);
+            return false;
+        }
+        if (!dead && IsCharacter(found->character, "autoplay clear") &&
+            Coop::KillCharacterCallable()) {
+            using Kill = void PS4_SYSV_ABI (*)(u64 character);
+            reinterpret_cast<Kill>(image_base + KillCharacterOffset)(found->character);
+        }
+        ++autoplay_run.clear_kills;
+        autoplay_run.cleared.push_back(autoplay_run.attack_handle);
+        autoplay_run.attack_handle = 0;
+        autoplay_buttons.store(0);
+        return false;
+    }
+    const auto next = NextToClear(from, static_cast<float>(step.Number(0, 35)));
+    if (!next) {
+        return finish("none left");
+    }
+    if (!HasMemoryAccess(next->data, 0xFC, MemoryProt::CpuWrite)) {
+        autoplay_run.cleared.push_back(ReadValue<u32>(next->character, 0x08));
+        return false;
+    }
+    WriteValue(next->data, 0xF8, std::min(ReadValue<s32>(next->data, 0xF8), s32{1}));
+    autoplay_run.attack_handle = ReadValue<u32>(next->character, 0x08);
+    autoplay_run.attack_placed.reset();
+    autoplay_run.clear_since = step.elapsed;
+    return false;
+}
+
 // hit <target> [<timeout>]: light attacks from each side in turn (as attack, without taking
 // its HP down first) until one lands: a real hit that the game sends to the other players.
 bool AutoplayHit(const AutoplayStep& step) {
@@ -1099,7 +1196,7 @@ bool AutoplayReviveDowned(const AutoplayStep& step) {
     return false;
 }
 
-// press <button> [<ms>], stick <x> <y> [<ms>]: held for that long (150 ms).
+// press <button> [<ms>], stick <x> <y> [<ms>], look <x> <y> [<ms>]: held for that long (150 ms).
 bool AutoplayPressOrStick(const AutoplayStep& step) {
     const bool press = step.command.verb == "press";
     u32 buttons = 0;
@@ -1113,7 +1210,9 @@ bool AutoplayPressOrStick(const AutoplayStep& step) {
     } else {
         const u32 x = static_cast<u32>(std::clamp(step.Number(0, 128), 0.0, 255.0));
         const u32 y = static_cast<u32>(std::clamp(step.Number(1, 128), 0.0, 255.0));
-        sticks = x | (y << 8) | 0x80800000;
+        // stick is the left one (walk), look the right one (camera): 0 to 255, 128 the middle.
+        sticks = step.command.verb == "look" ? 0x8080 | (x << 16) | (y << 24)
+                                             : x | (y << 8) | 0x80800000;
     }
     autoplay_buttons.store(buttons);
     autoplay_sticks.store(sticks);
@@ -2620,6 +2719,7 @@ constexpr auto AutoplayVerbs = std::to_array<std::pair<std::string_view, Autopla
     {"mark", AutoplayMark},
     {"approach", AutoplayApproach},
     {"attack", AutoplayAttack},
+    {"clear", AutoplayClear},
     {"hit", AutoplayHit},
     {"teleport", AutoplayTeleport},
     {"expect-walks", AutoplayExpectWalks},
@@ -2634,6 +2734,7 @@ constexpr auto AutoplayVerbs = std::to_array<std::pair<std::string_view, Autopla
     {"revive-downed", AutoplayReviveDowned},
     {"press", AutoplayPressOrStick},
     {"stick", AutoplayPressOrStick},
+    {"look", AutoplayPressOrStick},
     {"set-flag", AutoplaySetFlag},
     {"light-lamp", AutoplayLightLamp},
     {"return-point", AutoplayReturnPoint},

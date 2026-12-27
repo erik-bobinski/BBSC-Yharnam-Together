@@ -746,6 +746,8 @@ void PipelineCache::DriverCacheSaverLoop(std::stop_token stop) {
 // bbport: shader/pipeline compile time on the GPU thread, reported by BB_FRAME_STATS.
 std::atomic<u64> g_bb_compile_ns;
 std::atomic<u32> g_bb_compiles;
+/// bbport: draws whose prepared vertex streams were not theirs (TryPreparedPipeline).
+std::atomic<u32> g_bb_stale_streams;
 // Compiles by the draw-preparation workers (BB_ASYNC_COMPILE), and the time the GPU thread spent
 // waiting for one of them to finish instead of compiling the same thing itself.
 std::atomic<u64> g_bb_worker_compile_ns;
@@ -863,6 +865,28 @@ bool PipelineCache::PrepareGraphicsPipeline(PipelineSelection& worker_sel) {
     return !async_compile || EnsureGraphicsPipeline(worker_sel);
 }
 
+/// Whether the V#s a worker read for the draw's vertex streams are the draw's. The flattened user
+/// data does not cover them: the fetch shader reads their table, and the game's constant engine
+/// rewrites that ring all the time, on this thread, after the worker looked. The post-processing's
+/// quads took each other's vertices that way (issue #44's flipped pictures, streaks and blocks).
+static bool SameVertexStreams(const GraphicsPipeline& pipeline, const PreparedVertexInputs& prepared) {
+    const auto& fetch = pipeline.GetFetchShader();
+    if (fetch.Empty()) {
+        return true;
+    }
+    if (!prepared.valid || prepared.count != fetch.attributes.size()) {
+        return false;
+    }
+    const auto& vs = pipeline.GetStage(Shader::SwStage::Vertex);
+    for (u32 i = 0; i < prepared.count; ++i) {
+        const auto sharp = fetch.attributes[i].GetSharp(vs);
+        if (std::memcmp(&sharp, &prepared.buffers[i], sizeof(sharp)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 const GraphicsPipeline* PipelineCache::TryPreparedPipeline(const PreparedDraw& prepared) {
     if (prepared.state.load(std::memory_order_acquire) != PreparedDraw::Ready ||
         prepared.reg_checksum != liverpool->gfx_reg_checksum) {
@@ -893,9 +917,23 @@ const GraphicsPipeline* PipelineCache::TryPreparedPipeline(const PreparedDraw& p
         }
     }
     // Not there yet when a worker is still compiling it: the regular path waits for that.
-    std::shared_lock lock{pipelines_mutex};
-    const auto it = graphics_pipelines.find(prepared.key);
-    return it != graphics_pipelines.end() ? it->second.get() : nullptr;
+    const GraphicsPipeline* pipeline = nullptr;
+    {
+        std::shared_lock lock{pipelines_mutex};
+        if (const auto it = graphics_pipelines.find(prepared.key); it != graphics_pipelines.end()) {
+            pipeline = it->second.get();
+        }
+    }
+    // BB_CHECK_STREAMS=0: as before (to compare).
+    static const bool check = [] {
+        const char* env = std::getenv("BB_CHECK_STREAMS");
+        return !(env && env[0] == '0');
+    }();
+    if (check && pipeline && !SameVertexStreams(*pipeline, prepared.vertex)) {
+        g_bb_stale_streams.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    return pipeline;
 }
 
 const GraphicsPipeline* PipelineCache::PublishGraphicsPipeline(

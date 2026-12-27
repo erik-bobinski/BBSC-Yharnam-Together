@@ -14,6 +14,7 @@
 #endif
 #include <cstring>
 #include "common/assert.h"
+#include "bbport_guest_hooks.h"
 #include "bbport_toggles.h"
 #include "bbport_frame_slots.h"
 #include "bbport_heap_sites.h"
@@ -45,6 +46,7 @@ extern std::unique_ptr<AmdGpu::Liverpool> liverpool;
 namespace Vulkan {
 extern std::atomic<u64> g_bb_compile_ns;
 extern std::atomic<u32> g_bb_compiles;
+extern std::atomic<u32> g_bb_stale_streams;
 } // namespace Vulkan
 
 namespace Libraries::VideoOut {
@@ -409,6 +411,9 @@ void VideoOutDriver::Flip(const Request& req) {
                         "shader/pipeline compiles\n",
                         n / window, window, 1000.0 / std::max(slow_ms, 0.001),
                         static_cast<double>(intervals.back()), Vulkan::g_bb_compiles.exchange(0));
+            std::printf("Draw preparation: %u draws had another draw's vertex streams, read again\n",
+                        Vulkan::g_bb_stale_streams.exchange(0));
+            BbGuestHooks::ReportGxHeaps();
             runtime_thread_cpu_report();
             intervals.clear();
             window_start = now;
