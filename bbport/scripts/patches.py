@@ -194,8 +194,10 @@ def intel_tonemap_fix(env=os.environ, cpuinfo='/proc/cpuinfo'):
     forced=env.get('BB_INTEL_TONEMAP_FIX')
     return forced=='1' if forced in ('0','1') else intel_cpu(cpuinfo)
 
-# model_lod: -2 highest, 0 the game's, 1 lower, 2 lowest.
-MODEL_LOD={'-2':'Model LOD -2 (Highest)','1':'Model LOD 1 (Lower)','2':'Model LOD 2 (Lowest)'}
+# model_lod: -2 highest, 0 the game's, 1 lower. The patches give every model one level, and floors have none
+# at 2 (the game never takes them that far): with it the ground was gone in Byrgenwerth and in the Hunter's
+# Nightmare (2026-12-27). A saved 2, the "Lowest" of earlier versions, is 1.
+MODEL_LOD={'-2':'Model LOD -2 (Highest)','1':'Model LOD 1 (Lower)','2':'Model LOD 1 (Lower)'}
 
 
 # The game version the patches are written for: byte writes at that version's addresses.

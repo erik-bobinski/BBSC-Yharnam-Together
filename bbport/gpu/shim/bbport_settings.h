@@ -206,7 +206,7 @@ struct Values {
     std::atomic<int> active_render_width{1920}, active_render_height{1080};
     /// Applied at start (patches.py); the menu shows when a restart is needed.
     std::atomic<bool> effects[EffectCount]{};
-    std::atomic<int> model_lod{0}; ///< -2 highest .. 2 lowest, 0 the game's
+    std::atomic<int> model_lod{0}; ///< -2 highest .. 1 lower, 0 the game's
     /// The chosen output (BbOutputSizes::Pack; bbport.ini output_res), 0 until one is chosen
     /// (ChosenOutput: the game's 1080 lines in the desktop's shape).
     std::atomic<std::uint32_t> output_res{0};

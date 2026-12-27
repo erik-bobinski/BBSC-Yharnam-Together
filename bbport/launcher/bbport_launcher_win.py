@@ -515,7 +515,7 @@ def display_modes():
 LIVE = [('auto', ('Auto (by graphics card)', 'Авто (по видеокарте)')), ('0', ('Off (faster)', 'Выключена (быстрее)')),
         ('1', ('On (change without restarting)', 'Включена (без перезапуска)'))]
 LODS = [('0', ('As in the game', 'Как в игре')), ('-2', ('Highest (−2)', 'Максимальная (−2)')),
-        ('1', ('Lower (1)', 'Ниже (1)')), ('2', ('Lowest (2)', 'Минимальная (2)'))]
+        ('1', ('Lower (1)', 'Ниже (1)'))]
 FPS_MODES = [('uncap', ('Unlocked (frame-time patch)', 'Без ограничения (патч)')), ('60', ('60 FPS',)),
              ('90', ('90 FPS',)), ('30', ('30 FPS (as on PS4)', '30 FPS (как на PS4)'))]
 # bbport.ini window_mode; the game's System menu and the Insert menu change it too.
@@ -1060,6 +1060,8 @@ def launcher_ini(app):
     differs from it)."""
     ini, lines = load_ini()
     saved = ini_values(ini)
+    if ini.get('model_lod') == '2':  # "Lowest", which left floors out (scripts/patches.py)
+        ini['model_lod'] = '1'
     migrate_display_settings(ini, lines, app)
     migrate_old_output(ini, lines, display_modes()[1])
     return ini, saved
