@@ -175,9 +175,6 @@ what the driver says about the fault there. Windows' event log shows whether the
 
 ## 10. Found by reading the code, not tested
 
-- **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
-  game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
-  the player removes a mod from the game folder. For now: delete `event-patch` in the co-op folder.
 - **The check on joining misses most mods.** It compares the event files, the game program and the
   gameplay settings. Other changed files (maps, `gameparam`, scripts) go unnoticed.
 - **`KeepLocalFlagsFromOthers` refuses every per-player flag an event script sets,** this game's own events too: the game

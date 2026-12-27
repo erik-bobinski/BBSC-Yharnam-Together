@@ -1088,6 +1088,13 @@ def script_command(install, script, *args):
     return [sys.executable, str(script), *map(str, args)]
 
 
+def update_over(game, settings):
+    """The folder of the 1.09 update that goes over GAME: None when the game has it, or there is none."""
+    if (game_version(game) or ('', ''))[1] == GAME_VERSION:
+        return None
+    return find_game_folder(settings['update'], 0) if settings.get('update') else update_folder(game)
+
+
 def prepare(install, settings, say=print):
     """What 1 - SETUP did after its questions: the game view with the update over it, the co-op
     event files made from the player's own game (and compared with the tested ones), and the
@@ -1098,9 +1105,8 @@ def prepare(install, settings, say=print):
     if not game:
         raise RuntimeError(f'No Bloodborne game folder (with eboot.bin) at {settings["game"]}.')
     title, version = game_version(game) or ('?', '?')
-    update = None
+    update = update_over(game, settings)
     if version != GAME_VERSION:
-        update = find_game_folder(settings['update'], 0) if settings.get('update') else update_folder(game)
         if not update:
             raise RuntimeError(f'Your game is version {version}; co-op needs the 1.09 update over it. '
                                'Put the dumped update folder next to the game (CUSA03173-patch) '
@@ -1182,6 +1188,25 @@ def events_current(install):
         return False
 
 
+def events_of_game(install, settings):
+    """Whether the event files were made from the ones the game has now: a mod copied into the game's own
+    folder, or taken out of it again, changes them behind the launcher's back (the names in the manifest,
+    with the hash of what each was made from)."""
+    game = find_game_folder(settings.get('game', ''))
+    if not game:
+        return False
+    folders = [Path(folder) / 'dvdroot_ps4' / 'event' for folder in (update_over(game, settings), game) if folder]
+    try:
+        made = json.loads((Path(install) / 'event-patch' / 'manifest.json').read_text(encoding='utf-8'))['files']
+        for name, entry in made.items():
+            source = next((folder / name for folder in folders if (folder / name).is_file()), None)
+            if source is None or file_sha256(source) != entry['input_sha256']:
+                return False
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 # Files the game view must reach through its links. Kaniel 2026-11-05: a view left from an older
 # install still had its hard-linked eboot.bin while the sce_module and menu links no longer led to
 # the game, and PLAY failed ("prepare failed: ... sce_module\\libc.prx") instead of making it again.
@@ -1196,7 +1221,7 @@ def view_complete(view):
 def needs_prepare(install, settings):
     root = view_root(install)
     return (settings.get('prepared') != prepared_key(settings) or not view_complete(root / 'CUSA03173')
-            or not events_current(install))
+            or not events_current(install) or not events_of_game(install, settings))
 
 
 def can_play_unattended(settings):
