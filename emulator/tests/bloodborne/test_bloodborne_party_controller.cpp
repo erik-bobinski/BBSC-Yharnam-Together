@@ -3766,6 +3766,27 @@ TEST(BloodborneGuestResume, ATeamGuestResumesOnceItIsInTheSession) {
     EXPECT_FALSE(WaitsForTeamSession(false, false, 0)) << "not a team's load";
 }
 
+// Rig 2026-12-27 (restart-early, 4 of 16): the guest's game started again while the host's still
+// had its old connection. The first join got no answer, the second went through 30 s later in a
+// world that already ran, and the load of the trip to the host's map put the guest back where its
+// save stood. It stayed there.
+TEST(BloodborneGuestResume, ATripThatEndedOnAnotherMapStartsAgain) {
+    const LampPoint* ward = FindLampPoint(2402950);
+    ASSERT_NE(ward, nullptr);
+    const std::optional<LampPosition> old_place{{-195.7f, -40.5f, 220.3f}};
+    const std::optional<LampPosition> at_lamp{{ward->x, ward->y, ward->z}};
+    EXPECT_TRUE(ResumeTripAgain(0x18000000, 0x18010000, true, ward, old_place, 1));
+    EXPECT_TRUE(ResumeTripAgain(0x18000000, 0x18010000, true, ward, old_place, 2));
+    EXPECT_FALSE(ResumeTripAgain(0x18000000, 0x18010000, true, ward, old_place, ResumeTripTries))
+        << "not for ever";
+    EXPECT_FALSE(ResumeTripAgain(0x18000000, 0x18010000, false, ward, old_place, 1)) << "loading";
+    EXPECT_FALSE(ResumeTripAgain(0x18000000, 0x18000000, true, ward, old_place, 1)) << "there";
+    EXPECT_FALSE(ResumeTripAgain(0x18000000, 0x18010000, true, ward, at_lamp, 1))
+        << "at the lamp: only the map's name lags";
+    EXPECT_FALSE(ResumeTripAgain(0x18000000, 0x18010000, true, nullptr, old_place, 1))
+        << "not placed at a known lamp";
+}
+
 // Phase 7: the resume moves a guest only while it still stands where its load put it; one that
 // already moved (a player who set off, the rig's own steps) stays (rig party-death 2026-10-15:
 // the resume teleported a guest in the middle of its fall).

@@ -1522,6 +1522,14 @@ bool WaitsForHostPlace(bool team_load, bool host_known, s64 waited_ms);
 // reload done), or after `TeamSessionWaitMs` from its first load without one.
 constexpr s64 TeamSessionWaitMs = 60'000;
 bool WaitsForTeamSession(bool team_load, bool in_session, s64 waited_ms);
+// Rig 2026-12-27: a join that goes through once the guest's world already runs (no answer to its
+// first try, the host's game still had the restarted guest's old connection) keeps its task at
+// step 2 until the next load, and that load, the resume's trip, puts the guest back where it
+// stood (16 of 16; at step 6 0 of 39). A second trip arrives: whether it starts, the load being
+// over with the guest neither on the map it set off for nor at the lamp the trip was placed at.
+constexpr int ResumeTripTries = 3;
+bool ResumeTripAgain(u32 target_map, u32 map, bool settled, const LampPoint* planned,
+                     const std::optional<LampPosition>& at, int trips);
 
 // World state per map (a message on the server link, once POST /bloodborne/party/mapstate): the
 // host posts the bits of its map's 10000 flags from MapFlagBase (MSB first, as the flag store keeps
