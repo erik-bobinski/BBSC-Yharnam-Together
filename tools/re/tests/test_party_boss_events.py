@@ -476,6 +476,28 @@ class ChaliceBossesUnlockEachPlayersShop(unittest.TestCase):
         self.assertEqual(parameters_of(patched, 12906824), [(1, 4, 0, 4), (2, 0, 4, 4)])
 
 
+class ChaliceShopMessengersRiseForEachPlayersOwnShop(unittest.TestCase):
+    """2026-12-26: after one player used the shop in a chalice dungeon's bath, its messengers rose
+    and played their tune again and again. m29 12905235 (the messengers are its parameters) is the
+    Dream's 12105040: kept in step, the other player's end of it restarted it here."""
+
+    CHALICE = 'm29.emevd.dcx'
+    MESSENGERS = [(2003, 18, struct.pack('<iiB3x', 0, 7001, 1)),
+                  (3, 0, struct.pack('<BBxxi', 0, 1, 12907224)),
+                  (2003, 18, struct.pack('<iiB3x', 0, 7005, 0)),
+                  (3, 0, struct.pack('<BBxxi', 0, 0, 12907224)),
+                  (1000, 4, struct.pack('<i', 1))]
+
+    def test_the_messengers_event_runs_in_each_players_own_game(self):
+        original = build_emevd({12905235: self.MESSENGERS},
+                               {12905235: [(0, 0, 0, 4), (2, 0, 0, 4)]})
+        patched, count = tool.make_events_local(original, tool.LOCAL_EVENTS[self.CHALICE])
+        self.assertEqual(count, 1)
+        self.assertEqual(read_events(patched)[12905235][0], (2000, 2, bytes(4)))
+        self.assertEqual(read_events(patched)[12905235][1:], read_events(original)[12905235])
+        self.assertEqual(parameters_of(patched, 12905235), [(1, 0, 0, 4), (3, 0, 0, 4)])
+
+
 class NoFogWallsInChaliceDungeons(unittest.TestCase):
     """Kaniel 2026-10-19: a fog wall stood at the start of a chalice dungeon in a party. The chalice
     maps' event 12907600 (m29, started per block with its wall object and fog) is the common

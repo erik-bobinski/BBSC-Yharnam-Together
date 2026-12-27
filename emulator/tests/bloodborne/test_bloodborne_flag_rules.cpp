@@ -627,6 +627,25 @@ TEST(BloodborneFlagRules, TheDollsGiveAndTheShopMessengersAreEachPlayersOwn) {
     }
 }
 
+// 2026-12-26, two players in a chalice dungeon: the bath's shop messengers rose and played their
+// tune again and again, as the Dream's once did. m29 12905235 (a slot per bath) is the Dream's
+// 12105040, and 12907224 its "shop menu open" flag: each player's own. The chalice view's other
+// flags stay each game's own through the session (LastRows).
+TEST(BloodborneFlagRules, AChaliceBathsShopMessengersAreEachPlayersOwn) {
+    for (const s32 flag : {12905235, 12905236, 12905237, 12905238, 12907224}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::PerPlayer) << flag;
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag;
+        EXPECT_FALSE(KeepsLocalFlag(false, flag)) << flag;
+        EXPECT_FALSE(CarriesToGuestWorld(flag)) << flag;
+        EXPECT_FALSE(TakesHostMapFlag(flag)) << flag;
+        EXPECT_FALSE(SharedWithParty(flag)) << flag;
+        EXPECT_FALSE(IsWorldFlag(flag)) << flag;
+    }
+    for (const s32 flag : {12905234, 12905239, 12907223, 12907225}) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::Session) << flag;
+    }
+}
+
 // Kaniel's playtest 2026-10-25: right after the team connected nobody could level up at the Doll.
 // Her talk (m21_00 t210304) opens no level-up menu while 6700 is on, and the team's world had
 // the host's on (its team_world.pb): every load put it in each guest's save. It is each game's

@@ -549,6 +549,14 @@ inline constexpr std::array FirstRows{
           "while this player's shop menu is open (their talk t210691), and the event rises and "
           "sinks them by it; the other player's end of the event restarted it, so they rose and "
           "played their tune again and again (Kaniel 2026-10-21)"),
+    Range(
+        12905235, 12905238, FlagOwner::PerPlayer, 0,
+        "the shop messengers in a chalice dungeon's bath (m29 12905235, a slot per bath, 0-3): the "
+        "Dream's 12105040 again, each game's own"),
+    Range(
+        12907224, 12907224, FlagOwner::PerPlayer, 0,
+        "on while this player's shop menu is open at a chalice dungeon's bath (12905235 rises and "
+        "sinks the messengers by it), as the Dream's 12105041"),
     Range(12204000, 12204008, FlagOwner::Shared, FlagCarriesHome | FlagTakesHostMap,
           "the Hemwick woods' mist ambush (m22_00 event 12204000, a slot per enemy "
           "2200500-2200508): its slot's done flag; the host's copy rises when it turns on, so "
