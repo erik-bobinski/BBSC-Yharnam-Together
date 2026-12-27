@@ -9,13 +9,6 @@ AMANISES and Supermedo. It is made on its own, with a focus on long sessions: fi
 graphics and things only one of two players sees. The two do not play together, so everyone in a
 team needs this one. Please report its bugs here, not to them.
 
-- [Download](https://github.com/erik-bobinski/syans-Better-Co-op/releases): the newest release
-- [What is known to be broken](docs/KNOWN-BUGS.md)
-- Guides by the original project, which apply here too:
-  [install and set up](https://bloodborne.seamlesscoop.dev/docs/install),
-  [playing together](https://bloodborne.seamlesscoop.dev/docs/play),
-  [how it works](https://bloodborne.seamlesscoop.dev/docs/architecture)
-
 It runs on **Bloodborne PC**, the native Windows port of the PS4 game (the game's own code runs on
 your CPU, its graphics go through Vulkan; there is no emulator in between). The co-op server and
 everything else it needs run on the players' own PCs.
@@ -33,7 +26,7 @@ launcher updates itself from this repository's releases.
 ## Contents
 
 1. [What it does](#what-it-does)
-2. [Play it](#play-it)
+2. [Getting started](#getting-started)
 3. [How it works](#how-it-works)
 4. [Repository layout](#repository-layout)
 5. [Build from source](#build-from-source)
@@ -43,81 +36,142 @@ launcher updates itself from this repository's releases.
 
 ## What it does
 
-- **Teams instead of bells.** Continue, Load Game or New Game opens the team screen: make a team
-  of up to five from the hunters online, Ready, and the leader begins the hunt. The loading screen
-  stays up until the team is together. In the game, the **Insert** menu (or L3 + R3) opens
-  **Co-op Team** any time: invite, join a running team, or leave. Joining is instant, from
-  anywhere. There are no bells, signs or summoning.
-- **One world.** The team keeps one world on the server, started from the leader's save. Enemies,
-  their HP and their deaths are shared, a kill is a kill for everyone, and anyone can light a lamp
-  for everyone. Each save's own world comes back when it plays alone.
-- **Travel freely.** Every hunter travels on their own: you can be in different areas at the same
-  time and stay in the party. Nobody is pulled along or sent home by lamp trips, the Hunter's
-  Dream, deaths or boss kills.
-- **The party list.** Every hunter's portrait, name, HP, blood vials and quicksilver bullets, in
-  the game's own HUD style, wherever they are.
-- **Compass and map.** A compass shows where your team is, and the map shows them on every area
-  and takes you to a lamp. Both show your own bloodstain.
-- **Team pings.** Double tap the touchpad (or press the ping key, T by default) to mark where you
-  aim, or the enemy you are locked on to; press Square on the map to mark any spot. Your team sees
-  the mark for 20 seconds in the world, on the compass and on the map.
-- **Going down** (from Elden Ring Nightreign, the default): a killing blow puts you down instead of
-  killing you while a partner is near. They revive you by striking you; when the whole party is
-  down, it wipes and wakes at the host's lamp, and the area resets.
-- **Or spectate** (the team leader's pick in the team screen's **Team settings**, **Death mode**): a killing blow while
-  a partner stands near takes you out of the fight instead. You watch your teammates (L1 / R1 the
-  next one) until one of them uses a lamp or the area's boss dies, then wake at your own lamp;
-  holding Circle wakes you there at once. The whole team falling is still a wipe.
-- **Free camera** (optional, Insert > Controls): F7, or Square with L3 held, flies the camera away
-  from your hunter for a look around (or a screenshot), and back.
-- **Giving items.** Hand items, weapons and Blood Echoes to a teammate from the **Give** menu.
-- **Chalice dungeons together.** Team altars: the team shares its chalice dungeons, and teammates
-  join a running dungeon from the altar.
-- **No stolen bloodstains.** Your echoes stay where you died until you pick them up.
-- **Harder enemies**: up to three times the HP and poise and half again the damage for every
-  enemy and boss, to make up for the extra hunters; the team's leader picks the strength.
-- **Team rules** (the team's leader sets them for the whole team in the game, on the team screen's
-  Team settings page, and everyone sees them there; the game remembers the leader's choice for
-  the next start; the launcher has no party settings):
-  - *Rot*: each real death (not a down a teammate revives) adds a random penalty, up to five
-    (-10% max HP, -10% max stamina, +10% stamina use, -15% rally or -10 Item Discovery). A lamp,
-    a level up, a boss kill, killing the enemy that killed you or picking up your own bloodstain
-    takes it all away.
-  - *Travel together*: a lamp or headstone asks "Travel with the team?" and takes everyone there;
-    with the vote, the team has 20 s and one No stops the trip.
-  - *Enemies scale with the team* (Auto, the default): the normal game alone, up to the chosen
-    strength for five hunters on the same map; Fixed keeps that strength at all times.
-  - *Boss tempo*: Vanilla, Aggressive or Relentless (docs/BOSS_TEMPO.md).
-- **Self-hosted.** One player's PC runs the co-op server (the team lobby, the teams' worlds,
-  every game's co-op traffic) and a stand-in for the game's online services. No PlayStation
-  Network, no community server, nothing in the cloud.
-- **Everything from Bloodborne PC**: 60 FPS and above, resolutions up to 4K, DLSS, FSR 3.1/4 and
-  XeSS upscaling, frame generation, HDR, ReShade, mouse and keyboard, gamepads.
+- **One shared world, no summoning.** Enemies, bosses, lamps and progress count for the whole team.
+- **Go where you like.** Fight side by side or explore different areas at the same time. Lamps,
+  deaths and boss kills never split the team up.
+- **A co-op menu.** Add friends, invite them, make a team or join one, before you load your save or
+  in the middle of the game.
+- **Your own rules.** The team's leader sets them in the co-op menu's team settings: how much
+  stronger enemies get with more hunters, how aggressive bosses are, friendly fire and more.
+- **Going down instead of dying**, as in Elden Ring Nightreign: while a teammate is near, a killing
+  blow only knocks you down, and they revive you by hitting you. If you prefer, the team can
+  spectate until the next lamp or the boss's death instead.
 
-## Play it
+## Getting started
 
-The original project's [install guide](https://bloodborne.seamlesscoop.dev/docs/install) shows the same
-steps with pictures. Its download is another program; use the one below.
+For now, co-op is **self-hosted**: one of you runs the server on their own PC while you play. The
+launcher does that with one button. There is no public server yet.
 
-1. Download the setup `.exe` from the [releases page](https://github.com/erik-bobinski/syans-Better-Co-op/releases) and run it. Everyone in a
-   team, the host included, uses the same release.
-2. Open **syan's Better Co-op** (the launcher) and go to its **Co-op** page: your Bloodborne
-   folder (**Find it for me**, **Browse…** or **Install from PKG…**), the host's IP address (the
-   host types their own) and Enemies (Off or Harder). **Done** lights up once nothing is missing.
-   There is no account to make.
-3. Press **PLAY**. On the host, PLAY starts the co-op server first. Windows asks once to let co-op
-   through its firewall.
-4. Continue, Load Game or New Game opens the team screen: create a team or accept an invite, Ready,
-   and the leader begins the hunt. Later, the **Insert** menu's **Co-op Team** tab joins or invites
-   from inside the game.
-5. Everyone must reach the host's PC: the same VPN (Radmin VPN, Tailscale, ZeroTier) or the host's
-   public IP with ports forwarded: TCP 31313, 31315, 20443 and **UDP 31314**. The UDP port carries
-   every game's co-op traffic (the games never talk to each other directly), so it must be open.
-   New to VPNs? The [Radmin VPN guide](https://bloodborne.seamlesscoop.dev/docs/radmin) walks through it.
+You need Windows 10 (1903 or later) or 11, a graphics card with Vulkan 1.3 and a current driver, and
+your own copy of Bloodborne 1.09. It is tested with CUSA03173, the European Game of the Year
+edition; everyone in a team should use the same edition.
 
-Requirements: Windows 10 (1903 or later) or 11, 64-bit, and a Vulkan 1.3 graphics card with a
-current driver. Everything else is in the setup. Tested with CUSA03173 (the European Game of the
-Year edition) at 1.09; all players in a party should use the same edition.
+### 1. Install (everyone)
+
+1. Download the setup `.exe` from the
+   [newest release](https://github.com/erik-bobinski/syans-Better-Co-op/releases/latest) and run it.
+   Everyone needs the same version.
+2. Open the launcher and go to **Co-op**, then **Game and host**. Choose your Bloodborne folder:
+   **Find it for me**, **Browse…**, or **Install from PKG…**.
+
+### 2. Connect to each other (everyone)
+
+One of you is the **host**: the server runs on their PC, and everyone else has to reach that PC. A free
+VPN does this without touching anyone's router. Pick **one** of these two, the same for everyone, and
+click it to see the steps. You only do this once.
+
+<details>
+<summary><b>Radmin VPN</b> (quickest, no account needed)</summary>
+
+**Everyone**
+
+1. Go to [radmin-vpn.com](https://www.radmin-vpn.com), press **Free Download** and install it.
+2. Open Radmin VPN and turn it on with the power button at the top.
+
+**The host**
+
+1. In Radmin VPN, choose **Create network**. Think of a network name and a password, and send both to
+   your friends.
+2. In the launcher, open **Co-op**, then **Game and host**, then **How to connect**. It shows your
+   Radmin VPN address, which starts with `26.`
+3. Press **I'm the host: use it**, and send that address to your friends.
+
+**Everyone else**
+
+1. In Radmin VPN, choose **Join network** and type the name and password the host sent you. The host
+   shows up in the list.
+2. In the launcher, open **Co-op**, then **Game and host**, and type the host's address (`26.…`) into
+   **Host's IP address**. Press **Done**.
+
+</details>
+
+<details>
+<summary><b>Tailscale</b> (everyone makes a free account)</summary>
+
+**Everyone**
+
+1. Go to [tailscale.com/download](https://tailscale.com/download), download it for Windows and install
+   it.
+2. A Tailscale icon appears at the bottom right of your screen, next to the clock. If you don't see it,
+   click the small arrow there. Right-click the icon and choose **Log in**.
+3. Your browser opens. Sign in with a Google, Microsoft, GitHub or Apple account: that makes your free
+   Tailscale account. Everyone uses their own, don't share one.
+
+**The host**
+
+1. Open your [list of machines](https://login.tailscale.com/admin/machines) and find the PC you play
+   on. Open its **⋯** menu and choose **Share**.
+2. Under **Copy invite link**, turn on **Reusable link** if you invite more than one friend. Press
+   **Copy share link** and send it to your friends, and to nobody else. They can only reach this one
+   PC with it, not your other devices.
+3. In the launcher, open **Co-op**, then **Game and host**, then **How to connect**. It shows your
+   Tailscale address, which starts with `100.`
+4. Press **I'm the host: use it**, and send that address to your friends.
+
+**Everyone else**
+
+1. Open the link the host sent you and accept it.
+2. In the launcher, open **Co-op**, then **Game and host**, and type the host's address (`100.…`) into
+   **Host's IP address**. Press **Done**.
+
+</details>
+
+<details>
+<summary><b>Without a VPN</b> (for people who know their router)</summary>
+
+1. The host types their PC's own address in the home network into **Host's IP address**. It usually
+   starts with `192.168.`
+2. The host presses **Start server**. The launcher then asks the router to open the ports by itself. If
+   the router refuses, forward them to that PC by hand: TCP 31313, 31315 and 20443, and UDP 31314.
+3. Everyone else types the host's **public** IP address. Once the ports are open, the host finds it in
+   the launcher under **How to connect**.
+
+</details>
+
+<details>
+<summary><b>It doesn't connect?</b></summary>
+
+- The host has to press **Start server** first (step 3), and the launcher has to stay open.
+- The VPN has to be on for everyone. Turn other VPNs, such as NordVPN, off.
+- Everyone types the **host's** address, not their own.
+- Somebody may have said No when Windows asked about the firewall. Press **Start server** or **PLAY**
+  again: it asks once more, then say Yes.
+- Everyone needs the same version. It is shown at the top left of the launcher.
+
+</details>
+
+### 3. Start the server (host only)
+
+1. Press **Start server** at the bottom of the launcher. The line under it turns green:
+   "Co-op Server: Running".
+2. The first time, Windows asks whether to let co-op through its firewall. Say yes.
+
+Keep the launcher open while you play: the server stops when you close it. Your team's world is kept
+on the host's PC, so the same person should host each time.
+
+### 4. Play
+
+1. Press **PLAY** and choose **Continue**, **Load Game** or **New Game**. The co-op menu opens.
+2. Make a team and invite the others, or accept an invitation.
+3. The leader presses **Begin the hunt**.
+
+In the game, **Insert** (or L3 + R3) opens the menu with **Co-op Team**, to invite someone or join a
+running hunt.
+
+If something breaks, press **F9** right away: it saves a report of the last half minute. The
+launcher's **Support bundle** button packs it up for an
+[issue](https://github.com/erik-bobinski/syans-Better-Co-op/issues). It contains pictures of your
+game screen.
 
 ## How it works
 
@@ -175,7 +229,7 @@ More detail: [docs/BBPORT.md](docs/BBPORT.md) (the port and its co-op wiring),
 | `backend/` | stand-in for the game's online services | the LocalServer of the Bloodborne PC Online community package |
 | `tools/` | build, local CI, the co-op kits and releases, the test rig (`tools/rig`), RE helpers (`tools/re`) | |
 | `docs/` | design notes and handovers | |
-| `website/` | the original project's website ([live](https://bloodborne.seamlesscoop.dev)): landing page, download and docs (Next.js, deploys to Vercel) | |
+| `website/` | the original project's website (Next.js); this fork does not use it | |
 
 All upstreams are imported with their full history (subtree merges), so `git log` shows their
 authors. The shadPS4 build of the co-op (`emulator/`) still works but the port is the main target;
@@ -223,6 +277,10 @@ the same. Deploying it is described in [website/README.md](website/README.md).
 
 ## Make a release
 
+Every change merged into `main` is built and published as the next version by itself
+(`.github/workflows/windows.yml`), with its notes from `docs/release-notes/v<version>.md`. Changes to
+documentation alone publish nothing. The scripts below build a release by hand.
+
 Releases build in one reused checkout, `C:\bb\release-src`, so everything builds incrementally:
 
 ```powershell
@@ -246,8 +304,8 @@ release's texts (`tools/release/kit`), the backend and the event patcher, checks
 or setting is), builds one setup `.exe` with Inno Setup (`tools/release/setup.iss`) with its
 SHA-256 and, with `-Publish`, creates a **draft** release `v<version>` at the build's commit with
 the setup attached (`gh`, or the GitHub API with `GITHUB_TOKEN` or git's stored credential). Check
-the draft on GitHub and press Publish. New builds go out as pre-releases (`-Prerelease`); the
-launcher updates itself from them and the website's download page offers the newest one.
+the draft on GitHub and press Publish. The launcher updates itself from pre-releases (`-Prerelease`)
+too.
 
 - Build from a clean, pushed commit: the script refuses uncommitted changes unless `-AllowDirty`
   (test builds only; those cannot be published).
