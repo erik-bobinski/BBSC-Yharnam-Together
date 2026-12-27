@@ -1636,7 +1636,7 @@ OK, CAUTION, BAD = '#8fae7e', '#d9a441', '#d9695c'
 GLYPH_COLORS = {'✓': OK, '⚠': CAUTION, '✗': BAD, '•': DIM}
 
 
-ART_DIR = PORT_DIR / 'launcher' / 'art'  # Kaniel's painted pictures (2026-10-17), shipped beside the launcher
+ART_DIR = PORT_DIR / 'launcher' / 'art'  # the pictures shipped beside the launcher
 
 
 def load_art(name):
@@ -2527,11 +2527,11 @@ class WindowChrome:
 
 class Sidebar:
     """The left column, drawn like a game's title menu: the emblem and the title, the page menu (a band
-    slides to the chosen page), and at its foot a night scene: a blood moon rising behind spires, embers
-    drifting up. Everything here is drawn by the launcher; no art of the game is used."""
+    slides to the chosen page), and at its foot a night scene with embers drifting up: a picture taken in the
+    game (tools/art/pictures.py), or spires before the moon, drawn here, without it."""
 
     EMBERS = 26
-    SKY = '#18202c'  # the night sky over the moon, at the foot of the column
+    SKY = '#2a1030'  # the purple night sky over the moon, at the foot of the column
     # The skyline, left to right: (width, height, roof) in pixels at 96 dpi; roof 's' spire, 'g' gable, 'f' flat.
     FAR = ((14, 58, 'f'), (10, 96, 's'), (22, 64, 'g'), (8, 128, 's'), (18, 76, 'f'), (12, 104, 's'),
            (26, 70, 'g'), (9, 140, 's'), (16, 88, 'f'), (11, 112, 's'), (24, 66, 'g'), (10, 92, 's'),
@@ -2555,13 +2555,10 @@ class Sidebar:
         self.far = c.create_polygon(0, 0, 0, 0, 0, 0, fill='#1a212c', outline='', tags='city')
         self.near = c.create_polygon(0, 0, 0, 0, 0, 0, fill='#07090c', outline='', tags='city')
         self.lights = [c.create_rectangle(0, 0, 0, 0, fill='#6a5430', outline='', tags='city') for _i in range(7)]
-        # Kaniel's painted Yharnam (launcher/art/side-skyline.png), scaled to the column's width; without it
-        # the drawn towers above stand in.
+        # The gate of the Upper Cathedral Ward (launcher/art/side-skyline.png, a picture taken in the game),
+        # scaled to the column's width; without it the drawn towers and moon above stand in.
         self.skyline_art, self.skyline_image, self.skyline_width = load_art('side-skyline.png'), None, 0
         self.painted = c.create_image(0, 0, anchor='nw', tags='city')
-        # The website's painted moon (launcher/art/side-moon.png) behind the towers, in place of the drawn glow.
-        self.moon_art, self.moon_image = load_art('side-moon.png'), None
-        self.moon_painted = c.create_image(0, 0, anchor='center', tags='moon')
         self.edge = c.create_line(0, 0, 0, 0, fill=LINE)
         self.emblem_image = self.load_emblem(px(92))
         self.emblem = c.create_image(0, 0, anchor='n', image=self.emblem_image or '', tags='txt')
@@ -2659,19 +2656,9 @@ class Sidebar:
             r = radius * (1 + 2.0 * (len(self.halo) - i) / len(self.halo))
             c.coords(item, cx - r, cy - r, cx + r, cy + r)
         drawn = 'hidden' if art_top is not None else 'normal'
-        # With the painting: its towers and only the moon's glow behind them (a drawn disc looked flat on it).
-        for item in [self.far, self.near, self.disc] + self.lights + self.craters:
+        # With the picture none of the drawn scene: it has its own sky, fading out at its top.
+        for item in [self.far, self.near, self.disc] + self.lights + self.craters + self.halo:
             c.itemconfigure(item, state=drawn)
-        moon = art_top is not None and self.moon_art is not None
-        if moon and self.moon_image is None:
-            from PIL import Image, ImageTk
-            size = px(140)
-            self.moon_image = ImageTk.PhotoImage(self.moon_art.resize((size, size), Image.Resampling.LANCZOS))
-            c.itemconfigure(self.moon_painted, image=self.moon_image)
-        c.itemconfigure(self.moon_painted, state='normal' if moon else 'hidden')
-        c.coords(self.moon_painted, cx, cy)
-        for item in self.halo:
-            c.itemconfigure(item, state='hidden' if moon else 'normal')
         c.coords(self.far, *self.skyline(self.FAR, h - px(46), w, px))
         c.coords(self.near, *self.skyline(self.NEAR, h, w, px))
         lights = ((0.08, 26), (0.21, 30), (0.37, 22), (0.55, 28), (0.71, 24), (0.86, 30), (0.94, 20))
@@ -3698,7 +3685,7 @@ class Launcher:
         banner.frame.pack_configure(pady=(px(28), px(18)))
         meta = '   ·   '.join(part for part in (news['kicker'], news['version'], news['date']) if part)
         if self.street_art is not None:
-            # Kaniel's painted street (launcher/art/home-banner.jpg) across the top of the card, the kicker
+            # The Cathedral Ward (launcher/art/home-banner.jpg, a picture taken in the game) across the top of the card, the kicker
             # and the title over its dark left side.
             header = self.news_header = tk.Canvas(banner.frame, height=px(210), bg=CARD, highlightthickness=0, bd=0)
             header.pack(side='top', fill='x', before=banner)

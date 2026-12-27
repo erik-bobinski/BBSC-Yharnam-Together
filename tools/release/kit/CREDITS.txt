@@ -5,7 +5,9 @@ syan's Better Co-op (https://github.com/erik-bobinski/syans-Better-Co-op) is fre
 GNU General Public License, version 2 or later (licenses\GPL-2.0-or-later.txt). It is a fork of
 Yharnam Together: Bloodborne Seamless Co-op, version 1.5.0, and changed since. Its makers are not
 part of this fork; please do not send them its bugs. It is built on the work of the projects below; each keeps its own license. No game files are included, and
-this project is not affiliated with Sony Interactive Entertainment or FromSoftware.
+this project is not affiliated with Sony Interactive Entertainment or FromSoftware. The two pictures of Yharnam in
+the launcher and the setup are screenshots of Bloodborne, (C) Sony Interactive Entertainment, developed by
+FromSoftware; the license above does not cover them.
 
 THE CO-OP THIS IS A FORK OF, MADE TOGETHER BY
   Yharnam Together (Kaniel)    https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together
