@@ -36,8 +36,7 @@ launcher updates itself from this repository's releases.
 
 ## What it does
 
-- **One shared world, no summoning.** There are no bells, signs or Insight. Your team shares one
-  world: enemies, bosses, lamps and progress count for everyone.
+- **One shared world, no summoning.** Enemies, bosses, lamps and progress count for the whole team.
 - **Go where you like.** Fight side by side or explore different areas at the same time. Lamps,
   deaths and boss kills never split the team up.
 - **A co-op menu.** Add friends, invite them, make a team or join one, before you load your save or
@@ -67,19 +66,87 @@ edition; everyone in a team should use the same edition.
 
 ### 2. Connect to each other (everyone)
 
-The others have to reach the host's PC. The easy way is a free VPN such as
-[Radmin VPN](https://www.radmin-vpn.com) or [Tailscale](https://tailscale.com):
-
-1. Everyone installs the same VPN and joins the same network in it.
-2. Everyone, the host too, types the **host's VPN address** into **Host's IP address** in the
-   launcher. In Radmin VPN it starts with `26.`, in Tailscale with `100.`.
+One of you is the **host**: the server runs on their PC, and everyone else has to reach that PC. A free
+VPN does this without touching anyone's router. Pick **one** of these two, the same for everyone, and
+click it to see the steps. You only do this once.
 
 <details>
-<summary>Without a VPN</summary>
+<summary><b>Radmin VPN</b> (quickest, no account needed)</summary>
 
-The launcher asks the host's router to open the ports by itself. If the router refuses, forward
-them to the host's PC by hand: TCP 31313, 31315 and 20443, and UDP 31314. Everyone then types the
-host's public IP address.
+**Everyone**
+
+1. Go to [radmin-vpn.com](https://www.radmin-vpn.com), press **Free Download** and install it.
+2. Open Radmin VPN and turn it on with the power button at the top.
+
+**The host**
+
+1. In Radmin VPN, choose **Create network**. Think of a network name and a password, and send both to
+   your friends.
+2. In the launcher, open **Co-op**, then **Game and host**, then **How to connect**. It shows your
+   Radmin VPN address, which starts with `26.`
+3. Press **I'm the host: use it**, and send that address to your friends.
+
+**Everyone else**
+
+1. In Radmin VPN, choose **Join network** and type the name and password the host sent you. The host
+   shows up in the list.
+2. In the launcher, open **Co-op**, then **Game and host**, and type the host's address (`26.…`) into
+   **Host's IP address**. Press **Done**.
+
+</details>
+
+<details>
+<summary><b>Tailscale</b> (everyone makes a free account)</summary>
+
+**Everyone**
+
+1. Go to [tailscale.com/download](https://tailscale.com/download), download it for Windows and install
+   it.
+2. A Tailscale icon appears at the bottom right of your screen, next to the clock. If you don't see it,
+   click the small arrow there. Right-click the icon and choose **Log in**.
+3. Your browser opens. Sign in with a Google, Microsoft, GitHub or Apple account: that makes your free
+   Tailscale account. Everyone uses their own, don't share one.
+
+**The host**
+
+1. Open your [list of machines](https://login.tailscale.com/admin/machines) and find the PC you play
+   on. Open its **⋯** menu and choose **Share**.
+2. Under **Copy invite link**, turn on **Reusable link** if you invite more than one friend. Press
+   **Copy share link** and send it to your friends, and to nobody else. They can only reach this one
+   PC with it, not your other devices.
+3. In the launcher, open **Co-op**, then **Game and host**, then **How to connect**. It shows your
+   Tailscale address, which starts with `100.`
+4. Press **I'm the host: use it**, and send that address to your friends.
+
+**Everyone else**
+
+1. Open the link the host sent you and accept it.
+2. In the launcher, open **Co-op**, then **Game and host**, and type the host's address (`100.…`) into
+   **Host's IP address**. Press **Done**.
+
+</details>
+
+<details>
+<summary><b>Without a VPN</b> (for people who know their router)</summary>
+
+1. The host types their PC's own address in the home network into **Host's IP address**. It usually
+   starts with `192.168.`
+2. The host presses **Start server**. The launcher then asks the router to open the ports by itself. If
+   the router refuses, forward them to that PC by hand: TCP 31313, 31315 and 20443, and UDP 31314.
+3. Everyone else types the host's **public** IP address. Once the ports are open, the host finds it in
+   the launcher under **How to connect**.
+
+</details>
+
+<details>
+<summary><b>It doesn't connect?</b></summary>
+
+- The host has to press **Start server** first (step 3), and the launcher has to stay open.
+- The VPN has to be on for everyone. Turn other VPNs, such as NordVPN, off.
+- Everyone types the **host's** address, not their own.
+- Somebody may have said No when Windows asked about the firewall. Press **Start server** or **PLAY**
+  again: it asks once more, then say Yes.
+- Everyone needs the same version. It is shown at the top left of the launcher.
 
 </details>
 
