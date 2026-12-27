@@ -33,7 +33,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 13 | [Some sounds play twice](#13-some-sounds-play-twice) | not tried yet | a little, a boss sounds wrong |
 | 14 | [A teammate who joins stays invisible](#14-a-teammate-who-joins-stays-invisible) | not tried yet, seen a few times | yes, until a rejoin |
 | 15 | [Brador attacks from one player's game only](#15-brador-attacks-from-one-players-game-only) | not tried yet, seen once | yes, he cannot be hit |
-| 16 | [Found by reading the code, not tested](#16-found-by-reading-the-code-not-tested) | - | - |
+| 16 | [A door throws a teammate up for a moment](#16-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
+| 17 | [Found by reading the code, not tested](#17-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -304,7 +305,21 @@ Other enemies that wait with an effect profit too.
 **Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122`, `guest-2140` are the guest's), `EVIDENCE/issues/ghost`
 (`cases.py` disassembles a script command, `par.py` prints an event with its values).
 
-## 16. Found by reading the code, not tested
+## 16. A door throws a teammate up for a moment
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8), Research Hall (m35_00, door o351002_0002 near -336 1557 -801). The host
+opened a door that swings towards the one who opens it. The guest saw the host jump to the top of the door and drop back.
+
+**Measured, both players' `moves.txt`:** in the guest's game the host's copy went up to 2.8 m too high and was back
+after about 0.6 s. In the host's own game the host stood on the floor all the time. In the guest's pictures the copy is on top of
+the opening door's edge.
+**Likely:** the moving door's collision pushes the copy up. The player who opens it is not pushed in their own game. It is
+not known whether the original game's co-op does this too.
+**Reproduce:** the host opens that door while the guest watches; compare the two heights in `moves.txt`.
+**Fix idea:** no collision between a teammate's copy and the door while the copy plays the door's animation.
+**Evidence:** `EVIDENCE/evidence/issues/clocktower-jump` (`sheet.jpg`).
+
+## 17. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when
