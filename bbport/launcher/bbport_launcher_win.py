@@ -3331,7 +3331,7 @@ class Launcher:
         """The server's line in the bottom bar: whether it runs, and nothing else. '': nothing is hosted here."""
         text, color = {'running': (_('Running', 'Работает'), OK),
                        'starting': (_('Starting…', 'Запуск…'), MUTED),
-                       'stopped': (_('Not running', 'Не работает'), MUTED),
+                       'stopped': (_('Not running', 'Не работает'), BAD),  # a host who forgot it sees it
                        'no_backend': (_(bbport_coop.NO_BACKEND_TEXT), CAUTION)}.get(state, ('', MUTED))
         self.coop_server_line.configure(text=text and _('Co-op Server: {}', 'Сервер кооператива: {}').format(text),
                                         fg=color)

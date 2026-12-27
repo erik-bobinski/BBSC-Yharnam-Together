@@ -328,6 +328,7 @@ class CoopSettingsTests(unittest.TestCase):
                 self.app.coop_check_server()
                 self.settle()
             self.assertEqual(self.app.coop_server_line.cget('text'), 'Co-op Server: Not running')
+            self.assertEqual(self.app.coop_server_line.cget('fg'), launcher.BAD)
             self.assertTrue(self.app.server_start.winfo_ismapped() and not self.app.server_stop.winfo_ismapped())
         with mock.patch.object(bbport_coop, 'is_this_pc', return_value=False), \
                 mock.patch.object(bbport_coop, 'server_state', return_value='stopped'):
