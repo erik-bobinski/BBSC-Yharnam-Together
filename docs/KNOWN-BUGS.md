@@ -287,18 +287,22 @@ the host walks away.
 - In the host's game he still waited: flags 13505910-13505913 and 1730 (his death) are off, and the
   host's world posts him as on, with his hits off (bits 0x10).
 
+- Neither player has that key (both say so, and it is not among the guest's key items in the guest's log), so he did
+  not come by his script.
+- The guest's log ends two minutes before the fight. By then his copy there most likely waited too: the host's
+  "hits off" for him came in and changed nothing.
+
 **Likely**
-- The guest has the key and the host has not, so he came in the guest's game only.
+- Something ended his waiting in the guest's game only, between 21:15:27 and 21:17:22.
 - The nearer player's game runs an enemy: near the host he stands still, away from the host the guest's game runs him.
 - `HitsLikeTheHost` gives the guest's copy the host's "hits off", and `HostNearStates` keeps it after the
   host has left, so the guest's hits do not count either.
 
-**Not known:** how he started in the guest's game. Both events also want the player to be of type 0 (4:3), which a
-white phantom is not. He also stands where he invades, so he may never have been put into waiting there. The
-guest's log tells: look for `characters' hits like the host has them` and the flags above.
-**Fix idea:** one answer for the team: he comes in every game once he comes in the host's, or once any member has
-the key; never in a guest's alone. Look for other hunters whose event asks for the local player's items (3:4).
-**Reproduce:** two players in that corridor, the key only with the guest (`trade-stock goods:4015 1`).
+**Not known:** what ended it. To check in the guest's log of the fight: what our code or the game did to character
+0x1003c008 as the guest crossed from m34 to m35 (a reset of the map's characters, a removed effect).
+**Fix idea:** after the cause is known. A guard could keep a guest's copy waiting while the host's waits.
+**Reproduce:** not tried. Two players walk from the Nightmare Grand Cathedral down into that corridor, the guest
+having joined in the cathedral shortly before; neither has the key.
 **Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (host's reports, `par.py` prints an event with its values).
 
 ## 16. Found by reading the code, not tested
