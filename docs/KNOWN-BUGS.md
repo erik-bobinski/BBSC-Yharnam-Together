@@ -31,7 +31,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 11 | [Freeze right after loading in, tests only](#11-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
 | 12 | [Chalice shop messengers rise again and again](#12-chalice-shop-messengers-rise-again-and-again) | not tried, cause read from the event files | no, animation and sound only |
 | 13 | [Some sounds play twice](#13-some-sounds-play-twice) | not tried yet | a little, a boss sounds wrong |
-| 14 | [Found by reading the code, not tested](#14-found-by-reading-the-code-not-tested) | - | - |
+| 14 | [A teammate who joins stays invisible](#14-a-teammate-who-joins-stays-invisible) | not tried yet, seen a few times | yes, until a rejoin |
+| 15 | [Found by reading the code, not tested](#15-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -253,7 +254,25 @@ as in the limb break events m29 12904723-12904727), or the game itself.
 player against two, and 30 against 90 FPS. Look for the 512 sample copy with `echo.py`.
 **Evidence:** `EVIDENCE/issues/darkbeast` (`echo.py`, `stale.py`), `EVIDENCE/evidence/issues/darkbeast`.
 
-## 14. Found by reading the code, not tested
+## 14. A teammate who joins stays invisible
+
+2026-12-26, build `80cbfc5c` (1.6.0-test.8): the guest rejoined in the Nightmare from the Dream. The host saw
+the guest's name and health bar but no hunter. The players met it a few times before, also with 1.5.0.
+**For now:** the guest leaves the team and joins again.
+
+*Likely:* the game makes a joining member's character at the map's origin and moves it once the member's game
+is in. `ReconcileMemberPresence` (`bloodborne_re.cpp`) hid a character by no member after 15 s
+(`PresenceNewCharacterMs`), and this guest took about 20 s. Log: `no member on map 0x22000000 by player
+0x10044001 at (0, 0, 0): hidden`, 7 s later `a member stands by player ... again: shown`, and still no body. The
+other hidden characters of that evening were not at the origin.
+**Fix to try:** do not hide a character that still waits at the origin (`WaitsAtOrigin`,
+`PresenceArrivingMs`).
+**Reproduce:** set `PresenceNewCharacterMs` to 1 s in a test build and let the guest join from another map, or
+slow the guest's load to more than 15 s. Look at the host's screen: the logs say "shown" either way.
+**Not in the report:** `memory.bin` leaves out the heap with the characters, so their state is not saved.
+**Evidence:** `EVIDENCE/evidence/issues/invisible-1226`.
+
+## 15. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when

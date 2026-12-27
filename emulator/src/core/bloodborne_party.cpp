@@ -7427,9 +7427,13 @@ bool ShowsHiddenCopies(bool in_session, bool board_fresh, bool on_map) {
     return in_session && (!board_fresh || !on_map);
 }
 
-bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms) {
+bool WaitsAtOrigin(const std::optional<LampPosition>& at) {
+    return at && std::ranges::all_of(*at, [](float axis) { return std::abs(axis) < 0.5f; });
+}
+
+bool PresenceHides(s64 now_ms, s64 first_seen_ms, s64 unmatched_since_ms, bool at_origin) {
     return now_ms - unmatched_since_ms >= PresenceGraceMs &&
-           now_ms - first_seen_ms >= PresenceNewCharacterMs;
+           now_ms - first_seen_ms >= (at_origin ? PresenceArrivingMs : PresenceNewCharacterMs);
 }
 
 std::vector<bool> ShownOtherPlayers(std::span<const std::optional<LampPosition>> characters,
