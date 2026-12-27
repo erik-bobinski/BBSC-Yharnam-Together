@@ -247,7 +247,7 @@ PRODUCTION = production_build()
 DEV_TOOL_EXTRAS = ('debug_camera', 'debug_menu')
 COOP_INSTALL = os.environ.get('BB_COOP_INSTALL') == '1' or (PORT_DIR / 'event-reference.json').is_file()
 # This fork's own name, not that of the project it comes from (credited in CREDITS.txt).
-COOP_NAME = COOP_SHORT_NAME = "syan's Better Co-op"
+COOP_NAME = "syan's Better Co-op"
 
 
 def coop_release_version():
@@ -588,39 +588,6 @@ def display_refresh():
         except (AttributeError, OSError, ImportError):
             pass
     return _refresh_hz
-
-
-def work_area(screen=(1280, 720)):
-    """(left, top, right, bottom) of the primary monitor's work area: the screen without the taskbar."""
-    try:
-        from ctypes import wintypes
-        rect = wintypes.RECT()
-        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
-            return rect.left, rect.top, rect.right, rect.bottom
-    except (AttributeError, OSError, ImportError):
-        pass
-    return 0, 0, screen[0], screen[1]
-
-
-def work_area_of(hwnd, screen=(1280, 720)):
-    """(left, top, right, bottom) of the work area of the monitor a window is on (the primary one's when
-    Windows cannot say)."""
-    try:
-        from ctypes import wintypes
-
-        class MonitorInfo(ctypes.Structure):
-            _fields_ = [('size', wintypes.DWORD), ('monitor', wintypes.RECT), ('work', wintypes.RECT),
-                        ('flags', wintypes.DWORD)]
-        user32 = ctypes.windll.user32
-        user32.MonitorFromWindow.restype = ctypes.c_void_p
-        user32.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
-        user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
-        if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info)):  # MONITOR_DEFAULTTONEAREST
-            return info.work.left, info.work.top, info.work.right, info.work.bottom
-    except (AttributeError, OSError, ImportError):
-        pass
-    return work_area(screen)
 
 
 def auto_cap(refresh):

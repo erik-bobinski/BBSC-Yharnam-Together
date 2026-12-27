@@ -148,9 +148,6 @@ class Widget:
     def place(self, **options):
         self.settle({'m': 'place', **options})
 
-    def place_configure(self, **options):
-        self.settle({**(self.placed or {'m': 'place'}), **options})
-
     def settle(self, placed):
         if self.placed != placed:
             self.placed = placed
@@ -213,9 +210,6 @@ class Widget:
         event = types.SimpleNamespace(widget=self, **details)
         for callback in list(self.binds.get(sequence, ())):
             callback(event)
-
-    def focus_set(self):
-        self.root.order('focus', id=self.id)
 
     def after(self, ms, callback=None, *args):
         return self.root.after(ms, callback, *args)
