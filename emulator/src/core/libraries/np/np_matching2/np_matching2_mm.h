@@ -45,6 +45,10 @@ bool IsMmClientRunning();
 void OnMatchingReply(ShadNet::CommandType cmd, u64 pkt_id, ShadNet::ErrorType error,
                      const std::vector<u8>& body);
 
+// The connection to the server is gone while the game stays signed in (np_handler.cpp): what it
+// still waits for is answered here. Call it once the client has stopped.
+void OnMmConnectionLost();
+
 void MmContextStart(OrbisNpMatching2ContextId ctx_id);
 s32 MmContextStop(OrbisNpMatching2ContextId ctx_id);
 
