@@ -547,9 +547,10 @@ bool RespawnsInWorldRespawn(WorldRespawnKind kind, const RespawnCandidate& chara
 // playtest 2026-10-25, v1.2.2). Of this guest's copies dead here (`dead_here`: since when), the
 // ones the host's board has alive near the host, no member's kill standing (`party_kills`), dead
 // here for BringBackAfterMs at least (a kill made here reaches the host first). Sorted.
-// A boss-sized copy (`boss`) is never brought back: no generator brings a boss back, and the host
-// never posts a boss dead (rig shadows-look 2026-11-04: a Shadow killed in both games at once
-// stood again on the guest at full HP).
+// One of the game's bosses (`boss`, NpcParam npcType 1) is never brought back: no generator brings
+// a boss back, and the host never posts a boss dead (rig shadows-look 2026-11-04: a Shadow killed
+// in both games at once stood again on the guest at full HP). By type, not by HP: with the co-op
+// HP the Living Failures (type 0) were boss-sized, so a guest never saw a revived one (2026-12-26).
 struct DeadCopy {
     u32 handle = 0;
     s64 dead_since_ms = 0;
@@ -2351,6 +2352,13 @@ bool SeenDead(u8 death_flags, s32 hp, std::optional<s64> zero_hit_ms, s64 now_ms
 // and his fight never ended there, so the lamp beside his arena answered with his talk (playtest
 // 2026-10-13). Never one its world put down (bit 5).
 constexpr s64 StuckDeathMs = 3'000;
+// Whether an effect a map script gives a character (event command 2004:8) stays in this game alone.
+// A guest's game refuses it for an enemy another member's game runs; the host's game applies it and
+// tells the others once. A guest that loaded the area later never got it: Brador waits with effect
+// 5560 (only a wisp of smoke, and his AI holds still), and in the guest's game he stood there and
+// attacked, while the scripts' "hits off" kept both players from hurting him (2026-12-26). The same
+// script runs in every member's game, so each one gives the effect to its own copy.
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership);
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms);
 

@@ -874,6 +874,7 @@ void QueueGuestNpcGift(const NpcGift& gift);
 // See GivesNpcDeathDrop; `map` the packed map this game plays (0 none). The game's thread.
 void GiveNpcDeathDrops(bool in_session, u32 map);
 void InstallKeepLocalFlags(u64 base, u64 image_size);
+void InstallScriptEffects(u64 base, u64 image_size);
 void InstallDeferredBossItems(u64 base, u64 image_size);
 extern std::atomic<s64> world_changed_ms;
 // The last load that started a new world (StartsNewWorld) alone, for StoryRemovals: no owner

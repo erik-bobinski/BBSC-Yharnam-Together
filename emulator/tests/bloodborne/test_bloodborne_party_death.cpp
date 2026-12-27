@@ -1469,6 +1469,17 @@ TEST(BloodbornePartyDeath, AGuestNeverBringsBackItsOwnKillTheHostHasNotSeenYet) 
         << "the host's board never had any of them dead";
 }
 
+// 2026-12-26: Brador (0x1003c008) waits with effect 5560, given once by a script as the area loads.
+// The guest's game refused it, the host's had sent it before the guest was there.
+TEST(BloodbornePartyDeath, AGuestGivesAScriptsEffectToItsCopyOfAnothersEnemy) {
+    EXPECT_TRUE(KeepsScriptEffectHere(true, true, s16{-32768}));
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{0}))
+        << "this game runs it: as the game does";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, std::nullopt)) << "a player, no enemy";
+    EXPECT_FALSE(KeepsScriptEffectHere(false, true, s16{-32768})) << "the host's goes to everyone";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, false, s16{-32768})) << "co-op with strangers";
+}
+
 // Rig shadows-look 2026-11-04: both games killed the 2nd Shadow (0x10024060) at once. The host
 // never posts a boss-sized character dead (its shown bits leave bosses out), so 3 s later the
 // guest took the host's "alive" for a bring-back and its dead boss stood again at full HP. No map

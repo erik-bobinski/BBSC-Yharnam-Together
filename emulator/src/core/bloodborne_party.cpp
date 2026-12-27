@@ -2804,6 +2804,10 @@ std::optional<s64> OwnDamage::ZeroHitMs(u32 handle) const {
     return hit != zero_hit_ms.end() ? std::optional{hit->second} : std::nullopt;
 }
 
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership) {
+    return party_guest && in_party_session && ownership && *ownership < 0;
+}
+
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms) {
     constexpr u8 PutDownByTheWorld = 0x20;

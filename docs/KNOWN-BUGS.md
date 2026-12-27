@@ -306,9 +306,9 @@ Seen again 25 minutes later after a trip to the Dream; Brador stands there, visi
 **For now, not tested:** the guest takes the lamp first and the host follows once the guest is in.
 **Reproduce:** two players without the key, the host loads the Nightmare Grand Cathedral lamp 15 s before the guest,
 both walk down. Then the other way round.
-**Fix idea:** on a guest, a script's effect on an enemy (2004:8, handler `0x017BAB93`) is applied in this game only,
-as the function's fifth argument (r8b = 1) does: no check and nothing sent. The same script runs in every game.
-Other enemies that wait with an effect profit too.
+**Fix written, not tested in game:** on a guest, a script's effect on an enemy that another game runs (2004:8, hook at
+`0x017BCAC8`) is applied in this game only, as the function's fifth argument (r8b = 1) does: no check and nothing sent.
+The same script runs in every game. Other enemies that wait with an effect profit too (`GiveScriptEffectHere`).
 **Evidence:** `EVIDENCE/evidence/issues/ghost-enemy` (`guest-2122`, `guest-2140` are the guest's), `EVIDENCE/issues/ghost`
 (`cases.py` disassembles a script command, `par.py` prints an event with its values).
 
@@ -361,8 +361,10 @@ through the door. Once the host had walked away, the talk prompt only flashed an
 - In the report the flag went off as the host left. From then on the guest's talk started over about 25 times a second
   (flag 73500414 in the log).
 
-**Fix idea:** as for the shop messengers: let 13500942 run for a guest, each game's own (`LOCAL_EVENTS`), and make flag
-73500410 per player. Then look for other talks with a "player is close" flag; `near.py` lists events of that shape.
+**Fix written, not tested in game:** as for the shop messengers: 13500942 runs for a guest, each game's own
+(`OWN_PLACE_EVENTS`, `LOCAL_EVENTS`), and flag 73500410 is per player. Three more talks have the same event and get the
+same fix: m24_01 12410748, m28_00 12800906, m35_00 13500998.
+**Left alone:** m23_00 12300750 and m32_00 13200100 also follow the host's place, but set no talk's flag.
 **Reproduce:** host and guest at the cell door, the host walks away, the guest talks.
 **Evidence:** `EVIDENCE/evidence/issues/brador-talk`.
 
@@ -398,13 +400,16 @@ guest is not, so they do their work in the host's game only:
 - 13505662 switches on the generators 3503814-3503817 (2003:3), which bring dead failures (3500851-3500854) back. In the
   guest's log each of the four died once and never came back. In the host's log of the same fight they came back nine
   times in a minute and a half.
-  Bringing back on a guest what the host's generator brought back exists already (`BroughtBackByTheHost`), but it leaves
-  out boss-sized enemies (`IsBossSized`), and the failures count as such.
+  Bringing back on a guest what the host's generator brought back exists already (`BroughtBackByTheHost`), but it left out
+  bosses, told by their HP (1500 or more). The failures are ordinary enemies (NpcParam npcType 0) that pass that with the
+  co-op HP. **Fix written, not tested in game:** told by npcType, as elsewhere (`IsGameBoss`).
 - 13504865 gives the local player SpEffect 8035 and switches on the map effect 3503854 (2006:2) while a failure casts.
 
-**Fix idea:** let both run for a guest, each game its own (as `let_guests_wake_ambushes` and `LOCAL_EVENTS` do). For the
-generators check that a failure does not rise twice and that the host's copy and the guest's stay one enemy.
-Then list every event with a 4:3 type 0 check that draws or spawns something: more fights may have this.
+**The sky, still open:** letting 13504865 run for a guest is not enough. It ends when flag 13504866 goes off, which only
+13505680 does, a host-only event that also gives the meteor caster its orders; 13505670 starts on the same flag. A guest
+needs an end of its own.
+**More of this kind:** 113 events draw, spawn or play something behind a 4:3 type 0 check (`EVIDENCE/issues/hostonly.py`).
+Most are story steps the game keeps in step; the ones that give the local player an effect or play a sound are worth a look.
 **Reproduce:** two players, the guest watches the failures rise and the sky during the meteors.
 **Evidence:** the guest's F9 reports of 23:07:59 and 23:09:14, `EVIDENCE/evidence/issues/living-failures`.
 

@@ -95,6 +95,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"lamp registration", false},
     {"boss items", false},
     {"keep local flags", false},
+    {"script effects", false},
     {"party death", false},
     {"own hits", false},
     {"effect hits", false},
@@ -114,6 +115,8 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"co-op camera", false},
     {"boss fight deaths", false},
     {"boss tempo", false},
+    {"shared dream rolls", false},
+    {"endless loading", false},
 });
 
 inline constexpr auto CoopSites = std::to_array<CoopSite>({
@@ -524,6 +527,9 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "45 84 FF 0F 95 C0 0F B6 D0 89 DE"},
     {"remote end event", "keep local flags", CoopSiteKind::Hook, 0x017C0901,
      "84 DB 0F 95 C0 0F B6 C8 44 89 FE 44 89 F2"},
+    // Event command 2004:8, before its call of the add-effect virtual.
+    {"script effect", "script effects", CoopSiteKind::Hook, 0x017BCAC8,
+     "45 31 C9 44 89 FE 48 89 C7 48 89 C2"},
     {"IsNoDeadExit", "party death", CoopSiteKind::Hook, 0x01A57923, "44 88 F0 48 83 C4 08"},
     {"hit", "own hits", CoopSiteKind::Hook, 0x01A2A770, "55 48 89 E5 41 57 41 56 41 55"},
     {"hit applied", "own hits", CoopSiteKind::Hook, 0x01A2C05F, "49 8B 4E 08 48 8B 91 B0 03 00 00"},
