@@ -201,6 +201,19 @@ TEST(BloodborneFlagRules, PredicatesFollowTheTable) {
     }
 }
 
+// 2026-12-27, rig cell-talk: the flag "this player stands at Brador's door" stayed off for both.
+// The game carries out every event's "set flag" where KeepLocalFlagsFromOthers sits, so keeping the
+// flag as it was refused this game's own event too. Only the flags such events set pass there.
+TEST(BloodborneFlagRules, AnEventOfThisGameSetsItsPlaceFlags) {
+    for (const s32 flag : {73500410, 72410393, 72800310, 73500338}) {
+        EXPECT_TRUE(KeepsLocalFlag(true, flag)) << flag << ": never the other player's";
+        EXPECT_TRUE(SetByOwnEvent(flag)) << flag;
+    }
+    for (const s32 flag : {12105041, 12907224, 72100101, 13504866}) {
+        EXPECT_FALSE(SetByOwnEvent(flag)) << flag;
+    }
+}
+
 TEST(BloodborneFlagRules, RowsNestOrStayApart) {
     for (size_t earlier = 0; earlier < FlagTable.size(); ++earlier) {
         const FlagRange& inner = FlagTable[earlier];

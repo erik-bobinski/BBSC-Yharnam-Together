@@ -33,6 +33,10 @@ enum FlagBehaviour : u32 {
     FlagCarriesHome = 1u << 0,
     // A guest loading the host's map takes the host's value (TakesHostMapFlag).
     FlagTakesHostMap = 1u << 1,
+    // Each player's own, and set by a map event that runs in each game by itself (LOCAL_EVENTS in
+    // party_boss_events.py: it sends nothing). KeepLocalFlagsFromOthers sits where the game carries
+    // out every event's "set flag", this game's own too, so it lets these pass.
+    FlagSetByOwnEvent = 1u << 10,
     // A map item's pickup: a guest keeps its own pickups in their own list (IsMapPickupFlag).
     FlagMapPickup = 1u << 2,
     // A lamp's "travel to the Hunter's Dream" request (IsLampTravelFlag).
@@ -571,13 +575,14 @@ inline constexpr std::array FirstRows{
           "a Tonsil Stone giver's first talk (GiftTalkFlags)"),
     Range(73200350, 73200355, FlagOwner::PerPlayer, FlagCarriesHome,
           "a Tonsil Stone giver's first talk (GiftTalkFlags)"),
-    Range(73500410, 73500410, FlagOwner::PerPlayer, 0,
+    Range(73500410, 73500410, FlagOwner::PerPlayer, FlagSetByOwnEvent,
           "on while this player stands at Brador's cell door (m35_00 13500942): as the host's, a "
           "guest could talk to him only while the host stood there too (2026-12-26)"),
-    Range(72410393, 72410393, FlagOwner::PerPlayer, 0,
+    Range(72410393, 72410393, FlagOwner::PerPlayer, FlagSetByOwnEvent,
           "the same for a talk in Central Yharnam (m24_01 12410748)"),
-    Range(72800310, 72800310, FlagOwner::PerPlayer, 0, "the same in Yahar'gul (m28_00 12800906)"),
-    Range(73500338, 73500338, FlagOwner::PerPlayer, 0,
+    Range(72800310, 72800310, FlagOwner::PerPlayer, FlagSetByOwnEvent,
+          "the same in Yahar'gul (m28_00 12800906)"),
+    Range(73500338, 73500338, FlagOwner::PerPlayer, FlagSetByOwnEvent,
           "the same in the Research Hall (m35_00 13500998)"),
 };
 

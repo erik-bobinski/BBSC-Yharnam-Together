@@ -1374,6 +1374,10 @@ bool KeepsLocalFlag(bool party_configured, s32 flag) {
     return party_configured && RuleFor(flag).owner == FlagOwner::PerPlayer;
 }
 
+bool SetByOwnEvent(s32 flag) {
+    return RuleFor(flag).Has(FlagSetByOwnEvent);
+}
+
 std::span<const EncounterInsight> EncounterInsights() {
     // {defeat event, found flag, insight}: each map's xx1800/xx1700/xx1850 defeat event and the
     // entrance event beside it (xx1802, xx1702, xx1852, or xx1801/xx1851 in the Chalice and DLC

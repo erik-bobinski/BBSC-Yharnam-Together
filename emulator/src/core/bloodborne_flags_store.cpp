@@ -1786,6 +1786,9 @@ void PS4_SYSV_ABI KeepLocalFlagsFromOthers(u64, GuestRegisterSnapshot* registers
         TakesDollBlessingStep(flag, (registers->r15 & 0xFF) != 0, EventFlagOn(DollBlessingFlag))) {
         return;
     }
+    if (SetByOwnEvent(flag)) {
+        return;
+    }
     // Invasions: the invaded world's flags never go into the invader's (every one stays its own).
     if (!KeepsLocalFlag(party_controller.has_value(), flag) && !Invading()) {
         return;

@@ -1264,6 +1264,9 @@ std::optional<u32> SharedDreamRoll(std::optional<u32> dream_roll, s32 first, u32
 // other (the Hunter's Dream messengers' gift events and flags, 12101020-12101029, and the
 // pick in their talk, 72101000-72101099, and each boss's "found" flag, see EncounterInsight).
 bool KeepsLocalFlag(bool party_configured, s32 flag);
+// A flag of this player's own that an event of this game sets (FlagSetByOwnEvent): not kept as it
+// is.
+bool SetByOwnEvent(s32 flag);
 // The insight for finding a boss: the boss's entrance event gives `amount` (common event 9350)
 // unless `once_flag` is on, then sets it; `kill_event` is the boss's defeat event (its flag goes
 // on once it has run). From the map event files (the events that start 9350 behind a flag).
