@@ -405,8 +405,11 @@ u32 PackedMapOfWarpPoint(s32 warp_point);
 // The Dream's headstones: "travel to <lamp>" sets 7210MMML for event 12107000.
 bool IsHeadstoneTravelFlag(s32 flag);
 s32 HeadstoneWarpPoint(s32 flag);
-// A party guest's lamp trip, which the game's event would end for a client.
-bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role);
+// A lamp's or headstone's trip the emulator makes: the game's events for it (common 7200, the
+// Dream's 12107000) end for a client. They ask only as the map loads, so for a guest that took the
+// session over where it stood (its host left) they stay ended until the next load
+// (`map_loaded_as_guest`): the headstone took the pick and nothing happened (2026-12-26).
+bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role, bool map_loaded_as_guest);
 // Whether an environment setting is "1".
 bool SettingIsOn(const char* setting);
 // The guest-as-host experiment: turn a white phantom in a party session into a live player.

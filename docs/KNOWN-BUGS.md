@@ -40,7 +40,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 20 | [Living Failures: a guest misses the revived ones and the purple sky](#20-living-failures-a-guest-misses-the-revived-ones-and-the-purple-sky) | not tried yet, cause read from the scripts | **yes, a guest can hardly help in the fight** |
 | 21 | [Crash: the connection to the graphics card is lost](#21-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
 | 22 | [A long thin triangle across the Hunter's Dream](#22-a-long-thin-triangle-across-the-hunters-dream) | not yet, seen once | no, only looks wrong |
-| 23 | [Found by reading the code, not tested](#23-found-by-reading-the-code-not-tested) | - | - |
+| 23 | [Headstones do nothing after a guest takes over as host](#23-headstones-do-nothing-after-a-guest-takes-over-as-host) | not tried yet, cause read from the report | a little, travel by the map |
+| 24 | [Found by reading the code, not tested](#24-found-by-reading-the-code-not-tested) | - | - |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -434,7 +435,26 @@ command list in the game's memory was broken.
 **Next:** compare the map objects in memory with their files after each load, to catch the moment it happens.
 **Evidence:** `EVIDENCE/evidence/issues/dream-line`.
 
-## 23. Found by reading the code, not tested
+## 23. Headstones do nothing after a guest takes over as host
+
+2026-12-26 23:21, build `80cbfc5c` (1.6.0-test.8): a guest stood in the Hunter's Dream when the host's game crashed (bug 21).
+The guest's game hosted from there on. Its Hunter's Nightmare headstone then showed the list, took the pick, and nothing
+happened, three times in a row.
+**For now:** travel once with the map, or load the Dream again. After that the headstone worked (1 of 1).
+
+**Cause, from the report:** the headstone's trip is the Dream's event 12107000. It ends for a client (1003:6), and it asks
+only as the map loads. The Dream had loaded with this player a guest, so nothing waited for the pick (72103500 stayed on,
+the player never knelt). Our own trip, which stands in for the event, was for guests only.
+A lamp's trip to the Dream (common event 7200) ends the same way; not seen, read from the event file.
+**Fix written, not tested in game:** a player whose map loaded as a guest makes its own trips until the next load
+(`map_loaded_as_guest`).
+**Open:** the other events that end for a client stay ended too: m21_00 12100451, 12100452, 12100990, 12105064, 12105300 and
+common 7300, 9110, 9191-9193, 9440. The other maps' files are not looked at yet. Loading the map again on taking over would
+cover all of them.
+**Reproduce:** two players in the Dream, close the host's game, wait until the guest hosts, use a headstone.
+**Evidence:** `EVIDENCE/evidence/issues/headstone`.
+
+## 24. Found by reading the code, not tested
 
 - **Replaced game files are not noticed.** The launcher makes the co-op event files again only when the
   game's path or the patcher changes (`needs_prepare` in `bbport/launcher/bbport_coop.py`), not when

@@ -452,6 +452,11 @@ bool MoveToRespawnPoint(bool arriving_from_trip);
 // that skip it. The game's thread only.
 bool RestockFromStorage(std::string_view why);
 extern std::optional<std::chrono::steady_clock::time_point> guest_lamp_trip_at;
+// This map loaded with this player a party guest: the game's trip events ended then (see
+// GuestMakesItsOwnLampTrip). The game's thread only.
+extern bool map_loaded_as_guest;
+// This player's trip to a lamp, as the map screen makes it. The game's thread only.
+void StartMapTrip(s32 point);
 constexpr u64 WarpNextStageBonfireOffset = 0x0132E050;
 void InstallLampsAsCampfires(u64 base, u64 image_size);
 extern std::atomic<u32> coop_trace_file;

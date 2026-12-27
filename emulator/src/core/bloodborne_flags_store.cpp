@@ -979,6 +979,7 @@ void ClearLampTripsLeftOn() {
 namespace {
 
 void TakeWorldBeforeMapItems() {
+    map_loaded_as_guest = IsPartyGuestRole() && InPartySession();
     ApplyTeamWorldOnLoad();
     RepairRitualAltars();
     ClearLightRequestsThatLitNothing();

@@ -3436,8 +3436,8 @@ s32 HeadstoneWarpPoint(s32 flag) {
     return flag % 10000 / 10 * 10000 + 2950 + flag % 10;
 }
 
-bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role) {
-    return in_party_session && role == PartyRole::Guest;
+bool GuestMakesItsOwnLampTrip(bool in_party_session, PartyRole role, bool map_loaded_as_guest) {
+    return map_loaded_as_guest || (in_party_session && role == PartyRole::Guest);
 }
 
 std::vector<MultiplayerWall> MultiplayerWalls() {
