@@ -332,20 +332,25 @@ not known whether the original game's co-op does this too.
 arriving from the Hunter's Dream at the Nightmare Grand Cathedral ("Transaction failed", thread `GXWorker:3`).
 **For now:** restart the game every two to three hours, or once the console's `GX heaps` line shows 80,000 blocks.
 
-**Cause, from the crash dump and the log**
-- The GPU-visible GX heap gains small blocks of about 145 bytes that are not given back: 11,283 at the start, 100,437
-  at the end. The guest's game does the same (58,087 at 22:02).
-- Leaving an area collects them in one list (`0x00EC6970`). It had 92,170 entries and was full. The next step needs room
-  for 138,255 (1.05 MiB); the allocation returned nothing (`0x02949460`) and the game panicked.
+**The crash, from the dump and the log**
+- The GPU-visible GX heap gains small blocks that are not given back: 11,283 at the start, 100,437 at the end. The guest's
+  game does the same (58,087 at 22:02, 95,644 at 23:09).
+- Leaving an area works through one list of them (`0x00EC6970`). It had 92,170 entries and was full. The next step needs
+  room for 138,255 (1.05 MiB); the allocation returned nothing (`0x02949460`) and the game panicked.
 - The heap itself was not full: 120 of 280 MiB free, so its size does not help.
 
-**Growth per half minute** (averages over 10 minutes): 0 to 240 in most areas, up to 600 in the Research Hall.
-**Not known:** what the blocks are, whether our port or the game itself forgets them, whether they grow per frame
-(90 FPS) or per object, and which allocator refuses 1.05 MiB.
-**Next:** log the caller of the GPU-visible allocations (`0x02085730`) that stay alive; stand still in the Research Hall
-at 30 and 90 FPS, alone and with a second player, and compare the growth.
-**Fix ideas:** give the blocks back where they are forgotten; until then a bigger pool for that list.
-**Evidence:** `EVIDENCE/evidence/crash-1226-2244` (dump, log, `lst.py` reads the list from the dump).
+**What the blocks are, from two F9 reports 5 minutes apart** (23:26 and 23:31): 2,208 new blocks of 144 bytes, 7 a second,
+none given back, all zeros. Each is the result memory (8 pairs of counters) of a visibility query. The game keeps a pool of
+queries (`0x00EC68D0` takes one or makes one) and takes a query back once the valid bit of all 16 counters is on
+(`0x0216A3CA`). These were asked and ended, and never became valid.
+**Cause, read in the code:** the game clears a query's counters with a DMA_DATA fill, then begins and ends the query. We ran
+the fill on the recording thread and wrote the made-up counts when decoded, so a fill that came late wiped them. The
+game's own WAIT_REG_MEM after the fill asks for 0 or more and is always met.
+**Fix written:** the counts are written in order with the fill (`RunCounterEvent`, `Rasterizer::WriteCounters`).
+**Headless test games do not leak** (no recording thread): the blocks stayed at 13,470. A test needs a game that draws
+(`BB_WINDOW_HIDDEN=1` keeps its window away).
+**Evidence:** `EVIDENCE/evidence/crash-1226-2244` (dump, log, `lst.py` reads the list from the dump); `EVIDENCE/issues`
+`gxnew.py`, `gxref.py`, `pk2.py` read the blocks, their owners and the commands from two reports' `memory.bin`.
 
 ## 18. A guest can talk to Brador only while the host stands there
 

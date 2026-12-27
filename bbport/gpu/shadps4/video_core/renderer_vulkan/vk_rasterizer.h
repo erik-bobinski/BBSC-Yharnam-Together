@@ -94,6 +94,9 @@ public:
                                  bool from_guest = false);
 
     void FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds);
+    /// bbport: `value` into `pairs` counters 16 bytes apart (a ZPASS_DONE
+    /// event), in order with the fills and copies of the recording thread.
+    void WriteCounters(VAddr address, u32 pairs, u64 value);
     void CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, bool src_gds);
     /// bbport: whether FillBuffer/CopyBuffer into guest memory at `dst` may write it on the CPU
     /// now (otherwise the GPU writes it, in stream order).

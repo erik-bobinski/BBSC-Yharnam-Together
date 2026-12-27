@@ -604,6 +604,26 @@ void RunZpassDone(Vulkan::Rasterizer& rasterizer, const u8* data) {
     rasterizer.OcclusionEvent(event.address, event.pairs);
 }
 
+// bbport: the same event with a made-up count (BB_OCCLUSION_QUERIES off). The
+// game clears a query's counters with a DMA_DATA fill, begins it and ends it,
+// and reuses it once every counter's valid bit is on. The fill runs on the
+// recording thread; the counts were written when decoded, so now and then the
+// fill came after them and the query was never done: its 128 bytes stayed taken
+// and the game made a new one, 7 a second, until its list of them could not
+// grow and it crashed after hours of play (2026-12-26). The game's own
+// WAIT_REG_MEM after the fill asks for a value of 0 or more: always met.
+struct CounterEvent {
+  VAddr address;
+  u64 value;
+  u32 pairs;
+};
+
+void RunCounterEvent(Vulkan::Rasterizer &rasterizer, const u8 *data) {
+  CounterEvent event;
+  std::memcpy(&event, data, sizeof(event));
+  rasterizer.WriteCounters(event.address, event.pairs, event.value);
+}
+
 // bbport: COPY_DATA from memory or GDS, or of a value into GDS, on the recording thread in stream
 // order, as DMA_DATA (RunDmaData).
 struct CopyDataTask {
@@ -2002,13 +2022,23 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                         }
                         static constexpr u64 OcclusionCounterValidMask = 0x8000000000000000ULL;
                         static constexpr u64 OcclusionCounterStep = 0x2FFFFFFULL;
-                        u64* results = event->Address<u64*>();
-                        for (s32 i = 0; i < num_counter_pairs; ++i, results += 2) {
-                            *results = pixel_counter | OcclusionCounterValidMask;
-                            if (rasterizer) {
-                                rasterizer->NoteLateCommandWrite(reinterpret_cast<VAddr>(results),
-                                                                 results, sizeof(*results));
-                            }
+                        const CounterEvent counters{
+                            event->Address<VAddr>(),
+                            pixel_counter | OcclusionCounterValidMask,
+                            u32(num_counter_pairs)};
+                        if (!rasterizer) {
+                          u64 *results = event->Address<u64 *>();
+                          for (u32 i = 0; i < counters.pairs;
+                               ++i, results += 2) {
+                            *results = counters.value;
+                          }
+                        } else if (rasterizer->RunInOrder(
+                                       &RunCounterEvent, &counters,
+                                       sizeof(counters),
+                                       BbToggle::PipelinedMemoryWrites,
+                                       false)) {
+                          rasterizer->NotePendingGpuWrite(counters.address,
+                                                          counters.pairs * 16);
                         }
                         pixel_counter += OcclusionCounterStep;
                     }
