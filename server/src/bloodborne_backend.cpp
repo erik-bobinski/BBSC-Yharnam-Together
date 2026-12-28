@@ -371,12 +371,13 @@ std::pair<Json, Json> ShellOf(const Row& row) {
 
 // The chalice dungeons known by glyph (backend/chalice_glyphs.txt, tools/chalice_glyphs.py): each
 // glyph's line, "<glyph> <layout> <chalice> <SubFeatureFlag> <nine feature slots, id:code or ->".
+// A host's own go into chalice_glyphs_own.txt in the backend's folder, read when a glyph is not known.
 using GlyphDungeons = QHash<QByteArray, QByteArray>;
 
 GlyphDungeons ReadGlyphDungeons(const QByteArray& text) {
     GlyphDungeons dungeons;
     for (const QByteArray& line : text.split('\n')) {
-        const QByteArray one = line.trimmed();
+        const QByteArray one = line.simplified().toLower();
         if (!one.isEmpty() && !one.startsWith('#')) {
             dungeons.insert(one.left(one.indexOf(' ')), one);
         }
@@ -894,7 +895,8 @@ public:
 
     // A dungeon by its glyph: one uploaded here, else a known one, which is from then on a dungeon
     // of this server like an uploaded one (a teammate finds it in the search and by its id).
-    std::optional<Json> WordSearch(const Json& word, const GlyphDungeons& known) {
+    std::optional<Json> WordSearch(const Json& word, const GlyphDungeons& known,
+                                   const QString& ownList) {
         if (!Truthy(word)) {
             return std::nullopt;
         }
@@ -906,8 +908,12 @@ public:
         };
         auto rows = stored();
         if (rows.empty()) {
-            const auto it = known.constFind(glyph.toLower().toUtf8());
-            if (it == known.constEnd() || !AddKnownDungeon(*it)) {
+            const QByteArray name = glyph.toLower().toUtf8();
+            QByteArray line = known.value(name);
+            if (QFile own(ownList); line.isEmpty() && own.open(QIODevice::ReadOnly)) {
+                line = ReadGlyphDungeons(own.readAll()).value(name);
+            }
+            if (line.isEmpty() || !AddKnownDungeon(line)) {
                 return std::nullopt;
             }
             rows = stored();
@@ -934,7 +940,7 @@ public:
         for (qsizetype slot = 4; slot < Fields; ++slot) {
             const QList<QByteArray> feature = fields[slot].split(':');
             const bool used = feature.size() == 2;
-            AppendLe32(form, used ? feature[0].toUInt() : 0xFFFFFFFFu);
+            AppendLe32(form, used ? quint32(feature[0].toInt()) : 0xFFFFFFFFu);
             AppendLe32(form, used ? quint32(feature[1].toInt()) : 0xFFFFFFFFu);
         }
         form = form.leftJustified(124, '\0');
@@ -1136,6 +1142,7 @@ struct Context {
     qint64 uid;
     QString chara;
     const GlyphDungeons& glyphs;
+    const QString& ownGlyphs; // the host's own list's path
 };
 
 using StoreHandler = std::function<void(Context&, Json&)>;
@@ -1435,7 +1442,7 @@ const std::map<QString, StoreHandler>& StoreHandlers() {
              // The game reads the one dungeon from the answer itself, not from a list
              // (0x01E81C1C); without its fields it says that there is none.
              const auto record =
-                 c.store.WordSearch(c.req.Get(QStringLiteral("SearchWord")), c.glyphs);
+                 c.store.WordSearch(c.req.Get(QStringLiteral("SearchWord")), c.glyphs, c.ownGlyphs);
              if (record) {
                  Merge(out, *record);
              }
@@ -1551,6 +1558,7 @@ bool BloodborneBackend::Open(const BackendOptions& options, QString* error) {
         m_store = std::move(store);
     }
     m_glyphs = ReadGlyphDungeons(options.glyphDungeons);
+    m_ownGlyphs = options.ownGlyphsPath;
     m_ownChaliceStore.reset();
     m_chaliceStore = m_store.get();
     if (!m_store) {
@@ -1753,7 +1761,8 @@ Json BloodborneBackend::Service(const QString& path, const Json& request) {
         const bool chalice = name.startsWith(QStringLiteral("Channel"));
         Json fields = Json::Object();
         try {
-            Context context{chalice ? *m_chaliceStore : *m_store, request, uid, chara, m_glyphs};
+            Context context{chalice ? *m_chaliceStore : *m_store, request, uid, chara, m_glyphs,
+                            m_ownGlyphs};
             handlers.at(name)(context, fields);
             Merge(payload, fields);
         } catch (const PythonError& e) {

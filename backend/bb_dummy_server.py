@@ -645,11 +645,12 @@ class Store:
         if not word:
             return None
         glyph = str(word).strip()
+        known = {**read_glyph_dungeons(OWN_GLYPHS_FILE), **(known or {})}
         with self.lock, self.conn:
             for attempt in range(2):
                 row = self.conn.execute("SELECT * FROM chalice_dungeons WHERE lower(discernment_word)=lower(?)",
                                         (glyph,)).fetchone()
-                if row or attempt or not self._add_known_dungeon((known or {}).get(glyph.lower())):
+                if row or attempt or not self._add_known_dungeon(known.get(glyph.lower())):
                     break
         return self.dungeon_record(row) if row else None
 
@@ -690,7 +691,7 @@ def read_glyph_dungeons(path):
     Without the file only the glyphs of dungeons made here are found."""
     try:
         with open(path, encoding="ascii") as f:
-            lines = [line.split() for line in f if not line.startswith("#")]
+            lines = [line.lower().split() for line in f if not line.startswith("#")]
     except OSError:
         return {}
     return {fields[0]: fields for fields in lines if len(fields) == 13}
@@ -874,6 +875,8 @@ def h_ChannelGetDetailsInfo(store, req, uid, chara):
 
 GLYPH_DUNGEONS = read_glyph_dungeons(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                   "chalice_glyphs.txt"))
+# A host's own dungeons, in the same form (read at each search: no restart needed).
+OWN_GLYPHS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chalice_glyphs_own.txt")
 
 STORE_HANDLERS = {name[2:]: fn for name, fn in globals().items() if name.startswith("h_")}
 

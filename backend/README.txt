@@ -34,7 +34,9 @@ chalice's dungeon, and the server makes it itself. Without it the game said
 "Failed to contribute ritual materials" and went back to the title.
 
 Search by Chalice Glyph works both ways too: for the dungeons made on your
-server and for more than 2,000 known ones (chalice_glyphs.txt).
+server and for more than 2,000 known ones (chalice_glyphs.txt). Dungeons of
+your own list go into chalice_glyphs_own.txt in this folder, a line for each
+in the same form; no restart is needed.
 
 Either way there is nothing from the wider community: with this server you
 only ever see content from the people on your own server.

@@ -49,6 +49,7 @@ struct BackendOptions {
     // cap). A 155 KB bloodstain list crashed the game ("Dantelion2 Panic 265").
     int replyBytes = 64 * 1024;
     // Text files read on each request (missing: empty).
+    QString ownGlyphsPath;    // the host's own chalice dungeons by glyph, as in glyphDungeons
     QString noticePath;       // the sign-in notice: first line the title, the rest the body
     QString broadcastPath;    // a popup each player gets once per distinct text
     QString loginMessagePath; // the login warning message
@@ -117,6 +118,7 @@ private:
     std::unique_ptr<ContentStore> m_ownChaliceStore;
     ContentStore* m_chaliceStore = nullptr;
     QHash<QByteArray, QByteArray> m_glyphs; // the known dungeons' lines by glyph
+    QString m_ownGlyphs;                    // the path of the host's own list of them
     // Standard chalice dungeons a ritual asked for (keys), oldest first: Chalice Dungeon Search
     // lists them.
     std::vector<qint64> m_standardUsed;

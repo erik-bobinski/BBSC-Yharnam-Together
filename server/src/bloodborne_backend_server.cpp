@@ -87,6 +87,7 @@ bool BloodborneBackendServer::Start(ConfigManager* config, HttpGate::Gate* gate)
     options.tombCap = settings.tombCap;
     options.replyBytes = settings.replyBytes;
     options.summonPoll = settings.summonPoll;
+    options.ownGlyphsPath = InFolder(settings.folder, QStringLiteral("chalice_glyphs_own.txt"));
     options.noticePath = InFolder(settings.folder, QStringLiteral("notice.txt"));
     options.broadcastPath = InFolder(settings.folder, QStringLiteral("broadcast.txt"));
     options.loginMessagePath = InFolder(settings.folder, QStringLiteral("login_message.txt"));

@@ -234,6 +234,7 @@ BackendSummonPoll=5
 
 It is on by default; `BloodborneBackend=false` leaves port 20443 to the Python server. The ss.info template is built in from `backend/ss_info_template.xml`,
 and the chalice dungeons known by glyph from `backend/chalice_glyphs.txt` (`tools/chalice_glyphs.py`).
+A host's own go into `chalice_glyphs_own.txt` in `BackendFolder`, in the same form; no restart is needed.
 
 
 Seamless mode lets the broker match bells from different maps and carries the
