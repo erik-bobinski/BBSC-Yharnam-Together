@@ -11,7 +11,8 @@
 //   flight.csv    frame rate, heaps and party each second for ten minutes back
 //   frame.txt     a frame's passes; draws.txt, draws.bin and gpu.bin: every draw with its vertices,
 //                 indices, constants and bones as the game and the GPU had them; -2 and -3 the two
-//                 frames after it
+//                 frames after it; shapes.txt: that frame's triangles far longer than the rest of
+//                 their model, and whether the game's memory has their far corners there too
 //   console.txt, shad_log.txt, settings.ini
 //   freeze.txt    where the game is stuck, if it is (user/log/freeze-*.dmp has every thread)
 //   save.zip      the saves, only with the player's report_save on

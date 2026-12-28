@@ -226,7 +226,9 @@ Two switches in the port's menu, both off until the player turns them on:
     that started again within 60 ms, and when the sound output ran dry;
     `settings.ini`;
   - `freeze.txt`, when the game was stuck: where its thread was (`user\log\freeze-*.dmp` has them all);
-  - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`.
+  - `frame.txt` and `draws.txt`: every pass and draw of a frame; `frame-2.txt` and `frame-3.txt`;
+    `shapes.txt`: the models of that frame with torn triangles, their far corners, and whether the
+    game's own memory has those there too (no: the GPU's copy is wrong).
 - A crash leaves the same memory of the last minutes beside its dump: `crash-<time>-before.txt`.
 - `tools/re/glitch_state.py <report> [<a teammate's>]` reads all that from a folder, a small.zip or a
   support bundle: the state, the log's troubles, the longest frames, what the server's world has

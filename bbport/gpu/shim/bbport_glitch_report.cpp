@@ -28,6 +28,7 @@
 #include "bbport_report_flags.h"
 #include "bbport_report_history.h"
 #include "bbport_report_scrub.h"
+#include "bbport_report_shapes.h"
 #include "bbport_report_sound.h"
 #include "bbport_settings.h"
 #include "video_core/renderer_vulkan/vk_report_pictures.h"
@@ -327,7 +328,7 @@ void Pack(const fs::path& folder, const std::string& sound_wav) {
     }
     for (const char* name :
          {"picture.jpg", "input.txt", "moves.txt", "sounds.txt", "flags.bin", "team-flags.txt",
-          "frame.txt", "frame-2.txt", "frame-3.txt", "draws.txt"}) {
+          "frame.txt", "frame-2.txt", "frame-3.txt", "draws.txt", "shapes.txt"}) {
         add(name, Load(folder / name), name == std::string_view{"picture.jpg"} ? 0 : 6);
     }
     add("sound.wav", sound_wav, 0);
@@ -575,6 +576,13 @@ void Write(std::string why, uint32_t id, int64_t pressed) {
     const auto there = [&](const char* name) { return fs::exists(folder / name, ec); };
     for (int i = 0; i < 80 && !(there("picture.jpg") && (!draws || (there("draws-3.txt") && there("gpu-3.bin")))); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (there("draws.txt") && there("gpu.bin")) {
+        try {
+            Save(folder / "shapes.txt", BbReport::TornShapes(folder));
+        } catch (const std::exception& error) { // a full disk or memory: the report goes on without
+            std::printf("Bug report: no shapes.txt (%s)\n", error.what());
+        }
     }
     const int pictures = Vulkan::ReportPictures::Save((folder / "").string(), pressed, 3000);
     for (const char* name : {"console.txt", "shad_log.txt"}) {
