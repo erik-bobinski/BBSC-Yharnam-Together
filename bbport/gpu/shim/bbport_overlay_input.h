@@ -20,7 +20,7 @@ struct Screens {
     bool joining = false;  // the team load's cover: nothing on it to press
     bool map = false;      // the map screen
     bool travel = false;   // the travel together question (TeamTravel::Asking)
-    bool glyph = false;    // a chalice glyph is typed (Team::GlyphScreen)
+    bool glyph = false;    // a chalice glyph is typed (Team::GlyphBar)
 };
 
 /// The game gets no input (runtime_pad, the mouse camera).
