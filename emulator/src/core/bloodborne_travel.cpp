@@ -1858,23 +1858,6 @@ void KeepHeadstoneFlagsOwn() {
     }
 }
 
-// See DollLevelUpClear: each frame in the co-op mode, the Doll's level-up flag off once her
-// blessing is over and the player has stood up, so her next "Level Up" opens the menu again.
-void ClearDollLevelUpFlagAfterHerBlessing() {
-    static DollLevelUpClear clear;
-    const bool playing = party_controller && GetLocalPlayer() >= 0x10000;
-    const bool steps_on =
-        playing && (EventFlagOn(DollBlessingFlag + 1) || EventFlagOn(DollBlessingFlag + 2));
-    if (!clear.Tick(playing, playing && EventFlagOn(DollLevelUpFlag),
-                    playing && EventFlagOn(DollBlessingFlag), steps_on)) {
-        return;
-    }
-    reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag, false);
-    LOG_INFO(Debug, "Bloodborne party: the Doll's level-up flag {} cleared, her blessing over",
-             DollLevelUpFlag);
-}
-
 // See DollHitEndsBlessing: each frame in the co-op mode, this game's blessing ended when the
 // Doll is hit during it, so m21_00 12100112 stands the player up.
 void EndDollBlessingWhenSheIsHit() {
@@ -2349,7 +2332,6 @@ void TickPlayersOnThisMap() {
     KeepShopStockOwn();
     KeepHeadstoneFlagsOwn();
     EndDollBlessingWhenSheIsHit();
-    ClearDollLevelUpFlagAfterHerBlessing();
     KeepDollGiveFlagOwn();
     static TripAfterJoin trip_after_join;
     TimeTickStep("TripAfterJoin", [&] { TickTripAfterJoin(trip_after_join, in_session, map); });
