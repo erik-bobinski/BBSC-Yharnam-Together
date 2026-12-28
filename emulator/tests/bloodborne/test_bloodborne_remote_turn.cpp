@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include "core/bloodborne_remote_turn.h"
+#include "core/bloodborne_render_wait.h"
 
 using namespace Core::Bloodborne;
 
@@ -38,6 +39,14 @@ float TurnedInAll(float from, float sent, float animation, int turning, int pack
 }
 
 } // namespace
+
+// 2026-12-28: the main thread cleared new textures into the list the render thread was writing.
+TEST(BloodborneRenderWait, OnlyWhileTheRenderThreadHasAJobAndNeverForGood) {
+    EXPECT_FALSE(WaitsForRenderThread(0, 0, 0)) << "done: at once";
+    EXPECT_TRUE(WaitsForRenderThread(0x1000, 0, 0));
+    EXPECT_TRUE(WaitsForRenderThread(0, 0x1000, 30)) << "either of its two";
+    EXPECT_FALSE(WaitsForRenderThread(0x1000, 0x1000, LongestRenderWaitMs));
+}
 
 TEST(BloodborneRemoteTurn, AnOrdinaryTurnIsTheGamesOwn) {
     float heading = 0.0f;
