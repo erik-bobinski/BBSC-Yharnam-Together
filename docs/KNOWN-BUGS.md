@@ -27,7 +27,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 6 | [Freeze right after loading in, tests only](#6-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
 | 7 | [A door throws a teammate up for a moment](#7-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 8 | [Found by reading the code, not tested](#8-found-by-reading-the-code-not-tested) | - | - |
-| 9 | [Two straight strips hang from Lady Maria's scarf](#9-two-straight-strips-hang-from-lady-marias-scarf) | not tried yet, one PC | no, it only looks odd |
+| 9 | [Two straight strips hang from Lady Maria's scarf](#9-two-straight-strips-hang-from-lady-marias-scarf) | not in 42 tries, one PC | no, it only looks odd |
 | 10 | [Fire sounds odd](#10-fire-sounds-odd) | not tried yet | a little |
 
 ## 1. Green beams across the screen
@@ -134,7 +134,12 @@ not known whether the original game's co-op does this too.
 
 2026-12-27, on one of two PCs only, in her cutscene and in the fight: two parallel straight strips from the scarf down to the
 floor. The other PC shows the scarf normally at the same moments. It lasts, so it is not the old torn shapes.
-*Guess:* the scarf is cloth, so first the cloth patches and frame rates above 60.
+**Known:** the scarf (`c4520`, `scarf_cloth`, simulated cloth) is 15 by 25 cm, so a few of its corners are 1.5 m off and keep their
+distance to each other. Both PCs had the same settings but for the upscaler.
+**Tried, 2026-12-28:** her cutscene 42 times, at 60 and 88 FPS, 8 of them with freezes of 0.1 to 0.8 s as it starts, 14 as a team of
+two: the scarf hung right every time.
+**Next:** a report (F9) from the PC that shows it. Its `shapes.txt` tells which corners are off, and whether they are in the game's own
+memory (then it is the cloth) or only on the GPU (then it is our copy).
 **Evidence:** `EVIDENCE/friend-maria-1227`.
 
 ## 10. Fire sounds odd
