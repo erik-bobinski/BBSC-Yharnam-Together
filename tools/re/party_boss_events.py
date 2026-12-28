@@ -591,6 +591,93 @@ EXPLICIT_FLAG = 0
 AWARD_ITEM_LOT = (2003, 4)
 # Instructions a patch may swap for one with the same arguments (a started event's parameter may
 # still write them).
+# A chalice gate that opens from one side only (m29 12900174: "Does not open from this side.")
+# waits for the button on its far side or for the gate's object act in this very game, and asks the
+# gate's "open" flag only as it starts. A gate a teammate opened before this player came near
+# never has that act here: it stands open, and its button stays until pressed once (2026-12-27).
+# The same events of the other maps (12300110, 12700100, 12800490, 13200050, 13401200, 13601210)
+# wait for the flag as well; now this one does. Per event: the byte of the "open" flag in its start.
+ONE_SIDED_GATE_EVENTS = {'m29.emevd.dcx': {12900174: 8}}
+IF_EVENT_FLAG = (3, 0)
+OBJECT_ACT = (5, 2)
+ON = 1
+MAIN_OR_GROUP = 0xFF  # OR group -1, which the event waits on
+
+
+def end_prompts_of_open_gates(emevd: bytes, wanted: dict[int, int],
+                              edits: list | None = None) -> tuple[bytes, int]:
+    """After the object act a `wanted` event waits for, "or the gate's open flag is on" (3:0), with
+    the flag from the event's start."""
+    data = bytearray(emevd)
+    fields = list(struct.unpack_from('<16q', data, 16))
+    event_count, event_offset = fields[0], fields[1]
+    events = [list(struct.unpack_from('<qqqqqii', data, event_offset + index * 48))
+              for index in range(event_count)]
+    done = 0
+    parsed = {event['id']: event for event in parse(emevd)['events']} if wanted else {}
+    for event_id, source in wanted.items():
+        event = parsed.get(event_id)
+        if event is None:
+            continue
+        names = [(bank, ident) for bank, ident, *_ in event['instructions']]
+        if IF_EVENT_FLAG in names:
+            continue  # patched already, or the game's own does it
+        flags = [p for p in event['parameters'] if p[2] == source and p[3] == 4]
+        if names.count(OBJECT_ACT) != 1 or len(flags) != 1 or flags[0][0] != 0:
+            raise EventPatchError(f'event {event_id} is not the one-sided gate it was')
+        before = names.index(OBJECT_ACT) + 1
+        emevd = insert_instruction(emevd, event_id, before, IF_EVENT_FLAG,
+                                   struct.pack('<BBBxi', MAIN_OR_GROUP, ON, 0, 0),
+                                   [(4, source, 4)])
+        note_insert(edits, event_id, before, *IF_EVENT_FLAG,
+                    'an open gate has no button on its far side')
+        if edits is not None:
+            edits[-1]['parameters'] = [[4, source, 4]]
+        done += 1
+    return emevd, done
+
+
+def insert_instruction(emevd: bytes, event_id: int, before: int, name: tuple[int, int],
+                       args: bytes, parameters: list[tuple[int, int, int]]) -> bytes:
+    """One more instruction in an event, ahead of its instruction `before`, with parameters of its
+    own: (byte of its arguments, byte of the event's start, length) each."""
+    data = bytearray(emevd)
+    fields = list(struct.unpack_from('<16q', data, 16))
+    events = [list(struct.unpack_from('<qqqqqii', data, fields[1] + index * EVENT_SIZE))
+              for index in range(fields[0])]
+    event = next(event for event in events if event[0] == event_id)
+    # The event's parameters, moved with their instructions, go to the end of the table with the
+    # new ones: the old block stays, unused, so no other event's offset changes.
+    own = [list(struct.unpack_from('<qqqii', data, fields[9] + event[4] + k * PARAMETER_SIZE))
+           for k in range(event[3])]
+    for parameter in own:
+        parameter[0] += parameter[0] >= before
+    own += [[before, target, source, length, 0] for target, source, length in parameters]
+    at = event[2] + before * INSTRUCTION_SIZE
+    record = struct.pack('<iiqqq', *name, len(args), fields[12], -1)
+    for other in events:
+        if other is not event and other[2] >= at:
+            other[2] += INSTRUCTION_SIZE
+    event[1] += 1
+    event[3], event[4] = len(own), fields[8] * PARAMETER_SIZE
+    for index, entry in enumerate(events):
+        struct.pack_into('<qqqqqii', data, fields[1] + index * EVENT_SIZE, *entry)
+    block = b''.join(struct.pack('<qqqii', *parameter) for parameter in own)
+    # The later table first, so that the earlier one's place is still right.
+    places = [(fields[9] + fields[8] * PARAMETER_SIZE, block), (fields[3] + at, record)]
+    for place, new in sorted(places, reverse=True):
+        data[place:place] = new
+        for section, (_, offset, _) in SECTIONS.items():
+            starts_there = section in ('instructions', 'parameters') and fields[offset] == place
+            if fields[offset] >= place and not starts_there:
+                fields[offset] += len(new)
+    fields[2] += 1
+    fields[8] += len(own)
+    struct.pack_into('<16q', data, 16, *fields)
+    struct.pack_into('<I', data, 0x0C, len(data))
+    return with_new_arguments(data, fields, bytearray(args))
+
+
 SAME_ARGUMENTS = {((2003, 4), (2003, AWARD_ITEM_LOT_INCLUDING_CLIENTS))}
 
 
@@ -1265,9 +1352,14 @@ def validate(original: bytes, patched: bytes, intended_edits: list, name: str = 
             if now[4] != instruction[4]:
                 fail(f'{label}: its argument bytes changed without an edit '
                      f'({instruction[4].hex()} -> {now[4].hex()})')
-        if len(new['parameters']) != len(old['parameters']):
+        added = [(edit['before'] + number, target, source, length, 0)
+                 for number, edit in enumerate(own)
+                 for target, source, length in edit.get('parameters', ())]
+        if len(new['parameters']) != len(old['parameters']) + len(added):
             fail(f'{where} has {len(new["parameters"])} parameters, the game\'s has '
-                 f'{len(old["parameters"])}')
+                 f'{len(old["parameters"])} and {len(added)} were to be added')
+        if new['parameters'][len(old['parameters']):] != added:
+            fail(f'{where}: its added parameters are not the intended ones')
         wrong = []
         for j, (parameter, now) in enumerate(zip(old['parameters'], new['parameters'])):
             k, target, source, length, unknown = parameter
@@ -1306,7 +1398,7 @@ def patch_file(name: str, original: bytes) -> tuple[bytes | None, list, dict]:
               'chalice reward checks': 0, 'one-time enemy checks': 0, 'lake dive checks': 0,
               'ending checks': 0, 'dropped banners': 0, 'own animation checks': 0,
               'plain action buttons': 0, 'arena wall checks': 0, 'hidden fog checks': 0,
-              'own place checks': 0, 'own sight checks': 0}
+              'own place checks': 0, 'own sight checks': 0, 'open gate prompts': 0}
     try:
         if name.startswith('m'):
             emevd, counts['boss event checks'] = patch_events(emevd, edits)
@@ -1356,6 +1448,9 @@ def patch_file(name: str, original: bytes) -> tuple[bytes | None, list, dict]:
         if name in OWN_ANIMATION_EVENTS:
             emevd, counts['own animation checks'] = guard_own_animations(
                 emevd, OWN_ANIMATION_EVENTS[name], edits)
+        if name in ONE_SIDED_GATE_EVENTS:
+            emevd, counts['open gate prompts'] = end_prompts_of_open_gates(
+                emevd, ONE_SIDED_GATE_EVENTS[name], edits)
         if name in DROPPED_BANNER_EVENTS:
             emevd, counts['dropped banners'] = drop_banners(emevd, DROPPED_BANNER_EVENTS[name],
                                                             edits)
