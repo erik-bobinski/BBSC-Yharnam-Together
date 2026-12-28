@@ -1,86 +1,84 @@
 SYAN'S BETTER CO-OP (SEAMLESS CO-OP FOR BLOODBORNE)
 ===================================================
 
-Seamless co-op for Bloodborne, in the spirit of Elden Ring Seamless Co-op: up to five players
-make a team, share one world, join each other without bells, signs or Insight, keep playing together through lamp
-trips, deaths and boss fights, and progress is shared. The game runs natively on Windows (the
-Bloodborne PC port), not in an emulator.
+Up to five players share one world in Bloodborne, without summoning. The game runs natively on
+Windows (the Bloodborne PC port), not in an emulator.
 
-NO GAME FILES ARE INCLUDED. You need your own copy of Bloodborne for PlayStation 4, version
-1.09: a decrypted dump of the game folder (the one with eboot.bin, sce_sys and dvdroot_ps4)
-with the 1.09 update, or the PS4 .pkg files of the game and the update.
+NO GAME FILES ARE INCLUDED. You need your own copy of Bloodborne for PlayStation 4, version 1.09:
+a decrypted dump of the game folder (the one with eboot.bin, sce_sys and dvdroot_ps4) with the
+1.09 update, or the PS4 .pkg files of the game and the update.
 
-EVERYONE IN A PARTY USES THIS SAME RELEASE. Mixing releases, or mixing with other co-op kits or
-shadPS4, is not supported.
+The same guide with links, and step by step help for the VPN:
+https://github.com/erik-bobinski/syans-Better-Co-op#getting-started
 
 YOU NEED
-  - Windows 10 (1903 or later) or 11, 64-bit, and a Vulkan 1.3 graphics card with a current
-    driver. Nothing else.
-  - Bloodborne 1.09 (see above). Tested with CUSA03173 (the European Game of the Year edition);
-    every player in a party should use the same edition.
-  - A way for everyone to reach the host's PC, which runs the co-op server: the same VPN (Radmin
-    VPN, Tailscale, ZeroTier) or its public IP with ports forwarded: TCP 31313, 31315, 20443 and
-    UDP 31314. UDP 31314 must be open: every game's co-op traffic goes through the server on it.
+  - Windows 10 (1903 or later) or 11, 64-bit, and a graphics card with Vulkan 1.3 and a current
+    driver.
+  - Bloodborne 1.09 (see above). Tested with CUSA03173, the European Game of the Year edition.
+    Everyone in a team should use the same edition.
+  - The same version of this program for everyone. Other co-op kits, the original Yharnam
+    Together and shadPS4 do not play together with it.
+  - A free VPN, so that everyone can reach the host's PC: Radmin VPN (no account needed) or
+    Tailscale. One of you is the host: the co-op server runs on their PC.
 
-STEPS (everyone)
-  1. Run the setup .exe. Keep "Create a desktop shortcut" ticked if you want one.
-  2. Open "syans Better Co-op" (the desktop shortcut or the Start menu) and go through the Co-op
-     setup:
-       Your Bloodborne folder  the launcher looks for it by itself; else press Browse (it searches
-                               inside and around the folder you pick) or Install from PKG
-       You are                 one player is the Host (runs the co-op server on their PC),
-                               the others are Players
-       Host's IP address       the host's VPN or public IP (the host types their own)
-       Account name/password   pick any; your account is made on the host's server the first
-                               time you press PLAY
-  3. Press PLAY. The first time, Windows asks once to let co-op through its firewall (say yes),
-     and the launcher prepares the game from your copy (links to it, nothing is copied) and makes
-     the co-op map event files. The host presses Start server (bottom left) before PLAY.
-  4. Continue, Load Game or New Game opens the team screen: create a team and invite the
-     hunters online, or join a team you were invited to, then Ready. The leader's "Begin the
-     hunt" starts everyone; the leader hosts the team's world. Load in and you are in one world
-     with your team a few seconds later, no bells or signs. "Play alone" plays without a team.
-     The first start takes longer (it builds its shader cache).
+SET IT UP (once)
+  1. Install it with the setup .exe, or unpack the portable .zip where you like. Open "syans
+     Better Co-op" (in the portable folder: BLauncher.exe).
+  2. Everyone installs the same VPN and joins the same network in it.
+  3. In the launcher, open Co-op, then "Game and host":
+       Your Bloodborne folder  "Find it for me" looks for it, "Browse..." lets you pick it, and
+                               "Install from PKG..." makes it from your .pkg files.
+       Host's IP address       everyone types the HOST's VPN address, the host too. In Radmin VPN
+                               it starts with 26., in Tailscale with 100. The host finds it under
+                               "How to connect".
+     Press Done. There is no account to make.
 
-Co-op runs at 60 FPS. Picking Unlocked (up to 120 FPS) or 90 FPS as the frame rate is still
-in testing: the launcher warns when you pick one. The game's updates still go out as often as at
-60 (sent more often, they made the others freeze and fly).
+PLAY
+  1. Host only: press "Start server" at the bottom of the launcher. The line under it turns green:
+     "Co-op Server: Running". The first time, Windows asks whether to let co-op through its
+     firewall: say yes. Keep the launcher open while you play, the server stops with it.
+  2. Everyone: press PLAY. The first start takes longer.
+  3. Choose Continue, Load Game or New Game. The co-op menu opens: make a team and invite the
+     others, or accept an invitation. The leader presses "Begin the hunt".
+  Circle goes back from the co-op menu to the title menu. In the game, Insert (or L3 + R3 on a
+  controller) opens the menu with "Co-op Team", to invite someone or join a running hunt.
+
+RULES
+  The team's leader sets them in the co-op menu's team settings (Triangle): how much stronger
+  enemies get, how aggressive bosses are, friendly fire and more.
+
+  Going down, as in Elden Ring Nightreign (the default):
+  - A killing blow only knocks you down while a teammate is on the same map.
+  - Teammates revive you by hitting you. Each time you go down it takes more.
+  - Hold Circle for 3 seconds to give up: you die and wake at your lamp.
+  - When everyone is down, everyone dies.
+  The leader can choose spectating instead ("Death mode").
 
 SAVES
-  Your saves live in the "user\savedata" folder of the install. "Bring saves from another
-  folder" on the Co-op card copies a character from a shadPS4 'user' folder, an older co-op
-  folder or a folder of CUSA... saves.
+  They are in the folder "user\savedata" where you installed this. "Bring saves from another
+  folder..." on the launcher's Co-op page copies a character from a shadPS4 folder or an older
+  co-op folder. "Restore saves..." there goes back to an earlier copy.
 
-PARTY DEATH (AS IN ELDEN RING NIGHTREIGN)
-  - A killing blow puts you down at 1 HP instead of killing you while a partner stands on the
-    same map. Enemies leave you alone while you are down.
-  - A partner revives you by striking you (R1 or R2 right next to you). Each strike counts their
-    weapon's attack rating: they must deal your max HP the first time, twice that the next, four
-    times after that (this starts over after 3 minutes without going down, or at a lamp).
-  - Hold Circle for 3 seconds to give up: you die as before and wake at your lamp.
-  - When everyone on a map is down, everyone there dies, drops their echoes and wakes at their
-    own last lamp with the map reset.
+UPDATES
+  The launcher says when there is a new version. Press Update: your saves and settings stay.
+  Everyone in a team updates.
 
-CONTROLS AND SETTINGS
-  - Insert (or L3+R3 on a gamepad) opens the port's menu in the game: resolution, upscaler (FSR,
-    DLSS on RTX cards, XeSS), effects, controls. "Apply and restart" keeps co-op on.
-  - The launcher's Advanced view has every other setting of the port.
+IT DOES NOT CONNECT?
+  - The host has to press "Start server" first, and the launcher has to stay open.
+  - The VPN has to be on for everyone. Turn other VPNs, such as NordVPN, off.
+  - Everyone types the host's address, not their own.
+  - Somebody may have said No when Windows asked about the firewall. Press "Start server" or PLAY
+    again: it asks once more.
 
-UPDATING
-  Run the new release's setup .exe: it installs over the old one. Your saves, settings and shader
-  cache stay.
+OTHER PROBLEMS
+  - Black screen at the start: delete the folder "user\shader" and start again.
+  - Something looks or works wrong: press F9 in the game right away (controller: hold L3 + R3 and
+    press Down). It saves a report of the last half minute. The launcher's "Support bundle" packs it
+    up. It contains pictures of your game screen.
+  - Report it here: https://github.com/erik-bobinski/syans-Better-Co-op/issues
 
-PROBLEMS
-  - Black screen at start: delete user\shader in the install folder and start again.
-  - Something looks or works wrong: press F9 in the game right away (gamepad: hold L3+R3 and press
-    D-pad down, or L3+R3 > Report a bug). It saves the last half minute, so it is not too late once
-    it is over. For a co-op bug turn on "Report bugs with your team" in the port's menu, and your
-    game saves one when a teammate does; or both press it. Then send the launcher's Support bundle, which
-    has it, and say what happened. Its texts name nobody, but its pictures show your screen.
-  - Report issues at https://github.com/erik-bobinski/syans-Better-Co-op/issues
-
-A fork of Yharnam Together: Bloodborne Seamless Co-op, made by Yharnam Together, AMANISES and Supermedo
-(https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together). The two do not play together.
+This is a fork of Yharnam Together: Bloodborne Seamless Co-op, by Yharnam Together, AMANISES and
+Supermedo (https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together).
 
 This project is not affiliated with Sony Interactive Entertainment or FromSoftware. CREDITS.txt
-lists the projects it is built on and their licenses (licenses folder).
+lists the projects it is built on, and the folder "licenses" their licenses.

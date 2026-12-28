@@ -59,6 +59,7 @@ void ConfigManager::Parse(const QString& path, bool write) {
     m_backend.address = str("BackendAddress", "").trimmed();
     m_backend.folder = str("BackendFolder", "../backend");
     m_backend.store = str("BackendStore", "");
+    m_backend.chaliceStore = str("BackendChaliceStore", "db/chalice_dungeons.db");
     m_backend.showOwn = str("BackendShowOwn", "");
     m_backend.ghostTtlMinutes = str("BackendGhostTtlMinutes", "30").toInt();
     m_backend.lanternTtlMinutes = str("BackendLanternTtlMinutes", "10").toInt();

@@ -39,9 +39,17 @@ bool CapturesInput();
 
 /// The settings menu or the team screen is open: the window shows the system cursor over it.
 bool MenuOpen();
+/// Closes the game as its window's X does (the shutdown hooks run), the settings saved. Any thread.
+void QuitToDesktop();
 
 /// Window thread: the game's text dialog (ImeDialog) state, drawn as a box over the frame.
 void SetTextPrompt(bool active, const std::string& prompt, const std::string& text);
+
+/// Window thread: the altar's Search by Chalice Glyph, in a small bar over the game (a
+/// keyboard, or keys on screen for a controller). `text`: what the game had in it. False when the overlay cannot draw it.
+bool BeginGlyph(const std::string& prompt, const std::string& text);
+/// Its answer: 0 while typing, 1 and the glyph in `text`, 2 cancelled.
+int GlyphAnswer(std::string& text);
 
 /// Window thread, once per poll: a held L3+R3 opens the quit box after 1.5 s.
 void Tick();

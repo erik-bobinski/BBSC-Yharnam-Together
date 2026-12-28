@@ -8,8 +8,7 @@ on:
   push:
     branches: [main, 'test/**'] # test/**: a build to try, without a pull request
     paths-ignore: ['**.md', 'docs/**', 'website/**', 'deploy/**']
-  pull_request:
-    paths-ignore: ['**.md', 'website/**', 'deploy/**']
+  pull_request: # every one: the branch rules wait for the three jobs below (`changes` skips them for texts)
   workflow_dispatch:
 
 permissions:
@@ -37,8 +36,34 @@ env:
     mingw-w64-clang-x86_64-nlohmann-json mingw-w64-clang-x86_64-gtest
 
 jobs:
+  # A pull request that changes only texts, the website or the deployment needs no build. Its jobs are skipped, which
+  # the branch rules take as passed; with paths-ignore they never came and the pull request waited for ever.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          code=true
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+            if [[ -n $files ]] && ! grep -qvE '\.md$|^website/|^deploy/' <<< "$files"; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   checks:
     name: Rules, launcher and tools
+    # Not only on success: were `changes` to fail, a skipped job would count as passed.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -76,6 +101,8 @@ jobs:
 
   server:
     name: Co-op server
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -90,7 +117,7 @@ jobs:
           path: |
             C:\bb\out\release-server\shadnet.exe
             C:\bb\out\release-clientsample\shadnet-sample.exe
-          key: server-${{ hashFiles('server/**', 'tools/build-server.ps1', 'tools/env.ps1') }}
+          key: server-${{ hashFiles('server/**', 'backend/**', 'tools/build-server.ps1', 'tools/env.ps1') }}
       - uses: actions/setup-python@v7
         if: steps.built.outputs.cache-hit != 'true'
         with:
@@ -137,6 +164,8 @@ jobs:
 
   windows:
     name: Game, launcher and setup
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-2022
     timeout-minutes: 300
     permissions:

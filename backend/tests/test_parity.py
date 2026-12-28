@@ -25,6 +25,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTHON_SERVER = os.path.join(HERE, "..", "bb_dummy_server.py")
 SHADNET = os.environ.get("SHADNET_EXE", "")
+OWN_GLYPHS = "# mine\nOWN22222  1D321558 6809 0 9910030:54 9910035:54 9910050:54 -1:70 -1:71 -1:72 - - -\n"
 
 NOTICE = "Welcome, hunter\nThe night is long.\r\nMind the beasts.\n"
 LOGIN_MESSAGE = "  Private server \u2014 be kind  \n"
@@ -106,6 +107,8 @@ class Server:
                     if value is None:
                         continue
                     f.write("{}={}\n".format(key, str(value).replace("\\", "/")))
+            with open(os.path.join(files, "chalice_glyphs_own.txt"), "w", encoding="ascii") as f:
+                f.write(OWN_GLYPHS)
             for name in ("worlds.cfg", "scoreboards.cfg"):
                 source = os.path.join(os.path.dirname(SHADNET), name)
                 if os.path.exists(source):
@@ -285,6 +288,10 @@ def script():
                                                 SearchWord=" " + glyphs[0].upper() + " ")),
         ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord="zzzzzzzz")),
         ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord="")),
+        # A glyph from chalice_glyphs.txt: a dungeon of the server from its first search on.
+        ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord=" 23EDZC5U ")),
+        ("POST", "/chalice", svc("ChannelWordSearch", UserId=12, SearchWord="23edzc5u")),
+        ("POST", "/chalice", svc("ChannelGetDetailsInfo", UserId=12, ChannelIdList=[3])),
         ("POST", "/chalice", svc("ChannelGetInfo", UserId=13, ChannelIdList=[{"ChannelId": 2}, 1, 99, 2])),
         ("POST", "/chalice", svc("ChannelGetDetailsInfo", UserId=13, ChannelIdList=[{"ChannelId": 1}, 42])),
         ("POST", "/chalice", svc("ChannelGetInfo", UserId=13)),
@@ -361,6 +368,20 @@ class ParityTest(unittest.TestCase):
             got = normalise(shadnet, mask_ports(shadnet, mine))
             want = normalise(python, mask_ports(python, expected))
             self.assertEqual(got, want, "different answers to {} {} {!r}".format(*request))
+
+    def test_a_hosts_own_glyph_is_found(self):
+        # Each server's own list (chalice_glyphs_own.txt), written by hand: capitals, more spaces.
+        # Its slots without an id keep their code (a dungeon whose depth is not its chalice's).
+        with open(os.path.join(HERE, "..", "chalice_glyphs_own.txt"), "x", encoding="ascii") as f:
+            self.addCleanup(os.remove, f.name)
+            f.write(OWN_GLYPHS)
+        answers = []
+        for kind in ("python", "shadnet"):
+            server = self.start(kind, kind)
+            reply = server.send("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord="own22222"))
+            self.assertIn(b'"DiscernmentWord":"own22222"', reply[3], kind)
+            answers.append(normalise(server, mask_ports(server, reply)))
+        self.assertEqual(answers[0], answers[1])
 
     def test_without_a_store(self):
         python = self.start("python", "py")

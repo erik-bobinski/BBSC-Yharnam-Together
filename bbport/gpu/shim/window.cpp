@@ -315,11 +315,12 @@ WindowSDL::~WindowSDL() {
     SDL_DestroyWindow(window);
 }
 
-void WindowSDL::BeginTextInput(const std::string& initial, const std::string& prompt) {
+void WindowSDL::BeginTextInput(const std::string& initial, const std::string& prompt, bool glyph) {
     std::scoped_lock lock{text_mutex};
     text = initial;
     text_prompt = prompt;
     text_state = 0;
+    text_glyph = glyph;
     text_requested = true;
 }
 
@@ -423,9 +424,16 @@ bool WindowSDL::PollEvents() {
         std::scoped_lock lock{text_mutex};
         if (text_requested) { // SDL text input must be toggled from the window thread
             text_requested = false;
-            text_active = true;
-            SDL_StartTextInput(window);
-            UpdateTextTitle();
+            glyph_open = text_glyph && BbOverlay::BeginGlyph(text_prompt, text);
+            if (!glyph_open) {
+                text_active = true;
+                SDL_StartTextInput(window);
+                UpdateTextTitle();
+            }
+        }
+        if (glyph_open) {
+            text_state = BbOverlay::GlyphAnswer(text);
+            glyph_open = text_state == 0;
         }
     }
     if (!text_active) {

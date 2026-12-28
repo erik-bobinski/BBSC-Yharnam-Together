@@ -342,6 +342,8 @@ This project stands on the work of many people. Each part keeps its authors' his
 | [Supermedo/bloodborne_pc](https://github.com/Supermedo/bloodborne_pc) | The port on Windows, the launcher in 13 languages, DLSS, FSR 3.1 and FSR 4 |
 | [AdrianCsT/bloodborne_pc](https://github.com/0xCydral/bloodborne_pc) (now 0xCydral) | Windows releases 1.6 and 1.7: the redesigned launcher, Install from PKG, frame generation, XeSS, ReShade, the mouse camera and many fixes |
 | Bloodborne PC Online community package | The LocalServer stand-in for the game's online services that `backend/` started from |
+| [BB.Chalices.Reborn](https://github.com/LL4nc33/BB.Chalices.Reborn) by LL4nc33 | The list of chalice dungeons our server finds by glyph, from the Tomb Prospectors' research |
+| [Noxde's dungeon list](https://gist.github.com/Noxde/a29f699f4175bf315d9bd4baeebefb66) | The community's best known chalice dungeons in that list, with their offerings |
 | [The Hunter's Dream](https://thehuntersdream.com) by droogie | The community server for Bloodborne's online content, whose service layout the backend follows |
 | Kyo, Lance McDonald, auser1337, illusion, emoose and others | The community game patches for 1.09 (`bbport/patches/Bloodborne.xml`): frame rate, resolution, effects |
 | [LukeYui's Elden Ring Seamless Co-op](https://www.nexusmods.com/eldenring/mods/510), Elden Ring Nightreign | The ideas: seamless co-op and party death (no code) |

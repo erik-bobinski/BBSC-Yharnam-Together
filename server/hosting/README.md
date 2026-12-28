@@ -23,6 +23,7 @@ SQLite files and protobuf world folders.
 shadnet.cfg  worlds.cfg  scoreboards.cfg  domains_banlist.txt
 db/shadnet.db            accounts, friends, scores        (SQLite, WAL)
 db/backend.db            game backend content store       (SQLite, WAL; BackendStore=)
+db/chalice_dungeons.db   chalice dungeons, without a content store (SQLite, WAL; BackendChaliceStore=)
 score_data/*.sdt         score attachments
 bloodborne_worlds/
   worlds.pb              the world list

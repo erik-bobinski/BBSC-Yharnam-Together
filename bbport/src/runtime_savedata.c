@@ -205,6 +205,14 @@ static ABI int32_t save_mount2(const Mount2 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
     return mount(m->user,NULL,m->dir,m->mode,result);
 }
+/* Save folders the game has open now: 0 once its last save is written. */
+int runtime_savedata_mounted(void) {
+    int open=0;
+    pthread_mutex_lock(&lock);
+    for (int i=0;i<SLOTS;++i) open+=slots[i].used!=0;
+    pthread_mutex_unlock(&lock);
+    return open;
+}
 static int slot_of(const MountPoint *point) {
     if (!point || strncmp(point->data,"/savedata",9)) return -1;
     int slot=atoi(point->data+9);

@@ -60,6 +60,19 @@ class SetupLeavesSaves(unittest.TestCase):
             self.assertNotIn(call, code)
 
 
+class TheReleaseHasOneGuide(unittest.TestCase):
+    """2026-12-27: the port's README.md and README-Windows.txt came along and told players to register on another
+    project's server."""
+
+    def test_the_ports_own_guides_stay_out(self):
+        root = RELEASE.parents[1]
+        package = (root / 'bbport/packaging/windows/package.sh').read_text(encoding='utf-8')
+        copied = [line for line in package.splitlines() if line.startswith('cp ') and line.endswith('"$dest/"')]
+        self.assertTrue(copied)
+        for name in ('README.md', 'README-Windows.txt'):
+            self.assertFalse([line for line in copied if name in line], name)
+
+
 class SetupWaitsForTheLauncher(unittest.TestCase):
     """2026-12-27: the launcher starts its update and closes two seconds later; a setup that looked for files in use
     before that cancelled itself."""

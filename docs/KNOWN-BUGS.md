@@ -11,6 +11,7 @@ entry before you work on one, so nobody repeats a test or a wrong theory.
 - Reproduce a bug in the real game before you fix it. Rare bug: say how long you tried.
 - Fixed: remove the entry in the pull request that fixes it.
 - This repository is public: no names, addresses, account ids or personal folders.
+- Not a bug, but work to do: more chalice dungeons by glyph, [CHALICE_GLYPHS.md](CHALICE_GLYPHS.md).
 
 Evidence is on the maintainer's test PC, not in the repository, under `C:/temp/bbsc-stability`
 (called `EVIDENCE` below). F9 reports are explained in [BBPORT.md](BBPORT.md) under "Bug reports (F9)";

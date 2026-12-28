@@ -101,6 +101,14 @@ only (bbport is the target; every player and the server run one build).
   item" goods 6100-6539; chalices are not used up, so the conductor still holds its own): a
   teammate holding none is given the dungeon's standard chalice when the record comes to its
   altar (Kaniel 2026-10-18; rig `chalice-altar-no-chalice`).
+  Fourth step: Search by Chalice Glyph (2026-12-27). The server knows 2,362 dungeons by glyph
+  (`backend/chalice_glyphs.txt`, from BB.Chalices.Reborn and Noxde's dungeon list;
+  `tools/chalice_glyphs.py` writes it).
+  A glyph found there becomes a dungeon of the server like an uploaded one (FormData format 4),
+  so the search lists it and a teammate can get its details. The game reads the found dungeon
+  from the answer's own fields, not from a ChannelList (0x01E81C1C). Without a content store the
+  chalice dungeons are kept in a file of their own (`BackendChaliceStore`), so a glyph of a
+  dungeon made here works after the server restarts.
   Open: the search lists the server's dungeons, not only the team's.
 - **Server down:** team play needs the server; solo play with the personal world needs nothing, so
   nothing extra is built for it.

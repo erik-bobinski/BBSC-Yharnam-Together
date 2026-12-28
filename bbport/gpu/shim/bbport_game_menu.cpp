@@ -23,8 +23,12 @@
 
 #include "../bbcoop.h"
 #include "bbport_game_art.h"
+#include "bbport_overlay.h"
 #include "bbport_settings.h"
 #include "bbport_trade_menu.h"
+
+/// Save folders the game has open (src/runtime_savedata.c).
+extern "C" int runtime_savedata_mounted(void);
 
 namespace BbGameMenu {
 namespace {
@@ -67,8 +71,18 @@ constexpr u64 SliderRow = 0x1b2ac00; ///< (page, texts, u8* value 0..10, u8* def
 constexpr u64 FactoryVtable = 0x533d120; ///< a System item's {vtable, page factory fn}
 constexpr u64 ContentVtable = 0x5343880; ///< an options page's {vtable, content fn}
 constexpr u64 ControlsLayout = 0x4934065; ///< "ControllSetting": six plain rows, the layout used
+constexpr u64 AddItemRow = 0x1b4c9a0; ///< (menu, name+help texts, {vtable, fn} function, 0): an item without a page
+constexpr u64 AskQuit = 0x1c0c9f0;    ///< "Exit Game"'s action (out, arg): the game's Yes / No box "Quit?"
+constexpr u64 QuitAnsweredSlot = 0x5344a20; ///< that box's Yes: its callable's vtable, slot 2
+constexpr u64 QuitAnswered = 0x1c0d050; ///< what the slot holds: saves and goes back to the title
+constexpr u64 TitleResult = 0x5580334;  ///< 0 while the title runs its menu, 1 or 2 once a save starts
 constexpr u32 TextName = 0xc8, TextHelp = 0xc9; // SP_menu text / SP_one-line help
+constexpr u32 TextDialog = 0xcc;                // the text of a box
 constexpr u32 ScreenSoundItem = 110001;         // "Screen/Sound" in the System menu: ours follow it
+constexpr u32 AfterExitItem = 110005;           // the System menu's item after "Exit Game"
+constexpr u32 TitleInformationItem = 401305;    // "Information", the title menu's last item
+constexpr u32 TitleLogInItem = 401306;          // "Log In", its last item after Play Offline
+constexpr u32 QuitQuestion = 110000;            // "Quit?"
 constexpr u32 ControlsTitle = 113020;           // the ControllSetting layout's title ("Controls")
 constexpr std::size_t RowsPerPage = 6;          // ControllSetting's rows
 
@@ -751,12 +765,68 @@ GAME_ABI void* MapPageFactory(void* out, void* arg) {
     return Factory(out, arg, reinterpret_cast<void*>(&MapContent), TextOf(map_page_name));
 }
 
+// ---- "Quit to desktop": in the System menu under "Exit Game" and in the title menu. Both
+// ask with the game's own Yes / No box. From the world a Yes is "Exit Game"'s, so the game saves and
+// leaves the session as it does there; the port closes it once the title is up and the save written. ----
+u32 quit_name = 0, quit_help = 0, quit_title_help = 0, quit_question = 0;
+std::atomic<bool> quit_asking{false};     // our box is being built: its text is ours
+std::atomic<bool> quit_to_desktop{false}; // the box last opened is ours, not "Exit Game"'s
+std::atomic<bool> quit_at_title{false};   // Yes from the world: close the game at the title
+using AnswerFn = void (GAME_ABI *)(void*);
+AnswerFn quit_answered_original = nullptr;
+
+bool AtTitle() {
+    return *Game<const volatile u32*>(TitleResult) == 0;
+}
+
+GAME_ABI void* QuitItem(void* out, void* arg) {
+    using Ask = void* (GAME_ABI *)(void*, void*);
+    quit_asking = true;
+    void* job = Game<Ask>(AskQuit)(out, arg);
+    quit_asking = false;
+    quit_to_desktop = true;
+    return job;
+}
+
+GAME_ABI void QuitAnsweredHook(void* self) {
+    if (!quit_to_desktop.exchange(false)) {
+        quit_answered_original(self);
+        return;
+    }
+    if (AtTitle()) {
+        BbOverlay::QuitToDesktop();
+        return;
+    }
+    quit_at_title = true;
+    quit_answered_original(self);
+}
+
+/// Each frame: the game closed once "Quit to desktop" has it back at the title, half a second after
+/// its save folder was last open.
+void PollQuit() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point busy{};
+    if (!quit_at_title) {
+        return;
+    }
+    const auto now = Clock::now();
+    if (!AtTitle() || runtime_savedata_mounted() != 0) {
+        busy = now;
+    } else if (now - busy >= std::chrono::milliseconds(500)) {
+        quit_at_title = false;
+        std::printf("Game menu: back at the title, the save is written: closing the game\n");
+        std::fflush(stdout);
+        BbOverlay::QuitToDesktop();
+    }
+}
+
 // ---- Hooks ----
 using LookupFn = const char16_t* (GAME_ABI *)(void*, u32, u32, u32);
 using AddFn = void* (GAME_ABI *)(void*, void*, void*, void*);
 LookupFn lookup_original = nullptr;
 AddFn add_original = nullptr;
-std::atomic<const void*> screen_sound_text{nullptr};
+std::atomic<const void*> screen_sound_text{nullptr}, after_exit_text{nullptr}, title_information_text{nullptr},
+    title_log_in_text{nullptr};
 
 /// The co-op server's reason in place of the game's "not signed in to PlayStation Network" (the
 /// game only knows it is signed out), or null while the sign-in did not fail. A text made once
@@ -813,6 +883,12 @@ GAME_ABI const char16_t* LookupHook(void* repository, u32 table, u32 category, u
     if (title_override && category == TextName && id == ControlsTitle) {
         return title_override;
     }
+    if (category == TextDialog && id == QuitQuestion) {
+        if (quit_asking) {
+            return TextOf(quit_question);
+        }
+        quit_to_desktop = false; // "Exit Game" itself
+    }
     const char16_t* text = lookup_original(repository, table, category, id);
     static const bool trace = [] {
         const char* env = std::getenv("BB_GAME_MENU_TRACE");
@@ -852,8 +928,16 @@ GAME_ABI const char16_t* LookupHook(void* repository, u32 table, u32 category, u
         std::printf("Game menu: text %#x/%u%s from %#llx\n", category, id, title_override ? " (our page)" : "",
                     (unsigned long long)(reinterpret_cast<u64>(__builtin_return_address(0)) - image_base));
     }
-    if (category == TextName && id == ScreenSoundItem && text) {
-        screen_sound_text = text;
+    if (category == TextName && text) {
+        if (id == ScreenSoundItem) {
+            screen_sound_text = text;
+        } else if (id == AfterExitItem) {
+            after_exit_text = text;
+        } else if (id == TitleInformationItem) {
+            title_information_text = text;
+        } else if (id == TitleLogInItem) {
+            title_log_in_text = text;
+        }
     }
     return text;
 }
@@ -874,10 +958,41 @@ void AddItem(void* menu, u32 name, u32 help, void* factory) {
     DestroyTexts(pair);
 }
 
+using AddRowFn = void* (GAME_ABI *)(void*, void*, void*, u64);
+AddRowFn add_row_original = nullptr;
+
+void AddQuitItem(void* menu, u32 help) {
+    if (!quit_answered_original) {
+        return;
+    }
+    alignas(16) u8 pair[2 * TextSize] = {};
+    MakeTexts(pair, quit_name, help);
+    alignas(16) u8 function[FunctionSize] = {};
+    *reinterpret_cast<u64*>(function) = image_base + FactoryVtable;
+    *reinterpret_cast<void**>(function + 8) = reinterpret_cast<void*>(&QuitItem);
+    *reinterpret_cast<void**>(function + 0x20) = function;
+    (add_row_original ? add_row_original : Game<AddRowFn>(AddItemRow))(menu, pair, function, 0);
+    DestroyFunction(function);
+    DestroyTexts(pair);
+}
+
+/// Whether the item being added has the game's text `text` for its name.
+bool Names(const void* pair, const std::atomic<const void*>& text) {
+    const void* wanted = text.load();
+    return wanted && *reinterpret_cast<const void* const*>(pair) == wanted;
+}
+
 GAME_ABI void* AddHook(void* menu, void* pair, void* function, void* out) {
+    if (Names(pair, after_exit_text) && !AtTitle()) {
+        // The title's System menu has no "Exit Game" (the game took it out again just now).
+        AddQuitItem(menu, quit_help);
+    }
+    if (Names(pair, title_information_text)) {
+        // Before it: the title shows five rows and scrolls for a sixth.
+        AddQuitItem(menu, quit_title_help);
+    }
     void* result = add_original(menu, pair, function, out);
-    const void* screen_sound = screen_sound_text.load();
-    if (screen_sound && *reinterpret_cast<const void* const*>(pair) == screen_sound) {
+    if (Names(pair, screen_sound_text)) {
         AddItem(menu, map_page_name, map_page_help, reinterpret_cast<void*>(&MapPageFactory));
         static bbcoop_lobby lobby; // large: kept off the game thread's stack
         if (bbcoop_lobby_view(&lobby)) {
@@ -886,6 +1001,17 @@ GAME_ABI void* AddHook(void* menu, void* pair, void* function, void* out) {
         for (std::size_t i = 0; i < pages.size() && i < MaxPages; ++i) {
             AddItem(menu, pages[i].name, pages[i].help, factories[i]);
         }
+    }
+    return result;
+}
+
+/// The items without a page: "Log In" is one, so AddHook never sees the last item of the title menu
+/// after Play Offline (it has no "Information").
+GAME_ABI void* AddRowHook(void* menu, void* pair, void* function, u64 out) {
+    void* result = add_row_original(menu, pair, function, out);
+    if (Names(pair, title_log_in_text)) {
+        // After it: "Log In" stays among the five rows in sight, ours is one press up from the first.
+        AddQuitItem(menu, quit_title_help);
     }
     return result;
 }
@@ -1058,6 +1184,11 @@ void PatchImage(unsigned char* image, std::uint64_t size) {
     map_row_help = AddText("The map is open over the game: {Circle} comes back here",
                            "Карта открыта поверх игры: {Circle} вернёт сюда");
 
+    quit_name = AddText("Quit to desktop", "Выйти на рабочий стол");
+    quit_help = AddText("Saves your progress and closes the game", "Сохраняет прогресс и закрывает игру");
+    quit_title_help = AddText("Closes the game", "Закрывает игру");
+    quit_question = AddText("Quit to desktop?", "Выйти на рабочий стол?");
+
     for (const Page& p : pages) {
         for (const Row& r : p.rows) {
             byte_field[r.field] = r.kind != Kind::List;
@@ -1080,6 +1211,17 @@ void PatchImage(unsigned char* image, std::uint64_t size) {
                reinterpret_cast<void*>(&LookupHook), reinterpret_cast<void**>(&lookup_original), cursor) &&
         Detour(image, AddPageItem, AddPageItemPrologue, sizeof(AddPageItemPrologue),
                reinterpret_cast<void*>(&AddHook), reinterpret_cast<void**>(&add_original), cursor);
+    if (ok) {
+        if (u64& answered = *reinterpret_cast<u64*>(image + QuitAnsweredSlot); answered == image_base + QuitAnswered) {
+            quit_answered_original = reinterpret_cast<AnswerFn>(answered);
+            answered = reinterpret_cast<u64>(&QuitAnsweredHook);
+            // The two functions start alike.
+            Detour(image, AddItemRow, AddPageItemPrologue, sizeof(AddPageItemPrologue),
+                   reinterpret_cast<void*>(&AddRowHook), reinterpret_cast<void**>(&add_row_original), cursor);
+        } else {
+            std::printf("Game menu: \"Exit Game\" is not where 1.09 has it, no \"Quit to desktop\"\n");
+        }
+    }
     // Trading's menus (their texts go through the lookup hook too).
     if (ok) {
         BbTradeMenu::PatchImage(image, size, cursor);
@@ -1097,6 +1239,7 @@ void PatchImage(unsigned char* image, std::uint64_t size) {
 
 
 void Poll() {
+    PollQuit();
     if (!values_valid) {
         return;
     }

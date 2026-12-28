@@ -35,6 +35,9 @@ REQUIRED = (
     "server/clientsample/shadnet-sample.exe",
     "backend/bb_dummy_server.py",
     "backend/ss_info_template.xml",
+    # The altar's Search by Chalice Glyph (shadnet has its own copy), with its license.
+    "backend/chalice_glyphs.txt",
+    "backend/chalice_glyphs.LICENSE.txt",
     "licenses/GPL-2.0-or-later.txt",
     "CREDITS.txt",
     # Kaniel 2026-11-04: a production build (no cheats, save editor or debug tools), as

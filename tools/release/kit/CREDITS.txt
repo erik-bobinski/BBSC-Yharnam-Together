@@ -59,6 +59,11 @@ THE PROJECTS THIS IS FORKED FROM
   The local backend        backend\bb_dummy_server.py started as the "LocalServer" stand-in for
                            the game's online services that came with the Bloodborne PC Online
                            community package; extended here for co-op.
+  BB.Chalices.Reborn by LL4nc33  https://github.com/LL4nc33/BB.Chalices.Reborn (MIT)
+                           The chalice dungeons our server finds by glyph
+                           (backend\chalice_glyphs.txt), from the Tomb Prospectors' research.
+  Noxde's dungeon list     https://gist.github.com/Noxde/a29f699f4175bf315d9bd4baeebefb66
+                           The community's best known chalice dungeons in that list.
 
   Inspired by Elden Ring Seamless Co-op (LukeYui) and the party death of Elden Ring Nightreign.
   No code from either.
@@ -72,6 +77,8 @@ BUNDLED COMPONENTS (licenses in the licenses folder)
   NVIDIA DLSS (nvngx_dlss.dll)        NVIDIA's DLSS license; bbport_dlss.dll is adapted from
                                       IFreemz/shadPS4-Bloodborne-DLSS-FSR (MIT)
   AMD FidelityFX SDK (FSR 3.1, FSR 4) MIT, with FireBurn's FSR-Vulkan port (MIT)
+  FSR 4 shader files                  made with dxil-spirv (Hans-Kristian Arntzen, MIT) from what
+                                      FireBurn/Q2RTX carries
   PkgTool (maxton/LibOrbisPkg v0.2)   LGPL-3.0, unmodified, bin\pkgtool
   ReShade 6.8.0 (crosire)             BSD-3-Clause, unmodified, bin\reshade; effects by CeeJay.dk
                                       (SweetFX, MIT), AMD (FidelityFX CAS, MIT) and

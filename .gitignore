@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# A host's own chalice dungeons
+/backend/chalice_glyphs_own.txt

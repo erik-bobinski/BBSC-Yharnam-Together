@@ -90,7 +90,7 @@ COPY server/src /src/server/src
 COPY server/tests /src/server/tests
 COPY server/loadtest /src/server/loadtest
 COPY server/worlds.cfg server/scoreboards.cfg /src/server/
-COPY backend/ss_info_template.xml /src/backend/
+COPY backend/ss_info_template.xml backend/chalice_glyphs.txt /src/backend/
 RUN test -f externals/protobuf/CMakeLists.txt \
         || (echo "externals/protobuf is empty: run git submodule update --init" && exit 1)
 # The build folder is a BuildKit cache: a rebuild after a source change compiles only that.

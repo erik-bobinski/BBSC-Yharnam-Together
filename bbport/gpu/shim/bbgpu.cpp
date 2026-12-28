@@ -456,9 +456,9 @@ extern "C" int bbgpu_mouse_take(float* dx, float* dy, float* wheel, uint32_t* bu
     return captured ? 1 : 0;
 }
 
-extern "C" int bbgpu_text_input_begin(const char* initial, const char* prompt) {
+extern "C" int bbgpu_text_input_begin(const char* initial, const char* prompt, int glyph) {
     if (!g_window) return 0;
-    g_window->BeginTextInput(initial ? initial : "", prompt ? prompt : "Text");
+    g_window->BeginTextInput(initial ? initial : "", prompt ? prompt : "Text", glyph != 0);
     return 1;
 }
 

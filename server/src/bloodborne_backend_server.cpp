@@ -64,7 +64,16 @@ bool BloodborneBackendServer::Start(ConfigManager* config, HttpGate::Gate* gate)
         return false;
     }
     options.ssInfoTemplate = templ.readAll();
+    // Without the list only the glyphs of dungeons made here are found.
+    if (QFile glyphs(QStringLiteral(":/backend/chalice_glyphs.txt"));
+        glyphs.open(QIODevice::ReadOnly)) {
+        options.glyphDungeons = glyphs.readAll();
+    }
     options.storePath = settings.store;
+    options.chalicePath = settings.chaliceStore.trimmed();
+    if (!options.chalicePath.isEmpty()) {
+        QDir().mkpath(QFileInfo(options.chalicePath).absolutePath());
+    }
     const auto showOwn = ParseShowOwn(settings.showOwn);
     if (!showOwn) {
         qCritical().noquote() << "Backend: BackendShowOwn: unknown value in" << settings.showOwn
@@ -78,6 +87,7 @@ bool BloodborneBackendServer::Start(ConfigManager* config, HttpGate::Gate* gate)
     options.tombCap = settings.tombCap;
     options.replyBytes = settings.replyBytes;
     options.summonPoll = settings.summonPoll;
+    options.ownGlyphsPath = InFolder(settings.folder, QStringLiteral("chalice_glyphs_own.txt"));
     options.noticePath = InFolder(settings.folder, QStringLiteral("notice.txt"));
     options.broadcastPath = InFolder(settings.folder, QStringLiteral("broadcast.txt"));
     options.loginMessagePath = InFolder(settings.folder, QStringLiteral("login_message.txt"));
