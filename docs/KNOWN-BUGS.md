@@ -27,10 +27,8 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 6 | [Freeze right after loading in, tests only](#6-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
 | 7 | [A door throws a teammate up for a moment](#7-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 8 | [Found by reading the code, not tested](#8-found-by-reading-the-code-not-tested) | - | - |
-| 9 | [Flickering bricks round a chalice door](#9-flickering-bricks-round-a-chalice-door) | not tried yet, both players see it | no, it only looks odd |
-| 10 | [Two straight strips hang from Lady Maria's scarf](#10-two-straight-strips-hang-from-lady-marias-scarf) | not tried yet, one PC | no, it only looks odd |
-| 11 | [Hollow sounds in the world](#11-hollow-sounds-in-the-world) | in two chalice rooms | a little |
-| 12 | [A button prompt on an open gate](#12-a-button-prompt-on-an-open-gate) | not tried yet, seen once | no, one press and it is gone |
+| 9 | [Two straight strips hang from Lady Maria's scarf](#9-two-straight-strips-hang-from-lady-marias-scarf) | not tried yet, one PC | no, it only looks odd |
+| 10 | [Fire sounds odd](#10-fire-sounds-odd) | not tried yet | a little |
 
 ## 1. Green beams across the screen
 
@@ -132,41 +130,21 @@ not known whether the original game's co-op does this too.
   carries them all out in one place. The ones the game's own scripts need are marked `FlagSetByOwnEvent`. Only matters
   with mods that change event scripts.
 
-## 9. Flickering bricks round a chalice door
-
-2026-12-27, chalice dungeon, a stone arch with a raised gate; both players see it. The bricks left and right of the door change
-between a mossy green and a darker blue-grey look for single frames (46 of 168 in a recording); nothing else in the room does.
-*Guess:* two wall surfaces in the same place, and the upscaler's sub-pixel shift decides which one wins.
-**Next:** `tools/re/glitch_draws.py` on the reports: which draws cover those bricks, at the same depth? Then the same place with
-the upscaler off, FSR and DLSS.
-**Evidence:** `EVIDENCE/explosion-1730` and `EVIDENCE/friend-door-1227`, both with all files.
-
-## 10. Two straight strips hang from Lady Maria's scarf
+## 9. Two straight strips hang from Lady Maria's scarf
 
 2026-12-27, on one of two PCs only, in her cutscene and in the fight: two parallel straight strips from the scarf down to the
 floor. The other PC shows the scarf normally at the same moments. It lasts, so it is not the old torn shapes.
 *Guess:* the scarf is cloth, so first the cloth patches and frame rates above 60.
 **Evidence:** `EVIDENCE/friend-maria-1227`.
 
-## 11. Hollow sounds in the world
+## 10. Fire sounds odd
 
-The same sound started twice almost at once sounds hollow. Fixed for the layers of one sound (1.6.1) and for menu sounds (1.6.7).
-Open, each measured in a bug report:
-
-- Wind in two chalice rooms: `s929236000` with `s929236001`, and `s929238000` with `s929238001`, start 12 to 22 times a second.
-- A burning weapon (Fire Paper) and hits with it: `s000000500` four times in the same instant, `s000000800` up to 6 a second.
-  Also in Laurence's fight, together with `z006000002` and `s921000000`.
-
-**Not known:** whether the original game does the same. **Next:** the same places at 30 and 90 FPS; compare how many start a second.
-Two of the same may come from two places, so do not just drop the second.
-**Evidence:** `EVIDENCE/chalice-wind-1227`, `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
-
-## 12. A button prompt on an open gate
-
-2026-12-27, 1.6.5, chalice dungeon, a guest: a gate that was already open still showed its button prompt. One press and it was gone.
-*Guess:* the gate's "opened" flag is shared, the prompt's own state is not.
-**Next:** the host opens the gate while the guest is near, far, or loads in later.
-**Evidence:** `EVIDENCE/gate-1227`.
+2026-12-27, two bug reports: a teammate's burning weapon (Fire Paper) and hits with it (`s000000500` four times in the same
+instant, `s000000800` up to 10 in a tenth of a second), and Laurence's fight (`z006000002` with `s921000000`, up to 7 at once).
+**Known:** these are many single sparks and drops, each with its own sound as it lands. It is not one sound started twice by
+mistake, as the menu sounds and the wind of chalice rooms were (both fixed in 1.6.7), and the recordings hold no clear copy.
+**Not known:** whether the original game sounds the same.
+**Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
 ## Fixed, watch for them
 
