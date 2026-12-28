@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "Los amigos se guardan en el servidor, también cuando están ausentes.",
  "Invite hunters or give them the team code, or begin alone.": "Invita a cazadores, dales el código de equipo o empieza en solitario.",
  "In a team": "En un equipo",
- "Section": "Sección"
+ "Section": "Sección",
+ "Saves your progress and closes the game": "Guarda tu progreso y cierra el juego",
+ "Closes the game": "Cierra el juego"
 }

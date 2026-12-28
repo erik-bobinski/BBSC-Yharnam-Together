@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "친구는 오프라인일 때도 서버에 저장됩니다.",
  "Invite hunters or give them the team code, or begin alone.": "사냥꾼을 초대하거나 팀 코드를 알려 주세요. 혼자 시작할 수도 있습니다.",
  "In a team": "팀 참가 중",
- "Section": "구역"
+ "Section": "구역",
+ "Saves your progress and closes the game": "진행 상황을 저장하고 게임을 종료합니다",
+ "Closes the game": "게임을 종료합니다"
 }

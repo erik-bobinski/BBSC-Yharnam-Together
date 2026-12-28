@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "Ystävät säilyvät palvelimella myös poissa ollessaan.",
  "Invite hunters or give them the team code, or begin alone.": "Kutsu metsästäjiä, anna heille tiimikoodi tai aloita yksin.",
  "In a team": "Tiimissä",
- "Section": "Osio"
+ "Section": "Osio",
+ "Saves your progress and closes the game": "Tallentaa edistymisesi ja sulkee pelin",
+ "Closes the game": "Sulkee pelin"
 }

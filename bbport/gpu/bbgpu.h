@@ -30,8 +30,9 @@ void bbgpu_log_flush(void);
 /* BB_WRITE_LOG=1: prints the logged GPU-side writes to guest memory near the fault. */
 void bbgpu_dump_guest_writes(void *ucontext);
 /* Keyboard text entry through the game window (IME dialog). begin returns 0 when
- * no window exists; poll returns 0 typing, 1 confirmed, 2 cancelled (UTF-8 text). */
-int bbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8);
+ * no window exists; poll returns 0 typing, 1 confirmed, 2 cancelled (UTF-8 text). A chalice glyph
+ * (glyph 1) is typed on the co-op screen's keys, which a controller reaches too. */
+int bbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8, int glyph);
 int bbgpu_text_input_poll(char *out_utf8, uint64_t size);
 /* From the game's pad reads (its own thread): runs the save editor page's queued changes. */
 void bbgpu_game_thread_tick(void);
