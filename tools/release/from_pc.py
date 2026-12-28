@@ -8,14 +8,15 @@
 --publish takes only a clean checkout of what is on main now. GitHub's own build of that commit then
 publishes nothing (windows.yml looks for a release first).
 
-The server and the DLSS files come from the newest release when their sources have not changed since;
-changed, they need GitHub's build. Settings: BB_ROOT (the build folder), MSYS2_ROOT, QT_ROOT (Qt 6.8.3
+The server, the DLSS files and FSR 4's shaders come from the newest release when their sources have not
+changed since; changed, they need GitHub's build. A build without a file that release has is refused. Settings: BB_ROOT (the build folder), MSYS2_ROOT, QT_ROOT (Qt 6.8.3
 msvc2022_64: its DLLs go beside the server). Needs gh, Inno Setup 6 and Python 3.12.
 """
 import hashlib
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -31,7 +32,12 @@ DLSS = {'bin/bbport_dlss.dll': 'bbport_dlss.dll', 'bin/nvngx_dlss.dll': 'nvngx_d
         'bin/nvngx_dlssg.dll': 'nvngx_dlssg.dll', 'licenses/NVIDIA-DLSS-LICENSE.txt': 'NVIDIA-DLSS-LICENSE.txt'}
 # What those files are made from.
 SOURCES = {'the server': ['server', 'tools/build-server.ps1', 'tools/env.ps1'],
-           'the DLSS bridge': ['bbport/packaging/windows/build_dlss.sh', 'bbport/gpu/dlss_bridge']}
+           'the DLSS bridge': ['bbport/packaging/windows/build_dlss.sh', 'bbport/gpu/dlss_bridge'],
+           'FSR 4': ['bbport/tools/fetch_fsr4_assets.sh']}
+FSR4 = 'fsr4_shaders/'
+# The Vulkan loader: a PC with a graphics driver has the driver's, GitHub's has none and packs MSYS2's
+# (bbport/packaging/windows/package.sh).
+DRIVERS_OWN = {'bin/vulkan-1.dll'}
 
 
 class Stop(Exception):
@@ -85,19 +91,42 @@ def newest(tags):
     return max(plain, key=lambda tag: tuple(map(int, tag[1:].split('.'))))
 
 
-def take_from(portable, checksum, out):
-    """The server and the DLSS files out of a release's zip, once its checksum fits."""
+def files_in(portable):
+    """A release's files as its folder has them: {'server/shadnet.exe': its name in the zip}."""
+    with zipfile.ZipFile(portable) as archive:
+        return {name.split('/', 1)[1]: name for name in archive.namelist() if '/' in name and not name.endswith('/')}
+
+
+def take_from(portable, checksum, out, port):
+    """The server and the DLSS files out of a release's zip into `out`, FSR 4's into `port`, once its checksum fits."""
     digest = hashlib.sha256(portable.read_bytes()).hexdigest()
     if checksum.split()[0].lower() != digest:
         raise Stop(f'{portable.name} is not what its checksum says')
+    inside = files_in(portable)
+    targets = {name: out / target for name, target in SERVER.items()}
+    targets |= {name: out / 'release-dlss' / file for name, file in DLSS.items()}
+    targets |= {name: port / name for name in inside if name.startswith(FSR4)}
     with zipfile.ZipFile(portable) as archive:
-        inside = {name.split('/', 1)[1]: name for name in archive.namelist() if '/' in name}
-        for wanted, target in {**SERVER, **{name: f'release-dlss/{file}' for name, file in DLSS.items()}}.items():
+        for wanted, path in targets.items():
             if wanted not in inside:
                 raise Stop(f'{portable.name} has no {wanted}')
-            path = out / target
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(archive.read(inside[wanted]))
+
+
+def missing(before, now):
+    """The files the last release has and this one does not."""
+    return sorted(set(before) - set(now) - DRIVERS_OWN)
+
+
+def other_python(environment):
+    """Whether the launcher's build environment (bbport/out/pyenv) is of another Python than this one: the
+    launcher carries its Python along, and package.sh keeps an environment that is there."""
+    settings = environment / 'pyvenv.cfg'
+    if not settings.is_file():
+        return False
+    found = re.search(r'^version\s*=\s*(\d+)\.(\d+)', settings.read_text(encoding='utf-8'), re.M)
+    return found is None or tuple(map(int, found.groups())) != sys.version_info[:2]
 
 
 def msys2(command):
@@ -114,6 +143,8 @@ def main(argv):
     if argv not in (['--trial'], ['--publish']):
         print(__doc__, file=sys.stderr)
         return 2
+    if sys.version_info[:2] != (3, 12):
+        raise Stop('start it with Python 3.12 (py -3.12), which GitHub builds the launcher with')
     publish, begin = argv == ['--publish'], time.time()
     build = pathlib.Path(os.environ.get('BB_ROOT', r'C:\bb'))
     if not (pathlib.Path(os.environ.get('QT_ROOT', '')) / 'bin' / 'windeployqt6.exe').is_file():
@@ -140,7 +171,8 @@ def main(argv):
     name = f'syans-Better-Co-op-{before}-portable.zip'
     if not (kept / name).is_file() or not (kept / f'{name}.sha256').is_file():
         run('gh', 'release', 'download', before, '-R', REPOSITORY, '-p', name, '-p', f'{name}.sha256', '-D', kept, '--clobber')
-    take_from(kept / name, (kept / f'{name}.sha256').read_text(encoding='utf-8'), build / 'out')
+    take_from(kept / name, (kept / f'{name}.sha256').read_text(encoding='utf-8'), build / 'out',
+              ROOT / 'bbport')
 
     step('Tests')
     run(sys.executable, '-m', 'unittest', 'discover', '-s', 'tools/release/tests')
@@ -148,16 +180,19 @@ def main(argv):
 
     step(f'Build v{version}')
     out = build / 'release-from-pc'
+    if other_python(ROOT / 'bbport' / 'out' / 'pyenv'):
+        shutil.rmtree(ROOT / 'bbport' / 'out' / 'pyenv')
     line_ends = subprocess.run(['git', 'config', 'core.autocrlf'], cwd=ROOT, capture_output=True, encoding='utf-8')
-    environment = {**os.environ, 'BB_ROOT': str(build), **same_git(line_ends.stdout.strip())}
+    environment = {**os.environ, 'BB_ROOT': str(build), **same_git(line_ends.stdout.strip()),
+                   'WINPYTHON': '/' + sys.executable.replace(':', '', 1).replace('\\', '/')}  # frozen into the launcher
     run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools\\make-release.ps1', '-Version', version,
         '-SkipServerBuild', '-DlssDir', build / 'out' / 'release-dlss', '-GameDir', 'none', '-Out', out, env=environment)
     files = [out / f'syans-Better-Co-op-v{version}-{end}' for end in
              ('setup.exe', 'setup.exe.sha256', 'portable.zip', 'portable.zip.sha256')]
-    if missing := [file.name for file in files if not file.is_file()]:
-        raise Stop(f'the build has no {missing[0]}')
-    if not (out / 'stage' / 'BloodborneSeamlessCoop' / 'fsr4_shaders').is_dir():
-        raise Stop('the build has no FSR 4')
+    if absent := [file.name for file in files if not file.is_file()]:
+        raise Stop(f'the build has no {absent[0]}')
+    if lost := missing(files_in(kept / name), files_in(files[2])):
+        raise Stop(f'{len(lost)} files of {before} are missing: ' + ', '.join(lost[:8]))
 
     step('Tests of the port')
     tests = 'record-chunk-test coop-hooks-test guest-hooks-test log-production-test settings-test texture-gc-test'

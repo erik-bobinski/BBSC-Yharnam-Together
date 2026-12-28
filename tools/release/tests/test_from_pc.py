@@ -53,7 +53,7 @@ class LastRelease(unittest.TestCase):
     def make(self, folder, leave_out=''):
         path = pathlib.Path(folder) / 'portable.zip'
         with zipfile.ZipFile(path, 'w') as archive:
-            for name in (*from_pc.SERVER, *from_pc.DLSS):
+            for name in (*from_pc.SERVER, *from_pc.DLSS, 'fsr4_shaders/opt/a.spv'):
                 if name != leave_out:
                     archive.writestr(f'syans Better Co-op/{name}', name)
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
@@ -62,18 +62,34 @@ class LastRelease(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path, digest = self.make(folder)
             out = pathlib.Path(folder) / 'out'
-            from_pc.take_from(path, f'{digest} *portable.zip\n', out)
+            from_pc.take_from(path, f'{digest} *portable.zip\n', out, out / 'port')
             self.assertEqual((out / 'release-server' / 'shadnet.exe').read_text(), 'server/shadnet.exe')
             self.assertEqual((out / 'release-dlss' / 'nvngx_dlss.dll').read_text(), 'bin/nvngx_dlss.dll')
+            self.assertTrue((out / 'port' / 'fsr4_shaders' / 'opt' / 'a.spv').is_file())
+            self.assertIn('server/shadnet.exe', from_pc.files_in(path))
 
     def test_another_file_than_the_checksums_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             path, digest = self.make(folder)
             with self.assertRaisesRegex(from_pc.Stop, 'checksum'):
-                from_pc.take_from(path, '0' * 64 + ' *portable.zip', pathlib.Path(folder))
+                from_pc.take_from(path, '0' * 64 + ' *portable.zip', pathlib.Path(folder), pathlib.Path(folder))
             path, digest = self.make(folder, leave_out='server/shadnet.exe')
             with self.assertRaisesRegex(from_pc.Stop, 'server/shadnet.exe'):
-                from_pc.take_from(path, digest, pathlib.Path(folder))
+                from_pc.take_from(path, digest, pathlib.Path(folder), pathlib.Path(folder))
+
+
+    def test_a_file_the_last_release_had_may_not_be_gone(self):
+        self.assertEqual(from_pc.missing(['a', 'bin/b.dll'], ['a', 'new']), ['bin/b.dll'])
+        self.assertEqual(from_pc.missing(['a', 'bin/vulkan-1.dll'], ['a', 'new']), [])
+
+    def test_the_launcher_is_not_built_with_an_older_environments_python(self):
+        with tempfile.TemporaryDirectory() as folder:
+            environment = pathlib.Path(folder)
+            self.assertFalse(from_pc.other_python(environment))
+            (environment / 'pyvenv.cfg').write_text('home = x\nversion = 2.7.1\n', encoding='utf-8')
+            self.assertTrue(from_pc.other_python(environment))
+            (environment / 'pyvenv.cfg').write_text('version = %d.%d.6\n' % sys.version_info[:2], encoding='utf-8')
+            self.assertFalse(from_pc.other_python(environment))
 
 
 class Command(unittest.TestCase):
