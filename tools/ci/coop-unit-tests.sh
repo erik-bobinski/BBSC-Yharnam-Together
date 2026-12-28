@@ -14,7 +14,7 @@ flags=(-std=c++23 -O0 -Isrc -I../server "-I$out" -DFMT_HEADER_ONLY -w "${protobu
        "-DBLOODBORNE_FLAG_RULES=\"$(cygpath -m "$PWD/tests/bloodborne/flag_rules_expected.txt")\"")
 sources=(src/core/bloodborne_altar.cpp src/core/bloodborne_party.cpp src/core/bloodborne_team.cpp
          ../server/coop/world_log.cpp "$out/coop.pb.cc"
-         tests/bloodborne/test_bloodborne_{flag_rules,place,team,altar,enemy_owner,lamp_rest,sound_log}.cpp)
+         tests/bloodborne/test_bloodborne_{flag_rules,place,team,altar,enemy_owner,lamp_rest,sound_log,remote_turn}.cpp)
 printf '%s\n' "${sources[@]}" | xargs -P "$jobs" -I{} bash -c '
     source=$1; out=$2; shift 2
     clang++ "$@" -c "$source" -o "$out/$(basename "${source%.*}").o"' _ {} "$out" "${flags[@]}"
