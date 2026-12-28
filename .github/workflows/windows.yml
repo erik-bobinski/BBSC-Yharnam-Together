@@ -49,13 +49,19 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      version: ${{ steps.find.outputs.version }}
+      version: ${{ steps.released.outputs.version || steps.find.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Released from a PC already (tools/release/from_pc.py)
+        id: released
+        run: |
+          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v*' | head -1)
+          echo "version=${tag#v}" | tee -a "$GITHUB_OUTPUT"
       - name: The build
         id: find
+        if: steps.released.outputs.version == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -384,7 +390,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # with the tags as they are now
       - uses: actions/download-artifact@v8
         with:
           name: syans-Better-Co-op-${{ needs.windows.outputs.version }}
@@ -393,6 +399,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v*' | head -1)
+          if [[ -n $tag ]]; then echo "Released from a PC meanwhile: $tag"; exit 0; fi
           (cd release && sha256sum -c ./*.sha256)
           python3 tools/release/next_release.py notes "$VERSION" notes.md
           gh release create "v$VERSION" release/* --target "$GITHUB_SHA" \
