@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "common/logging/log.h"
@@ -37,12 +38,21 @@ constexpr u64 SoundInfoOffset = 0x00DDBA30;
 constexpr std::array<u8, 13> SoundInfo{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41,
                                        0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
 
+// EventI::setMute (slot 25): (event, bool). On an event that has not started yet it only keeps the
+// wish (+0x98, bit 14), which start follows.
+constexpr u64 SoundMuteOffset = 0x00DE2460;
+constexpr std::array<u8, 13> SoundMute{0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53,
+                                       0x41, 0x89, 0xF6, 0x48, 0x89, 0xFB};
+
 constexpr size_t MostSounds = 4096; // a minute and more of a fight
 constexpr size_t MostName = 64;
 
 std::mutex sounds_mutex;
 std::deque<StartedSound> sounds;
 u64 sound_info = 0;
+u64 sound_mute = 0; // 0: not this game's, every sound is heard
+MenuSoundOnce menu_sounds;
+std::unordered_set<u64> muted; // the events MenuSoundOnce silenced: the game uses them again
 
 void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
     using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
@@ -52,12 +62,14 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
                        .event = registers->rdi};
     const char* name = nullptr;
     s32 index = -1;
+    bool gone = true;
     // An event that is gone has no definition (+0xF8): start refuses it, so there is no name to
     // ask.
     if (HasMemoryAccess(sound.event, 0x1A0, MemoryProt::CpuRead) &&
         reinterpret_cast<GetInfo>(sound_info)(sound.event, &index, &name, nullptr) == 0 &&
         name != nullptr && HasMemoryAccess(reinterpret_cast<u64>(name), 1, MemoryProt::CpuRead)) {
         sound.name.assign(name, strnlen(name, MostName));
+        gone = false;
     } else {
         sound.name = "no name";
     }
@@ -67,9 +79,22 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
         return path != nullptr && *path != '\0' ? std::fopen(path, "w") : nullptr;
     }();
     std::scoped_lock lock{sounds_mutex};
+    if (sound_mute != 0 && !gone) {
+        const auto set_mute = reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool)>(sound_mute);
+        const s64 now_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+        if (menu_sounds.Silences(sound.name, now_us)) {
+            sound.silent = set_mute(sound.event, true) == 0;
+            muted.insert(sound.event);
+        } else if (muted.erase(sound.event) > 0) {
+            set_mute(sound.event, false);
+        }
+    }
     if (file != nullptr) {
-        std::fprintf(file, "%lld %#llx %s\n", static_cast<long long>(sound.ms),
-                     static_cast<unsigned long long>(sound.event), sound.name.c_str());
+        std::fprintf(file, "%lld %#llx %s%s\n", static_cast<long long>(sound.ms),
+                     static_cast<unsigned long long>(sound.event), sound.name.c_str(),
+                     sound.silent ? " silent" : "");
         std::fflush(file);
     }
     sounds.push_back(std::move(sound));
@@ -122,6 +147,13 @@ void InstallSoundLog(u64 base, u64 image_size) {
         return;
     }
     sound_info = base + SoundInfoOffset;
+    if (const char* setting = std::getenv("BB_MENU_SOUND_ONCE"); // 0: as the game starts them
+        (setting == nullptr || *setting != '0') &&
+        SoundMuteOffset + SoundMute.size() <= image_size &&
+        std::ranges::equal(SoundMute, std::span{reinterpret_cast<const u8*>(base + SoundMuteOffset),
+                                                SoundMute.size()})) {
+        sound_mute = base + SoundMuteOffset;
+    }
     if (!InstallCoopHook(reinterpret_cast<void*>(base + SoundStartOffset), SoundStart, 0,
                          NoteSoundStart)) {
         LOG_ERROR(Debug, "Bloodborne sound hook unavailable; a bug report lists no sounds");

@@ -50,6 +50,15 @@ static Steps StepsAt(double frame_us) {
     return out;
 }
 
+TEST(BloodborneSoundLog, ASilencedSoundSaysSo) {
+    const std::vector<StartedSound> sounds{{1000, 0x10, "f000001010"},
+                                           {1017, 0x20, "f000001010", true}};
+    EXPECT_EQ(DescribeStartedSounds(sounds, 2000),
+              "2 sounds started, 1 of them twice within 60 ms\n"
+              "-1.000 f000001010\n"
+              "-0.983 f000001010  TWICE, 17 ms after the last, another event, not heard\n");
+}
+
 TEST(BloodborneSoundSteps, ThirtyASecondAtAnyFrameRate) {
     for (const double fps : {30.0, 60.0, 90.0, 120.0, 150.0, 240.0, 1000.0}) {
         const Steps steps = StepsAt(1e6 / fps);
@@ -66,6 +75,22 @@ TEST(BloodborneSoundSteps, NoFrameIsLeftOutAtThirtyFps) {
         EXPECT_TRUE(steps.Runs(now)) << now;
         now += frame;
     }
+}
+
+// 2026-12-27: the altar's menu closing (two starts a frame apart) and two Blood Vials picked up at
+// once (two in one frame, the mixer's tick between them) sounded hollow.
+TEST(BloodborneSoundLog, AMenuSoundIsHeardOnceWithinAPs4Frame) {
+    MenuSoundOnce once;
+    EXPECT_FALSE(once.Silences("f000001010", 1'000'000));
+    EXPECT_TRUE(once.Silences("f000001010", 1'017'000)) << "the next frame at 60 FPS";
+    EXPECT_FALSE(once.Silences("f000000300", 1'017'000)) << "another menu sound";
+    EXPECT_TRUE(once.Silences("f000000300", 1'018'000)) << "the same frame";
+    EXPECT_TRUE(once.Silences("f000001010", 1'033'000)) << "a third, still with the first";
+    EXPECT_FALSE(once.Silences("f000001010", 1'034'000))
+        << "a PS4 frame after the one heard: two sounds there too";
+    EXPECT_FALSE(once.Silences("f000001010", 1'200'000));
+    EXPECT_FALSE(once.Silences("s000000800", 2'000'000));
+    EXPECT_FALSE(once.Silences("s000000800", 2'000'000)) << "the world's: from two places";
 }
 
 TEST(BloodborneSoundLog, NoSoundsIsNoError) {
