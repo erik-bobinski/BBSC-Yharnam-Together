@@ -32,6 +32,12 @@ class Source(unittest.TestCase):
         self.assertEqual(from_pc.changed_sources(['bbport/gpu/dlss_bridge/a.cpp']), ['the DLSS bridge'])
         self.assertEqual(from_pc.changed_sources(['server.md', 'emulator/src/a.cpp', 'backend/app.py']), [])
 
+    def test_msys2s_git_sees_the_files_as_windows_git_does(self):
+        self.assertEqual(from_pc.same_git('true'), {
+            'GIT_CONFIG_COUNT': '2', 'GIT_CONFIG_KEY_0': 'core.autocrlf', 'GIT_CONFIG_VALUE_0': 'true',
+            'GIT_CONFIG_KEY_1': 'diff.ignoreSubmodules', 'GIT_CONFIG_VALUE_1': 'dirty'})
+        self.assertEqual(from_pc.same_git('')['GIT_CONFIG_VALUE_0'], 'false')
+
     def test_its_sources_are_there(self):
         for paths in from_pc.SOURCES.values():
             for path in paths:

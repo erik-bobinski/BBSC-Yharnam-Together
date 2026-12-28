@@ -52,6 +52,15 @@ def git(*arguments):
     return done.stdout.splitlines()
 
 
+def same_git(line_ends):
+    """For MSYS2's git, which names the port's revision: files as Windows' git wrote them, and the patched
+    FSR submodule is no change. Without this the port calls itself "-dirty"."""
+    settings = {'core.autocrlf': line_ends or 'false', 'diff.ignoreSubmodules': 'dirty'}
+    return {'GIT_CONFIG_COUNT': str(len(settings)),
+            **{f'GIT_CONFIG_{part}_{number}': text for number, pair in enumerate(settings.items())
+               for part, text in zip(('KEY', 'VALUE'), pair)}}
+
+
 def check_source(head, main, status, tags_here, publish):
     """Whether this checkout may be released."""
     if status:
@@ -139,7 +148,8 @@ def main(argv):
 
     step(f'Build v{version}')
     out = build / 'release-from-pc'
-    environment = {**os.environ, 'BB_ROOT': str(build)}
+    line_ends = subprocess.run(['git', 'config', 'core.autocrlf'], cwd=ROOT, capture_output=True, encoding='utf-8')
+    environment = {**os.environ, 'BB_ROOT': str(build), **same_git(line_ends.stdout.strip())}
     run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools\\make-release.ps1', '-Version', version,
         '-SkipServerBuild', '-DlssDir', build / 'out' / 'release-dlss', '-GameDir', 'none', '-Out', out, env=environment)
     files = [out / f'syans-Better-Co-op-v{version}-{end}' for end in
