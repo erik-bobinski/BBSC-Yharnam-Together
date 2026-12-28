@@ -431,6 +431,36 @@ int main() {
         assert(c[1] > 1.0f && c[2] > 1.0f);  // up: up the picture, nearer
         assert(ToView(south, 10.0f, 0.0f, 0.0f)[0] < -9.9f);
         assert(ViewOf(2).yaw > 1.5f && ViewOf(4).yaw > 4.7f && ViewOf(9).yaw == ViewOf(4).yaw);
+        // The middle of the 3D view goes up and down to the ground along the line of sight: the spot
+        // seen there stays, whatever the view's turn (the cursor jumped at a lamp by a wall).
+        for (const float yaw : {0.0f, 0.7f, 3.0f, 5.5f}) {
+            for (const float pitch : {0.35f, 0.87f, 1.57f}) {
+                const ObliqueView view{yaw, pitch};
+                const auto before = ToView(view, 30.0f, -12.0f, 80.0f);
+                const auto [mx, mz] = AlongSight(45.0f, yaw, pitch);
+                const auto after = ToView(view, 30.0f + mx, 33.0f, 80.0f + mz);
+                assert(std::abs(before[0] - after[0]) < 0.01f && std::abs(before[1] - after[1]) < 0.01f);
+                // Every corner of the areas shown together is inside the view round its middle.
+                const Box boxes[2]{{-100, 50, -200, 20, 0, 300}, {400, 700, 10, 90, -80, 40}};
+                const Seen seen = SeenFrom(boxes, yaw, pitch);
+                const auto middle = ToView(view, seen.x, 0.0f, seen.z);
+                for (const Box& box : boxes) {
+                    for (int k = 0; k < 8; ++k) {
+                        const auto at = ToView(view, k & 1 ? box.x1 : box.x0, k & 2 ? box.y1 : box.y0,
+                                               k & 4 ? box.z1 : box.z0);
+                        assert(std::abs(at[0] - middle[0]) <= seen.width * 0.5f + 0.1f);
+                        assert(std::abs(at[1] - middle[1]) <= seen.height * 0.5f + 0.1f);
+                    }
+                }
+            }
+        }
+        assert(SeenFrom({}, 0.0f, 0.87f).width == 0.0f);
+        Chart hilly;
+        hilly.storeys.width = 2, hilly.storeys.height = 2;
+        hilly.storeys.roof = {100, Chart::NoHeight, 300, -100};
+        const Heights heights = HeightsOf(hilly);
+        assert(heights.low == -10.0f && heights.high == 30.0f && heights.mean == 10.0f);
+        assert(HeightsOf(Chart{}).high == 0.0f);
         // A tall block drawn from side 1: its top shows above its foot, and the wall facing south
         // (toward the viewer) shows between them.
         Canvas side(PlayArea{-20, 20, -20, 30, 100}, 2.0f, 4096);
