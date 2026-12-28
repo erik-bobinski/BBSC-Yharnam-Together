@@ -1042,6 +1042,15 @@ TEST(BloodbornePartyDeath, TheMemberInTheArenaRunsTheBoss) {
                   "host"),
               "krolebord")
         << "the host left the map: the one in the arena";
+    // 2026-12-27, a chalice dungeon: the owner within reach, but behind a wall, where its game has
+    // the boss switched off.
+    BossRunnerPick wall;
+    const std::vector apart{at("host", 40.0f), at("krolebord", 3.0f)};
+    EXPECT_EQ(wall.Tick(Yharnam, Gascoigne, boss, apart, "host"), "");
+    EXPECT_EQ(wall.Tick(Yharnam, Gascoigne, boss, apart, "host", true), "krolebord")
+        << "off in the owner's game: the one in the arena runs it";
+    EXPECT_EQ(wall.Tick(Yharnam, Gascoigne, boss, std::vector{at("host", 5.0f)}, "host", true), "")
+        << "nobody else there: as the game runs it";
     BossRunnerPick tie;
     EXPECT_EQ(tie.Tick(Yharnam, Gascoigne, boss, std::vector{at("b", 10.0f), at("a", 10.0f)}), "a")
         << "a tie: by name, the same in every game";

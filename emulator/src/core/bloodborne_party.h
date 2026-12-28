@@ -2284,6 +2284,42 @@ private:
     std::map<u32, CharacterShown> near_states;
 };
 
+// The host's states without the switches its game made by itself in a chalice dungeon: there the
+// game switches off whatever stands in a room its player does not see, so a copy off beside the
+// host, a wall between them, says nothing of its story. Followed, a guest alone in another room had
+// its enemies and its boss switched off (2026-12-27: a boss came 19 s after its fight had begun).
+// The events of a dungeon run in every game by themselves.
+bool IsChaliceDungeon(u32 map);
+std::vector<CharacterShown> WithoutRoomSwitches(u32 map, std::vector<CharacterShown> host);
+
+// What this member's own world switched on while the host was far away or on another map: an ambush
+// a guest woke alone. HostNearStates keeps how it was as the host last passed by (off, before the
+// ambush), and the guest's was switched off again (2026-12-27: a trap's enemies, gone until the
+// host came). It stays this member's own until the host's copy is on too, it dies, or its own world
+// switches it off. Never one the host's story removed (the +0x28 byte), nor one switched off here to
+// match the host, nor what a load's own story switches while it sets the map up (`settled`).
+class WokenAlone {
+public:
+    // Each look: the host's post as it came (none: it is not on this map), this member's characters
+    // as they are now; `visit_ms`: this world's load.
+    void Look(u32 map, s64 visit_ms, bool settled, std::span<const CharacterShown> host,
+              std::span<const CharacterSwitch> mine);
+    // The co-op code wrote this member's switch: not its own world's doing.
+    void Wrote(u32 handle, bool disabled);
+    // `states` (the host's) without the characters that are this member's own.
+    std::vector<CharacterShown> Without(std::vector<CharacterShown> states) const;
+    bool Holds(u32 handle) const {
+        return woken.contains(handle);
+    }
+
+private:
+    u32 map = 0;
+    s64 visit = 0;
+    std::map<u32, bool> off;          // off by its own world's doing at the last look
+    std::unordered_set<u32> ours_off; // switched off by the co-op code
+    std::unordered_set<u32> woken;
+};
+
 // The kill board's answer names who posted each change ("<handle> <0|1> <member>").
 struct KillChange {
     s32 handle = 0;
@@ -4483,9 +4519,11 @@ bool HandsOutBoss(std::optional<u8> npc_type, bool boss_sized);
 class BossRunnerPick {
 public:
     // The member whose game runs the boss `handle` at `boss` on `map` now, "" for the game's own
-    // (the map's enemy owner, `owner`).
+    // (the map's enemy owner, `owner`). `owner_off`: the owner's copy of the boss is switched off,
+    // so however near it is (behind a wall) its game runs nothing: whoever is in the arena does.
     std::string Tick(u32 map, u32 handle, const LampPosition& boss,
-                     std::span<const MemberVitals> board, std::string_view owner = {});
+                     std::span<const MemberVitals> board, std::string_view owner = {},
+                     bool owner_off = false);
     const std::string& Last() const {
         return current;
     }

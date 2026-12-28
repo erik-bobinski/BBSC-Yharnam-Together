@@ -2586,6 +2586,107 @@ TEST(BloodborneHiddenCharacters, ParkedFarFromTheHostStaysAsTheHostLastSawIt) {
     EXPECT_EQ(states.Fill(Map, parked), parked);
 }
 
+// 2026-12-27, a chalice dungeon: the game switches off whatever stands in a room its player does not
+// see, so the host's copies beside it, behind a wall, are off. A guest alone in that room followed
+// them: its enemies went, and the boss it had walked in on came 19 s later.
+TEST(BloodborneHiddenCharacters, ARoomTheHostDoesNotSeeSaysNothingInAChaliceDungeon) {
+    constexpr u32 Dungeon = 0x1D000000;
+    constexpr u32 Woods = 0x1B000000;
+    constexpr u32 Boss = 0x1002c049;
+    const std::vector<CharacterShown> host{
+        {Boss, false, true},                       // off beside the host: a room it does not see
+        {0x1002c001, true, true},                  // removed by the story
+        {0x1002c002, false, true, false, true},    // dead
+        {0x1002c003, false, false},                // on
+    };
+    EXPECT_TRUE(IsChaliceDungeon(Dungeon));
+    EXPECT_FALSE(IsChaliceDungeon(Woods));
+    EXPECT_EQ(WithoutRoomSwitches(Dungeon, host),
+              (std::vector<CharacterShown>{host[1], host[2], host[3]}));
+    EXPECT_EQ(WithoutRoomSwitches(Woods, host), host) << "elsewhere the story switched it off";
+    const std::vector<CharacterSwitch> guest{{Boss, false}};
+    EXPECT_EQ(SwitchedLikeTheHost(host, guest, {}, {}), (std::vector<CharacterSwitch>{{Boss, true}}))
+        << "as it was";
+    EXPECT_EQ(SwitchedLikeTheHost(WithoutRoomSwitches(Dungeon, host), guest, {}, {}),
+              std::vector<CharacterSwitch>{});
+}
+
+// 2026-12-27, a trap's enemies: off as the host walked by, woken by a guest once the host was far,
+// and switched off again on the guest's side, because off is how the host last saw them.
+TEST(BloodborneHiddenCharacters, WhatAGuestWokeAloneStaysOnUntilTheHostHasItToo) {
+    constexpr u32 Map = 0x18010000;
+    constexpr u32 Ambusher = 0x10014030;
+    const std::vector<CharacterShown> beside{{Ambusher, false, true, false}};
+    const std::vector<CharacterShown> far{{Ambusher, false, true, true}};
+    const std::vector<CharacterSwitch> off{{Ambusher, true}};
+    const std::vector<CharacterSwitch> on{{Ambusher, false}};
+    HostNearStates near_states;
+    WokenAlone woken;
+    const auto changes = [&](const std::vector<CharacterShown>& host,
+                             const std::vector<CharacterSwitch>& mine) {
+        woken.Look(Map, 1, true, host, mine);
+        return SwitchedLikeTheHost(woken.Without(near_states.Fill(Map, host)), mine, {}, {});
+    };
+    EXPECT_EQ(changes(beside, off), std::vector<CharacterSwitch>{});
+    EXPECT_EQ(changes(far, off), std::vector<CharacterSwitch>{});
+    EXPECT_EQ(changes(far, on), std::vector<CharacterSwitch>{}) << "its own ambush: not undone";
+    EXPECT_TRUE(woken.Holds(Ambusher));
+    EXPECT_EQ(changes(beside, on), std::vector<CharacterSwitch>{})
+        << "the host walks up, its copy still off: it does not vanish in the middle of the fight";
+    EXPECT_EQ(changes({{{Ambusher, false, false, false}}}, on), std::vector<CharacterSwitch>{});
+    EXPECT_FALSE(woken.Holds(Ambusher)) << "on in both worlds: the host's word counts again";
+    EXPECT_EQ(changes(beside, on), (std::vector<CharacterSwitch>{{Ambusher, true}}));
+}
+
+TEST(BloodborneHiddenCharacters, WokenAloneIsOnlyItsOwnWorldsDoing) {
+    constexpr u32 Map = 0x18010000;
+    constexpr u32 Villager = 0x1001400c;
+    const std::vector<CharacterShown> off_far{{Villager, false, true, true}};
+    const std::vector<CharacterSwitch> off{{Villager, true}};
+    const std::vector<CharacterSwitch> on{{Villager, false}};
+
+    WokenAlone removed;
+    const std::vector<CharacterShown> removed_far{{Villager, true, true, true}};
+    removed.Look(Map, 1, true, removed_far, off);
+    removed.Look(Map, 1, true, removed_far, on);
+    EXPECT_FALSE(removed.Holds(Villager)) << "the host's story removed it: it stays removed";
+
+    WokenAlone ours;
+    ours.Look(Map, 1, true, off_far, on);
+    ours.Wrote(Villager, true);
+    ours.Look(Map, 1, true, off_far, off);
+    ours.Look(Map, 1, true, off_far, on);
+    EXPECT_FALSE(ours.Holds(Villager)) << "switched off here to match the host: not an ambush";
+
+    WokenAlone back_on;
+    back_on.Look(Map, 1, true, off_far, off);
+    back_on.Wrote(Villager, false);
+    back_on.Look(Map, 1, true, off_far, on);
+    EXPECT_FALSE(back_on.Holds(Villager)) << "switched on by the co-op code: not an ambush";
+
+    WokenAlone loading;
+    loading.Look(Map, 1, true, off_far, off);
+    loading.Look(Map, 2, false, off_far, on);
+    EXPECT_FALSE(loading.Holds(Villager)) << "a load makes it again, on";
+    loading.Look(Map, 2, false, off_far, off);
+    loading.Look(Map, 2, false, off_far, on);
+    EXPECT_FALSE(loading.Holds(Villager)) << "the load's own story still sets the map up";
+    loading.Look(Map, 2, true, off_far, off);
+    loading.Look(Map, 2, true, off_far, on);
+    EXPECT_TRUE(loading.Holds(Villager));
+    loading.Look(Map, 2, true, off_far, off);
+    EXPECT_FALSE(loading.Holds(Villager)) << "its own world put it away again";
+
+    WokenAlone no_host;
+    no_host.Look(Map, 1, true, {}, off);
+    no_host.Look(Map, 1, true, {}, on);
+    EXPECT_TRUE(no_host.Holds(Villager)) << "the host is on another map";
+    no_host.Look(Map, 1, true, off_far, on);
+    EXPECT_TRUE(no_host.Holds(Villager)) << "and comes back to a world of its own, off there";
+    no_host.Look(Map, 1, true, off_far, {{{Villager, false, true}}});
+    EXPECT_FALSE(no_host.Holds(Villager)) << "dead";
+}
+
 // Kaniel 2026-10-11: after the guests' trip to the Dream and back (their own worlds now), they
 // saw enemies that were dead in the host's world. Those died before this session (dead in the
 // host's save), so nobody's kill board had them. The host's shown board says which characters
