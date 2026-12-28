@@ -33,7 +33,7 @@ public:
     /// Processes pending window events. Returns false once the user closed the window.
     bool PollEvents();
     /// Keyboard text entry for the system IME dialog; typed text shows in the title bar. A chalice
-    /// glyph has a screen of its own (BbOverlay::BeginGlyph).
+    /// glyph has a bar of its own (BbOverlay::BeginGlyph).
     void BeginTextInput(const std::string& initial, const std::string& prompt, bool glyph);
     /// 0 while typing, 1 confirmed (Enter), 2 cancelled (Escape); text is UTF-8.
     int PollTextInput(std::string& text);

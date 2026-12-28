@@ -3394,7 +3394,7 @@ const Places* PlacesTyped() {
     return typing.what == Typing::For::JoinCode ? &code : typing.what == Typing::For::Glyph ? &glyph : nullptr;
 }
 
-// The glyph the altar's search asks for (GlyphScreen): the game's own words over it, and the answer
+// The glyph the altar's search asks for (GlyphBar): the game's own words over it, and the answer
 // (GlyphAnswer) once it is whole or cancelled.
 std::atomic<bool> glyph_open{false};
 std::string glyph_title, glyph_text;
@@ -4718,11 +4718,90 @@ bool SearchBox(ImDrawList* draw, const char* id, const char* hint, char* text, s
     return entered;
 }
 
+/// One letter more; false when it is none of the text's, or the text is full.
+bool TypeLetter(std::string_view letter) {
+    if (const Places* const places = PlacesTyped()) {
+        // Its own letters only, large or small as they are read out.
+        if (letter == " " || letter == "-") {
+            return true;
+        }
+        const auto lower = [](char c) { return std::tolower(static_cast<unsigned char>(c)); };
+        const auto own = std::ranges::find_if(places->letters, [&](char c) { return lower(c) == lower(letter[0]); });
+        if (letter.size() != 1 || own == places->letters.end() || typing.text.size() >= places->count) {
+            return false;
+        }
+        typing.text += *own;
+        return true;
+    }
+    if (typing.text.size() + letter.size() > MostTyped || (letter == " " && typing.text.empty())) {
+        return false;
+    }
+    typing.text += letter;
+    return true;
+}
+
+/// One whole letter less: its last bytes, then its first.
+bool EraseLetter() {
+    while (!typing.text.empty() && (static_cast<unsigned char>(typing.text.back()) & 0xC0) == 0x80) {
+        typing.text.pop_back();
+    }
+    if (typing.text.empty()) {
+        return false;
+    }
+    typing.text.pop_back();
+    return true;
+}
+
+/// By hand: the letters as the system types them (any language, an IME's too), Backspace, Ctrl+V.
+/// Whether the keyboard was used.
+bool TypeByHand() {
+    ImGuiIO& io = ImGui::GetIO();
+    std::string typed;
+    for (const ImWchar c : io.InputQueueCharacters) {
+        char utf8[5] = {};
+        if (c >= 0x20 && c != 0x7F) {
+            ImTextCharToUtf8(utf8, c);
+            typed += utf8;
+        }
+    }
+    io.InputQueueCharacters.resize(0);
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+        if (const char* pasted = ImGui::GetClipboardText()) {
+            typed = pasted;
+        }
+    }
+    for (std::size_t at = 0; at < typed.size();) {
+        std::size_t next = at + 1;
+        while (next < typed.size() && (static_cast<unsigned char>(typed[next]) & 0xC0) == 0x80) {
+            ++next;
+        }
+        const std::string_view letter = std::string_view{typed}.substr(at, next - at);
+        if (static_cast<unsigned char>(letter[0]) >= 0x20) {
+            TypeLetter(letter);
+        }
+        at = next;
+    }
+    const bool erased = ImGui::IsKeyPressed(ImGuiKey_Backspace, true);
+    if (erased) {
+        EraseLetter();
+    }
+    return erased || !typed.empty();
+}
+
+/// A text of so many places as it stands: "a b _   _ _ _".
+std::string PlacesShown(const Places& places) {
+    std::string shown;
+    for (std::size_t i = 0; i < places.count; ++i) {
+        shown += i == 0 ? "" : i == places.half ? "   " : " ";
+        shown += i < typing.text.size() ? std::string(1, typing.text[i]) : "_";
+    }
+    return shown;
+}
+
 /// The keys on screen (Typing), over the page that asked for the text.
 void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     const Places* const places = PlacesTyped();
-    const bool glyph = typing.what == Typing::For::Glyph;
-    const auto finish = [&](bool ok) {
+    const auto finish = [](bool ok) {
         const Typing done = typing;
         const char* back = TypingButton();
         if (!ok) {
@@ -4757,12 +4836,6 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                     return;
                 }
                 break;
-            case Typing::For::Glyph:
-                if (done.text.size() != places->count) {
-                    Refuse(nullptr);
-                    return;
-                }
-                break;
             default:
                 std::snprintf(friends.online_filter, sizeof(friends.online_filter), "%s", done.text.c_str());
                 break;
@@ -4770,78 +4843,12 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
             Sound(BBCOOP_SOUND_CONFIRM);
         }
         typing = {};
-        if (glyph) {
-            glyph_text = done.text;
-            glyph_answer = ok ? 1 : 2;
-            glyph_open = false;
-        }
         GoTo({back});
     };
-    const auto type = [&](std::string_view letter) {
-        if (places) {
-            // Its own letters only, large or small as they are read out.
-            if (letter == " " || letter == "-") {
-                return true;
-            }
-            const auto lower = [](char c) { return std::tolower(static_cast<unsigned char>(c)); };
-            const auto own = std::ranges::find_if(places->letters, [&](char c) { return lower(c) == lower(letter[0]); });
-            if (letter.size() != 1 || own == places->letters.end() || typing.text.size() >= places->count) {
-                return false;
-            }
-            typing.text += *own;
-            return true;
-        }
-        if (typing.text.size() + letter.size() > MostTyped || (letter == " " && typing.text.empty())) {
-            return false;
-        }
-        typing.text += letter;
-        return true;
-    };
-    // By hand: the letters as the system types them (any language, an IME's too), Backspace, Ctrl+V.
-    ImGuiIO& io = ImGui::GetIO();
-    const auto erase_letter = [&] {
-        // One whole letter: its last bytes, then its first.
-        while (!typing.text.empty() && (static_cast<unsigned char>(typing.text.back()) & 0xC0) == 0x80) {
-            typing.text.pop_back();
-        }
-        if (typing.text.empty()) {
-            return false;
-        }
-        typing.text.pop_back();
-        return true;
-    };
-    std::string typed;
-    for (const ImWchar c : io.InputQueueCharacters) {
-        char utf8[5] = {};
-        if (c >= 0x20 && c != 0x7F) {
-            ImTextCharToUtf8(utf8, c);
-            typed += utf8;
-        }
-    }
-    io.InputQueueCharacters.resize(0);
-    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
-        if (const char* pasted = ImGui::GetClipboardText()) {
-            typed = pasted;
-        }
-    }
-    for (std::size_t at = 0; at < typed.size();) {
-        std::size_t next = at + 1;
-        while (next < typed.size() && (static_cast<unsigned char>(typed[next]) & 0xC0) == 0x80) {
-            ++next;
-        }
-        const std::string_view letter = std::string_view{typed}.substr(at, next - at);
-        if (static_cast<unsigned char>(letter[0]) >= 0x20) {
-            type(letter);
-        }
-        at = next;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true)) {
-        erase_letter();
-    }
+    TypeByHand();
 
     ImGui::PushFont(MenuArt::Font(), 40.0f);
-    const char* title = glyph ? glyph_title.c_str()
-                        : places ? T("Code of the team to join", "Код команды для вступления")
+    const char* title = places ? T("Code of the team to join", "Код команды для вступления")
                         : typing.what == Typing::For::InviteName
                             ? T("Name of the hunter to invite", "Имя охотника для приглашения")
                             : T("Hunter's name", "Имя охотника");
@@ -4850,7 +4857,7 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     draw->AddText(ImVec2(mid - ts.x * 0.5f, win.y + S(30.0f)), Bright(), title);
     ImGui::PopFont();
 
-    // What is typed so far; a code or a glyph as its places in two halves, as the leader's screen shows a code.
+    // What is typed so far; a code as six places in two halves, as the leader's screen shows it.
     const float box_w = S(620.0f), box_h = S(64.0f), box_y = win.y + S(150.0f);
     draw->AddRectFilled(ImVec2(mid - box_w * 0.5f, box_y), ImVec2(mid + box_w * 0.5f, box_y + box_h),
                         ImGui::GetColorU32(ImVec4(0.06f, 0.055f, 0.05f, 0.9f)), S(2.0f));
@@ -4859,11 +4866,7 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     ImGui::PushFont(MenuArt::Font(), 32.0f);
     std::string shown = typing.text;
     if (places) {
-        shown.clear();
-        for (std::size_t i = 0; i < places->count; ++i) {
-            shown += i == 0 ? "" : i == places->half ? "   " : " ";
-            shown += i < typing.text.size() ? std::string(1, typing.text[i]) : "_";
-        }
+        shown = PlacesShown(*places);
     } else if (std::fmod(ImGui::GetTime(), 1.0) < 0.5) {
         shown += "_";
     }
@@ -4899,7 +4902,7 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
         for (const std::string& letter : letters) {
             if (Button(draw, ("key" + letter).c_str(), letter.c_str(), ImVec2(x, y), ImVec2(key, key_h), true, false,
                        nullptr, -1)) {
-                Sound(type(letter) ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+                Sound(TypeLetter(letter) ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
                 if (places && typing.text.size() == places->count) {
                     focus.wanted = {"keyok"}; // whole: only OK is left
                 }
@@ -4928,10 +4931,10 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     del |= Button(draw, "keydelete", T("Delete", "Удалить"), ImVec2(x, y), ImVec2(wide, key_h), true, false, nullptr,
                   -1);
     if (space) {
-        Sound(type(" ") ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+        Sound(TypeLetter(" ") ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
     }
     if (del) {
-        Sound(erase_letter() ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+        Sound(EraseLetter() ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
     }
     if (turn) {
         typing.alphabet = (typing.alphabet + 1) % int(Alphabets().size());
@@ -4950,9 +4953,7 @@ void DrawTyping(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                         ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
     ImGui::PopFont();
     ImGui::PushFont(MenuArt::Font(), 18.0f);
-    if (!glyph) { // the co-op server's words
-        Line(draw, mid, by + bh + S(20.0f), size.x - S(48.0f), nullptr);
-    }
+    Line(draw, mid, by + bh + S(20.0f), size.x - S(48.0f), nullptr);
     const Keys::Hint keys[] = {{"Cross", "", T("Choose", "Нажать")},
                                {"Square", "Backspace", T("Delete", "Удалить")},
                                {places ? "" : "Triangle", "", T("Space", "Пробел")},
@@ -5241,50 +5242,6 @@ void Reset() {
     focus.repeat.Swallow();
 }
 
-/// A page of its own over the whole screen, begun: its content is in the middle, as wide as reads
-/// well. Over the game the world stays in sight behind it, darkened as under the game's menus.
-struct Page {
-    ImDrawList* draw;
-    ImVec2 win, size;
-};
-Page BeginPage(bool over_game) {
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImDrawList* back = ImGui::GetBackgroundDrawList();
-    if (over_game) {
-        back->AddRectFilled(ImVec2(0, 0), display, IM_COL32(0, 0, 0, 170));
-        MenuArt::Vignette(back, ImVec2(0, 0), display, 0.85f);
-    } else {
-        back->AddRectFilled(ImVec2(0, 0), display, IM_COL32(0, 0, 0, 255));
-        if (MenuArt::Cover(back, MenuArt::Title, ImVec2(0, 0), display, 0.55f)) {
-            MenuArt::Vignette(back, ImVec2(0, 0), display, 0.85f);
-        }
-    }
-    // Kaniel 2026-10-17: the screen is the whole screen (the menus' wall edge to edge, as the game's
-    // own pages), its content in the middle, as wide as reads well.
-    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(display, ImGuiCond_Always);
-    const bool wall = MenuArt::Has(MenuArt::Wall);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, wall ? ImVec4(0, 0, 0, 0) : ImVec4(0.035f, 0.032f, 0.028f, 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::Begin("##bbport_team", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    if (wall) {
-        MenuArt::Cover(draw, MenuArt::Wall, ImVec2(0, 0), display, 1.0f);
-        MenuArt::Vignette(draw, ImVec2(0, 0), display, 0.75f);
-    }
-    // The sizes the narrow-window scale is made from (BbPartyLayout::TeamScreenScale).
-    using BbPartyLayout::TeamWindowInset;
-    const ImVec2 size(std::min(S(BbPartyLayout::TeamWindowWidth), display.x - S(BbPartyLayout::TeamWindowMargin)),
-                      display.y - S(40.0f));
-    const ImVec2 win((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
-    const float x0 = win.x + S(TeamWindowInset), x1 = win.x + size.x - S(TeamWindowInset);
-    Divider(draw, x0, x1, win.y + S(14.0f));
-    Divider(draw, x0, x1, win.y + size.y - S(14.0f));
-    return {draw, win, size};
-}
-
 /// The frame's buttons are drawn anew.
 void ClearFocusFrame() {
     focus.items = 0;
@@ -5293,27 +5250,123 @@ void ClearFocusFrame() {
     focus.pointed = -1;
 }
 
-/// The altar's Search by Chalice Glyph: the game's text dialog, on the keys a team's code is typed on.
-/// Before, a controller could not write one letter of a glyph (the line on screen was the keyboard's).
-void GlyphScreen() {
+/// The altar's Search by Chalice Glyph: the game's text dialog as a small bar over the game. A keyboard
+/// types into it; for a controller there are keys under it (before, it could not write one letter).
+void GlyphBar() {
     const GreyAccent grey;
-    if (typing.what != Typing::For::Glyph) { // another page took the keys
+    const Places* const places = PlacesTyped();
+    if (typing.what != Typing::For::Glyph || places == nullptr) { // another page took the keys
         glyph_answer = 2;
         glyph_open = false;
         return;
+    }
+    // The keys come with the controller and go with the keyboard, whichever was used last.
+    static bool by_pad = false;
+    if (focus.fresh) {
+        focus.fresh = false;
+        by_pad = Keys::IconSet() != 'k' && SDL_HasGamepad();
+    }
+    const auto pad_used = [] {
+        for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadRStickDown; ++key) {
+            if (ImGui::IsKeyDown(ImGuiKey(key))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (TypeByHand()) {
+        by_pad = false;
+    } else if (!by_pad && pad_used()) {
+        by_pad = true;
+        focus.repeat.Swallow(); // this press only brings the keys
+        focus.wanted = {typing.text.size() == places->count ? "keyok" : "keya"};
     }
     const BbMenuFocus::Repeat::Move step = focus.repeat.Tick(HeldDir(), ImGui::GetTime());
     focus.move = step.dir;
     focus.held = step.held;
     focus.jump = BbMenuFocus::Dir::None;
-    focus.activate = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
+    focus.activate = by_pad && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
     ClearFocusFrame();
-    const Page page = BeginPage(true);
-    DrawTyping(page.draw, page.win, page.size);
+
+    const float key = S(44.0f), gap = S(6.0f), pad = S(22.0f);
+    const float inner = 8 * key + 7 * gap, title_h = S(34.0f), bar_h = S(52.0f), keys_y = title_h + bar_h + S(14.0f);
+    const float keys_h = by_pad ? (places->rows.size() + 1) * (key + gap) + S(4.0f) : 0.0f;
+    const ImVec2 size(inner + 2 * pad, S(18.0f) + keys_y + keys_h + S(44.0f));
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.02f, 0.02f, 0.02f, 0.88f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##bbport_glyph", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 win = ImGui::GetWindowPos();
+    const float x0 = win.x + pad, top = win.y + S(18.0f), mid = win.x + size.x * 0.5f;
+    draw->AddRect(win, ImVec2(win.x + size.x, win.y + size.y), Gold(0.35f), 0.0f, 0, S(1.0f));
+
+    ImGui::PushFont(MenuArt::Font(), 22.0f);
+    ImVec2 ts = ImGui::CalcTextSize(glyph_title.c_str());
+    draw->AddText(ImVec2(mid - ts.x * 0.5f, top), Plain(), glyph_title.c_str());
+    ImGui::PopFont();
+    const ImVec2 bar(x0, top + title_h);
+    draw->AddRectFilled(bar, ImVec2(bar.x + inner, bar.y + bar_h), IM_COL32(0, 0, 0, 200), S(2.0f));
+    draw->AddRect(bar, ImVec2(bar.x + inner, bar.y + bar_h), Gold(0.6f), S(2.0f), 0, S(1.2f));
+    ImGui::PushFont(MenuArt::Font(), 30.0f);
+    const std::string shown = PlacesShown(*places);
+    ts = ImGui::CalcTextSize(shown.c_str());
+    draw->AddText(ImVec2(mid - ts.x * 0.5f, bar.y + (bar_h - ts.y) * 0.5f), Bright(), shown.c_str());
+    ImGui::PopFont();
+
+    bool ok = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+              ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+    bool del = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, true);
+    const bool cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    if (by_pad) {
+        ImGui::PushFont(MenuArt::Font(), 22.0f);
+        float y = top + keys_y;
+        for (const char* row : places->rows) {
+            float x = x0;
+            for (const char* p = row; *p; ++p, x += key + gap) {
+                const std::string letter(1, *p);
+                if (Button(draw, ("key" + letter).c_str(), letter.c_str(), ImVec2(x, y), ImVec2(key, key), true, false,
+                           nullptr, -1)) {
+                    Sound(TypeLetter(letter) ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+                    if (typing.text.size() == places->count) {
+                        focus.wanted = {"keyok"}; // whole: only OK is left
+                    }
+                }
+            }
+            y += key + gap;
+        }
+        const float half = (inner - gap) * 0.5f;
+        del |= Button(draw, "keydelete", T("Delete", "Удалить"), ImVec2(x0, y), ImVec2(half, key), true, false, nullptr, -1);
+        ok |= Button(draw, "keyok", T("OK", "ОК"), ImVec2(x0 + half + gap, y), ImVec2(half, key), true, true, nullptr, -1);
+        ImGui::PopFont();
+    }
+    if (del) {
+        Sound(EraseLetter() ? BBCOOP_SOUND_MOVE : BBCOOP_SOUND_REFUSED);
+    }
+    ImGui::PushFont(MenuArt::Font(), 17.0f);
+    const Keys::Hint hints[] = {{"Square", "Backspace", T("Delete", "Удалить")},
+                                {"Options", "Enter", T("OK", "ОК")},
+                                {"Circle", "Esc", T("Cancel", "Отмена")}};
+    Keys::Guide(draw, hints, win.x + S(8.0f), win.x + size.x - S(8.0f), win.y + size.y - S(10.0f));
+    ImGui::PopFont();
     SettleFocus();
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+
+    if (ok && !cancel && typing.text.size() != places->count) {
+        Sound(BBCOOP_SOUND_REFUSED);
+    } else if (ok || cancel) {
+        Sound(cancel ? BBCOOP_SOUND_CLOSE : BBCOOP_SOUND_CONFIRM);
+        glyph_text = typing.text;
+        glyph_answer = cancel ? 2 : 1;
+        glyph_open = false;
+        typing = {};
+    }
 }
 
 void Screen() {
@@ -5384,8 +5437,43 @@ void Screen() {
         Sound(BBCOOP_SOUND_CLOSE);
         bbcoop_team_choose(BBCOOP_TEAM_GO_BACK);
     }
-    const auto [draw, win, size] = BeginPage(lobby.menu && lobby.playing);
-    const float x1 = win.x + size.x - S(BbPartyLayout::TeamWindowInset);
+    // Over the game the world stays in sight behind it, darkened as under the game's menus.
+    const bool over_game = lobby.menu && lobby.playing;
+
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* back = ImGui::GetBackgroundDrawList();
+    if (over_game) {
+        back->AddRectFilled(ImVec2(0, 0), display, IM_COL32(0, 0, 0, 170));
+        MenuArt::Vignette(back, ImVec2(0, 0), display, 0.85f);
+    } else {
+        back->AddRectFilled(ImVec2(0, 0), display, IM_COL32(0, 0, 0, 255));
+        if (MenuArt::Cover(back, MenuArt::Title, ImVec2(0, 0), display, 0.55f)) {
+            MenuArt::Vignette(back, ImVec2(0, 0), display, 0.85f);
+        }
+    }
+    // Kaniel 2026-10-17: the screen is the whole screen (the menus' wall edge to edge, as the game's
+    // own pages), its content in the middle, as wide as reads well.
+    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(display, ImGuiCond_Always);
+    const bool wall = MenuArt::Has(MenuArt::Wall);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, wall ? ImVec4(0, 0, 0, 0) : ImVec4(0.035f, 0.032f, 0.028f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##bbport_team", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    if (wall) {
+        MenuArt::Cover(draw, MenuArt::Wall, ImVec2(0, 0), display, 1.0f);
+        MenuArt::Vignette(draw, ImVec2(0, 0), display, 0.75f);
+    }
+    // The sizes the narrow-window scale is made from (BbPartyLayout::TeamScreenScale).
+    using BbPartyLayout::TeamWindowInset;
+    const ImVec2 size(std::min(S(BbPartyLayout::TeamWindowWidth), display.x - S(BbPartyLayout::TeamWindowMargin)),
+                      display.y - S(40.0f));
+    const ImVec2 win((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
+    const float x0 = win.x + S(TeamWindowInset), x1 = win.x + size.x - S(TeamWindowInset);
+    Divider(draw, x0, x1, win.y + S(14.0f));
+    Divider(draw, x0, x1, win.y + size.y - S(14.0f));
     if (bbcoop_team_world_list_asked() && CanPickWorld()) {
         OpenWorldPicker();
     }
@@ -9775,7 +9863,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, v
     if (Team::open && !menu_open) {
         Team::Screen();
     } else if (Team::glyph_open && !menu_open) {
-        Team::GlyphScreen();
+        Team::GlyphBar();
     }
     if (Joining::open && !menu_open) {
         Joining::Screen();

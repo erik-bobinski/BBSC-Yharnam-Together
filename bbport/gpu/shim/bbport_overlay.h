@@ -45,8 +45,8 @@ void QuitToDesktop();
 /// Window thread: the game's text dialog (ImeDialog) state, drawn as a box over the frame.
 void SetTextPrompt(bool active, const std::string& prompt, const std::string& text);
 
-/// Window thread: the altar's Search by Chalice Glyph, on the co-op screen's keys (a controller, a
-/// keyboard, the mouse). `text`: what the game had in it. False when the overlay cannot draw it.
+/// Window thread: the altar's Search by Chalice Glyph, in a small bar over the game (a
+/// keyboard, or keys on screen for a controller). `text`: what the game had in it. False when the overlay cannot draw it.
 bool BeginGlyph(const std::string& prompt, const std::string& text);
 /// Its answer: 0 while typing, 1 and the glyph in `text`, 2 cancelled.
 int GlyphAnswer(std::string& text);
