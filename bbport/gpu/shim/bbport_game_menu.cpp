@@ -81,6 +81,7 @@ constexpr u32 TextDialog = 0xcc;                // the text of a box
 constexpr u32 ScreenSoundItem = 110001;         // "Screen/Sound" in the System menu: ours follow it
 constexpr u32 AfterExitItem = 110005;           // the System menu's item after "Exit Game"
 constexpr u32 TitleInformationItem = 401305;    // "Information", the title menu's last item
+constexpr u32 TitleLogInItem = 401306;          // "Log In", its last item after Play Offline
 constexpr u32 QuitQuestion = 110000;            // "Quit?"
 constexpr u32 ControlsTitle = 113020;           // the ControllSetting layout's title ("Controls")
 constexpr std::size_t RowsPerPage = 6;          // ControllSetting's rows
@@ -824,7 +825,8 @@ using LookupFn = const char16_t* (GAME_ABI *)(void*, u32, u32, u32);
 using AddFn = void* (GAME_ABI *)(void*, void*, void*, void*);
 LookupFn lookup_original = nullptr;
 AddFn add_original = nullptr;
-std::atomic<const void*> screen_sound_text{nullptr}, after_exit_text{nullptr}, title_information_text{nullptr};
+std::atomic<const void*> screen_sound_text{nullptr}, after_exit_text{nullptr}, title_information_text{nullptr},
+    title_log_in_text{nullptr};
 
 /// The co-op server's reason in place of the game's "not signed in to PlayStation Network" (the
 /// game only knows it is signed out), or null while the sign-in did not fail. A text made once
@@ -933,6 +935,8 @@ GAME_ABI const char16_t* LookupHook(void* repository, u32 table, u32 category, u
             after_exit_text = text;
         } else if (id == TitleInformationItem) {
             title_information_text = text;
+        } else if (id == TitleLogInItem) {
+            title_log_in_text = text;
         }
     }
     return text;
@@ -954,8 +958,10 @@ void AddItem(void* menu, u32 name, u32 help, void* factory) {
     DestroyTexts(pair);
 }
 
+using AddRowFn = void* (GAME_ABI *)(void*, void*, void*, u64);
+AddRowFn add_row_original = nullptr;
+
 void AddQuitItem(void* menu, u32 help) {
-    using AddRow = void* (GAME_ABI *)(void*, void*, void*, u64);
     if (!quit_answered_original) {
         return;
     }
@@ -965,7 +971,7 @@ void AddQuitItem(void* menu, u32 help) {
     *reinterpret_cast<u64*>(function) = image_base + FactoryVtable;
     *reinterpret_cast<void**>(function + 8) = reinterpret_cast<void*>(&QuitItem);
     *reinterpret_cast<void**>(function + 0x20) = function;
-    Game<AddRow>(AddItemRow)(menu, pair, function, 0);
+    (add_row_original ? add_row_original : Game<AddRowFn>(AddItemRow))(menu, pair, function, 0);
     DestroyFunction(function);
     DestroyTexts(pair);
 }
@@ -995,6 +1001,17 @@ GAME_ABI void* AddHook(void* menu, void* pair, void* function, void* out) {
         for (std::size_t i = 0; i < pages.size() && i < MaxPages; ++i) {
             AddItem(menu, pages[i].name, pages[i].help, factories[i]);
         }
+    }
+    return result;
+}
+
+/// The items without a page: "Log In" is one, so AddHook never sees the last item of the title menu
+/// after Play Offline (it has no "Information").
+GAME_ABI void* AddRowHook(void* menu, void* pair, void* function, u64 out) {
+    void* result = add_row_original(menu, pair, function, out);
+    if (Names(pair, title_log_in_text)) {
+        // After it: "Log In" stays among the five rows in sight, ours is one press up from the first.
+        AddQuitItem(menu, quit_title_help);
     }
     return result;
 }
@@ -1198,6 +1215,9 @@ void PatchImage(unsigned char* image, std::uint64_t size) {
         if (u64& answered = *reinterpret_cast<u64*>(image + QuitAnsweredSlot); answered == image_base + QuitAnswered) {
             quit_answered_original = reinterpret_cast<AnswerFn>(answered);
             answered = reinterpret_cast<u64>(&QuitAnsweredHook);
+            // The two functions start alike.
+            Detour(image, AddItemRow, AddPageItemPrologue, sizeof(AddPageItemPrologue),
+                   reinterpret_cast<void*>(&AddRowHook), reinterpret_cast<void**>(&add_row_original), cursor);
         } else {
             std::printf("Game menu: \"Exit Game\" is not where 1.09 has it, no \"Quit to desktop\"\n");
         }
