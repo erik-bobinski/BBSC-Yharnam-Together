@@ -18,6 +18,7 @@
 #include "video_core/renderer_vulkan/vk_constant_ring.h"
 #include "video_core/renderer_vulkan/vk_scene_resolution.h"
 #include "video_core/renderer_vulkan/vk_object_motion.h"
+#include "video_core/renderer_vulkan/overlap_bias.h"
 #include "video_core/renderer_vulkan/vk_draw_pipe.h"
 #include "video_core/renderer_vulkan/vk_draw_prep.h"
 #include "video_core/renderer_vulkan/vk_screen_lighting.h"
@@ -333,6 +334,7 @@ private:
     void UpdateDynamicState(const GraphicsPipeline* pipeline, bool is_indexed) const;
     void UpdateViewportScissorState() const;
     void UpdateDepthStencilState() const;
+    OverlapBias::Bias OverlapStep(const GraphicsPipeline* pipeline);
     void UpdatePrimitiveState(bool is_indexed) const;
     void UpdateRasterizationState() const;
     void UpdateColorBlendingState(const GraphicsPipeline* pipeline) const;
@@ -468,6 +470,10 @@ private:
     std::unique_ptr<TemporalUpscaler> upscaler; // bbport: FSR (docs/upscaler.md)
     std::unique_ptr<ScreenLighting> screen_lighting; // bbport: screen-space AO + indirect light
     std::array<float, 2> draw_jitter{};         ///< viewport offset of the current draw, pixels
+    OverlapBias::Bias draw_overlap{};           ///< depth step of the current draw (overlap_bias.h)
+    OverlapBias::Order overlap_order;           ///< the pieces of the pass so far
+    u32 overlap_passes = 0;
+    bool in_chalice = false; ///< the player is in a chalice dungeon
     std::array<float, 2> target_scale{1.0f, 1.0f}; ///< pass drawn into the upscaler's output-size images
     /// bbport: a UI pass on an output of another aspect ratio: where the game's 16:9 screen ends in it
     /// (UiComposition::ScreenEdges), {0, 0} otherwise. Its draws' vertex shaders stretch the
