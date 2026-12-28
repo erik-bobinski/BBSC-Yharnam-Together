@@ -28,10 +28,22 @@ int main() {
         Check(!alarm.Take(0, 130 * MB, true), "an alarm with nothing wrong");
         Check(!alarm.Take(40, 130 * MB, true), "an alarm for a few draws");
         Check(!alarm.Take(40, 0, false), "an alarm for a heap that is not there yet");
-        Check(alarm.Take(900, 130 * MB, true), "no alarm for 860 draws skipped in a second");
+        Check(!alarm.Take(954, 130 * MB, true), "an alarm for one bad second (a cutscene's start)");
+        Check(!alarm.Take(960, 130 * MB, true), "an alarm after a bad second is over");
+        Check(!alarm.Take(1900, 130 * MB, true) && !alarm.Take(2900, 130 * MB, true), "an alarm for two bad seconds");
+        Check(alarm.Take(3900, 130 * MB, true), "no alarm for draws skipped three seconds in a row");
         Check(!alarm.Take(90000, 130 * MB, true), "the same alarm twice");
         Check(alarm.Take(90000, 100 << 10, true), "no alarm for a full heap");
         Check(!alarm.Take(90000, 16, true), "the heap's alarm twice");
+    }
+    {
+        // The big files: a player's own reports are not pushed out by the ones a teammate asked for.
+        using BbGlitch::KeepsBigFiles;
+        Check(KeepsBigFiles(true, 0).memory && KeepsBigFiles(true, 1).memory && !KeepsBigFiles(true, 2).memory,
+              "the memory of the player's newest two");
+        Check(KeepsBigFiles(true, 2).draws && !KeepsBigFiles(true, 3).draws, "the draws of the player's newest three");
+        Check(KeepsBigFiles(false, 0).draws && !KeepsBigFiles(false, 1).draws && !KeepsBigFiles(false, 1).memory,
+              "the newest one of the others'");
     }
     using BbNullTables::Counts;
     BbNullTables::Window window;

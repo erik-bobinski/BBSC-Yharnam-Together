@@ -49,7 +49,7 @@ std::string wanted_capture, wanted_picture;
 std::mutex flight_mutex;
 std::deque<std::string> flight; ///< the last ten minutes, a line a second
 constexpr size_t FlightSeconds = 600;
-constexpr size_t KeptReports = 20, KeptDraws = 3, KeptMemories = 2; ///< the newest ones (Tidy)
+constexpr size_t KeptReports = 20; ///< the newest ones; their big files: KeepsBigFiles
 BbReport::Lines moves{512u << 10}; ///< who stood where, ten times a second while anybody moves
 BbReport::Sound sound{40};         ///< what the game played
 constexpr char FlightHeader[] = "time,map,fps,worst_ms,gx_gpu_free_kib,gx_gpu_blocks,gx_cpu_free_kib,texture_"
@@ -358,17 +358,20 @@ void Tidy(const fs::path& logs) {
         }
     }
     std::ranges::sort(reports, std::greater{});
+    size_t newer[2] = {}; // of a teammate's or the game's, of this player's own
     for (size_t i = 0; i < reports.size(); ++i) {
         if (i >= KeptReports) {
             fs::remove_all(reports[i], ec);
             continue;
         }
+        const bool own = Load(reports[i] / "state.txt").find(std::string{"asked for by "} + OwnPress) != std::string::npos;
+        const KeptFiles kept = KeepsBigFiles(own, newer[own]++);
         for (const char* name : {"draws.bin", "draws-2.bin", "draws-3.bin", "gpu.bin", "gpu-2.bin", "gpu-3.bin"}) {
-            if (i >= KeptDraws) {
+            if (!kept.draws) {
                 fs::remove(reports[i] / name, ec);
             }
         }
-        if (i >= KeptMemories) {
+        if (!kept.memory) {
             fs::remove(reports[i] / "memory.bin", ec);
         }
     }

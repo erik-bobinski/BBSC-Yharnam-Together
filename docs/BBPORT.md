@@ -195,7 +195,7 @@ that brought old bytes (slow, for tests).
 F9 saves what the game was doing to `user\log\glitch-<time>`, in every build: for any bug, also one
 that takes hours to show, is over by the time the player reacts or is gone after a restart. So do
 D-pad down with L3+R3 held, and "Report a bug" in the port's menu. The game asks for one itself,
-once, when 500 draws a second have no tables or the GPU-visible GX heap is full, and each time it
+once, when 500 draws a second have no tables for three seconds or the GPU-visible GX heap is full, and each time it
 freezes: no tick of the game's thread and no frame for 15 seconds. Nothing is sent anywhere: the
 launcher's Support bundle takes the newest three along. `BB_GLITCH_REPORT=0` turns it all off.
 
@@ -236,9 +236,10 @@ Two switches in the port's menu, both off until the player turns them on:
   (vertices, indices, constants; the later ones only what changed), which `draws.txt` points into.
   `gpu.bin`, `gpu-2.bin`, `gpu-3.bin`: vertices, indices and bones as the GPU had them (animated ones
   never reach the game's memory). `tools/re/glitch_draws.py <folder> --than <a healthy report>` lists
-  the draws with bad data, frame by frame. The newest three reports keep these.
-- `memory.bin`: the game's memory without its texture and model heaps, for the newest two reports
-  and with 8 GB of free disk space or more. The newest 20 reports are kept.
+  the draws with bad data, frame by frame. The newest three of this player's own reports keep these,
+  and the newest one that a teammate or the game itself asked for.
+- `memory.bin`: the game's memory without its texture and model heaps, for the newest two of the
+  player's own reports and the newest other one, and with 8 GB of free disk space or more. The newest 20 reports are kept.
 
 ## Rig
 

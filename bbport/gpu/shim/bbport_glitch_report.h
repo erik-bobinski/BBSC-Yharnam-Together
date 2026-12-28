@@ -24,6 +24,7 @@
 // crash report gets what this keeps in memory: user/log/crash-<time>-before.txt.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -33,11 +34,13 @@ namespace BbGlitch {
 /// GPU-visible GX heap is full: the world flashes until a restart). Pure: tests/test_null_tables.cpp.
 class Alarm {
 public:
-    /// Told once a second. True once per kind of trouble: a report is due.
+    /// Told once a second. True once per kind of trouble: a report is due. Skipped draws count once
+    /// they go on: a cutscene's start left 914 out within one second, on a black screen (2026-12-27).
     bool Take(uint64_t draws_skipped, uint64_t heap_free, bool heap_known) {
         const uint64_t skipped = draws_skipped - last_skipped_;
         last_skipped_ = draws_skipped;
-        if (skipped >= 500 && !told_skips_) {
+        skipping_ = skipped >= 500 ? skipping_ + 1 : 0;
+        if (skipping_ >= 3 && !told_skips_) {
             told_skips_ = true;
             return true;
         }
@@ -50,8 +53,20 @@ public:
 
 private:
     uint64_t last_skipped_ = 0;
+    int skipping_ = 0; // seconds in a row
     bool told_skips_ = false, told_heap_ = false;
 };
+
+/// Which of its big files a report keeps, with `newer` reports of its kind after it: the player's
+/// own presses longer than the ones a teammate or the game itself asked for, which pushed them out.
+struct KeptFiles {
+    bool draws = false, memory = false;
+};
+constexpr KeptFiles KeepsBigFiles(bool own_press, size_t newer) {
+    return own_press ? KeptFiles{newer < 3, newer < 2} : KeptFiles{newer < 1, newer < 1};
+}
+/// How a report says that this player asked for it: "the player (F9)", "(menu)", "(controller)".
+constexpr char OwnPress[] = "the player";
 
 bool Enabled();
 /// The steady clock's milliseconds: every time in a report counts from the press.
