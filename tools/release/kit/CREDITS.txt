@@ -62,6 +62,8 @@ THE PROJECTS THIS IS FORKED FROM
   BB.Chalices.Reborn by LL4nc33  https://github.com/LL4nc33/BB.Chalices.Reborn (MIT)
                            The chalice dungeons our server finds by glyph
                            (backend\chalice_glyphs.txt), from the Tomb Prospectors' research.
+  Noxde's dungeon list     https://gist.github.com/Noxde/a29f699f4175bf315d9bd4baeebefb66
+                           The community's best known chalice dungeons in that list.
 
   Inspired by Elden Ring Seamless Co-op (LukeYui) and the party death of Elden Ring Nightreign.
   No code from either.
