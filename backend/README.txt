@@ -33,6 +33,9 @@ Chalice, Hintertomb Chalice and the like) asks the server for that
 chalice's dungeon, and the server makes it itself. Without it the game said
 "Failed to contribute ritual materials" and went back to the title.
 
+Search by Chalice Glyph works both ways too: for the dungeons made on your
+server and for more than 2,000 known ones (chalice_glyphs.txt).
+
 Either way there is nothing from the wider community: with this server you
 only ever see content from the people on your own server.
 

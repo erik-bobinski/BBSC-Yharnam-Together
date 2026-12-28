@@ -59,6 +59,9 @@ THE PROJECTS THIS IS FORKED FROM
   The local backend        backend\bb_dummy_server.py started as the "LocalServer" stand-in for
                            the game's online services that came with the Bloodborne PC Online
                            community package; extended here for co-op.
+  BB.Chalices.Reborn by LL4nc33  https://github.com/LL4nc33/BB.Chalices.Reborn (MIT)
+                           The chalice dungeons our server finds by glyph
+                           (backend\chalice_glyphs.txt), from the Tomb Prospectors' research.
 
   Inspired by Elden Ring Seamless Co-op (LukeYui) and the party death of Elden Ring Nightreign.
   No code from either.

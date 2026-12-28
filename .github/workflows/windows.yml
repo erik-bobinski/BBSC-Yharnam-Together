@@ -90,7 +90,7 @@ jobs:
           path: |
             C:\bb\out\release-server\shadnet.exe
             C:\bb\out\release-clientsample\shadnet-sample.exe
-          key: server-${{ hashFiles('server/**', 'tools/build-server.ps1', 'tools/env.ps1') }}
+          key: server-${{ hashFiles('server/**', 'backend/**', 'tools/build-server.ps1', 'tools/env.ps1') }}
       - uses: actions/setup-python@v7
         if: steps.built.outputs.cache-hit != 'true'
         with:

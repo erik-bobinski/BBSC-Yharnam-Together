@@ -219,6 +219,12 @@ qt_add_resources(shadnet bloodborne_backend
     BASE "${BLOODBORNE_SS_INFO_DIR}"
     FILES "${BLOODBORNE_SS_INFO_TEMPLATE}"
 )
+# The chalice dungeons known by glyph (tools/chalice_glyphs.py), from the same folder.
+qt_add_resources(shadnet bloodborne_glyphs
+    PREFIX "/backend"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../backend"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../backend/chalice_glyphs.txt"
+)
 
 target_include_directories(shadnet PRIVATE
     src

@@ -16,6 +16,8 @@ struct BackendConfig {
     QString address;                               // empty: the address each game connects to
     QString folder = QStringLiteral("../backend"); // notice.txt, broadcast.txt, login_message.txt
     QString store;                                 // the content store's SQLite file; empty: none
+    // Without a store: the chalice dungeons' SQLite file; empty: in memory.
+    QString chaliceStore = QStringLiteral("db/chalice_dungeons.db");
     QString showOwn;                               // deaths, ghosts, lanterns or all
     int ghostTtlMinutes = 30;
     int lanternTtlMinutes = 10;

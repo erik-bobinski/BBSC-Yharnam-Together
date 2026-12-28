@@ -74,6 +74,48 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(len(set(a1)), 2)
         self.assertFalse(set(a1) & set(b))
 
+    # The altar's Search by Chalice Glyph. The game reads the dungeon from the answer itself; a list
+    # of one, as before, was "no dungeon found" (0x01E81C1C, in game 2026-12-27).
+    def word_search(self, glyph, user_id=1):
+        return self.post("/channel/word_search?user_id={}".format(user_id),
+                         {"FormDataVersion": 0, "MessageId": "ChannelWordSearchRequest",
+                          "SearchWord": glyph, "SessionId": "s", "UserId": user_id})
+
+    def test_word_search_finds_a_known_dungeon(self):
+        found = self.word_search("23EDZC5U")
+        self.assertEqual(found["ResKind"], 0)
+        self.assertNotIn("ChannelList", found)
+        self.assertEqual((found["DiscernmentWord"], found["RitualLevel"], found["HolyGrailTypeId"],
+                          found["FixedOrGeneral"], found["SubFeatureFlag"], found["FormDataVersion"]),
+                         ("23edzc5u", 5, 2, 0, 4, 0))
+        form = struct.unpack("<4I18i", base64.b64decode(found["FormData"])[:88])
+        self.assertEqual(form[:4], (4, 124, 0x1D34144F, 6522))
+        self.assertEqual(form[4:], (9952230, -1, 9952235, 38, 9952250, 52, -1, -1, -1, -1,
+                                    52240, 40, -1, -1, -1, -1, -1, -1))
+        self.assertEqual(len(base64.b64decode(found["FormData"])), 124)
+        # The same dungeon for a teammate, who also sees it in Chalice Dungeon Search.
+        self.assertEqual(self.word_search("23edzc5u", user_id=2), found)
+        details = self.post("/channel/get_details_info?user_id=2",
+                            {"ChannelIdList": [{"ChannelId": found["ChannelId"]}],
+                             "MessageId": "ChannelGetDetailsInfoRequest", "SessionId": "s", "UserId": 2})
+        self.assertEqual([d["DiscernmentWord"] for d in details["ChannelList"]], ["23edzc5u"])
+
+    def test_word_search_finds_no_unknown_dungeon(self):
+        found = self.word_search("zzzzzzzz")
+        self.assertEqual(found["ResKind"], 0)
+        self.assertNotIn("ChannelId", found)
+        self.assertNotIn("FormData", found)
+
+    def test_word_search_list_can_be_read(self):
+        with open(os.path.join(HERE, "..", "chalice_glyphs.txt"), encoding="ascii") as f:
+            lines = [line.split() for line in f if not line.startswith("#")]
+        self.assertGreater(len(lines), 2000)
+        self.assertEqual(len({fields[0] for fields in lines}), len(lines))
+        for fields in lines:
+            self.assertEqual(len(fields), 13, fields)
+            self.assertRegex(fields[0], "^[0-9a-z]{8}$")
+            self.assertIn(int(fields[1], 16) >> 16 & 0xFF, range(10, 60), fields)
+
     # A standard chalice's ritual asks for the one dungeon the server keeps for that chalice
     # (ChannelSearch, FixedOrGeneral 2, GetCount 1) and gives up without one: "Failed to
     # contribute ritual materials", then back to the title (rig 2026-10-17).

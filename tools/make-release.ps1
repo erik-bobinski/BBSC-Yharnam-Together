@@ -238,7 +238,7 @@ Copy-Item "$sampleBuild\shadnet-sample.exe" "$server\clientsample\" -Force
 # The backend (the game's own online services, run by BLauncher.exe on the host).
 $backend = Join-Path $release "backend"
 New-Item -ItemType Directory -Force $backend | Out-Null
-Copy-Item (Join-Path $root "backend\*.py"), (Join-Path $root "backend\ss_info_template.xml"), (Join-Path $root "backend\README.txt") $backend -Force
+Copy-Item (Join-Path $root "backend\*.py"), (Join-Path $root "backend\ss_info_template.xml"), (Join-Path $root "backend\chalice_glyphs*.txt"), (Join-Path $root "backend\README.txt") $backend -Force
 Write-Utf8 (Join-Path $backend "notice.txt") ""
 
 # The event files this release is tested with, as hashes only: setup compares each player's own.

@@ -638,13 +638,40 @@ class Store:
                 params).fetchall()
         return [self.dungeon_record(r) for r in rows]
 
-    def word_search(self, word):
+    def word_search(self, word, known=None):
+        """A dungeon by its glyph: one uploaded here, else a known one (read_glyph_dungeons), which is
+        from then on a dungeon of this server like an uploaded one (a teammate finds it in the search
+        and by its id)."""
         if not word:
             return None
-        with self.lock:
-            row = self.conn.execute("SELECT * FROM chalice_dungeons WHERE lower(discernment_word)=lower(?)",
-                                    (str(word).strip(),)).fetchone()
+        glyph = str(word).strip()
+        with self.lock, self.conn:
+            for attempt in range(2):
+                row = self.conn.execute("SELECT * FROM chalice_dungeons WHERE lower(discernment_word)=lower(?)",
+                                        (glyph,)).fetchone()
+                if row or attempt or not self._add_known_dungeon((known or {}).get(glyph.lower())):
+                    break
         return self.dungeon_record(row) if row else None
+
+    def _add_known_dungeon(self, fields):
+        # FormData format 4 (31 words; the game reads it beside format 5, whose creator name is
+        # longer): 4, 124, layout, chalice, nine slots, the creator's id and name (none: nobody's
+        # names are in the list).
+        if not fields:
+            return False
+        glyph, layout, goods, feature_flag = fields[0], int(fields[1], 16), int(fields[2]), int(fields[3])
+        form = struct.pack("<4I", 4, 124, layout, goods)
+        for slot in fields[4:]:
+            feature = [int(v) for v in slot.split(":")] if ":" in slot else [-1, -1]
+            form += struct.pack("<2i", *feature)
+        key, stamp = layout >> 16 & 0xFF, now_iso()  # depth * 10 + area
+        self.conn.execute(
+            "INSERT INTO chalice_dungeons (user_id, chara_id, form_data, form_data_version, discernment_word, "
+            "holy_grail_type_id, ritual_level, fixed_or_general, share_level, status, sub_feature_flag, "
+            "create_date, last_play_date) VALUES (0,'',?,0,?,?,?,0,2,1,?,?,?)",
+            (base64.b64encode(form.ljust(124, b"\0")).decode(), glyph, key % 10, key // 10, feature_flag,
+             stamp, stamp))
+        return True
 
     def dungeons_by_ids(self, ids):
         if not ids:
@@ -655,6 +682,18 @@ class Store:
                                      ids).fetchall()
         found = {r["channel_id"]: self.dungeon_record(r) for r in rows}
         return [found[i] for i in ids if i in found], [i for i in ids if i not in found]
+
+
+def read_glyph_dungeons(path):
+    """The chalice dungeons known by glyph (chalice_glyphs.txt, tools/chalice_glyphs.py), each line's
+    fields by its glyph: glyph, layout, chalice, SubFeatureFlag, nine feature slots (id:code or -).
+    Without the file only the glyphs of dungeons made here are found."""
+    try:
+        with open(path, encoding="ascii") as f:
+            lines = [line.split() for line in f if not line.startswith("#")]
+    except OSError:
+        return {}
+    return {fields[0]: fields for fields in lines if len(fields) == 13}
 
 
 def standard_dungeon(key):
@@ -817,10 +856,9 @@ def h_ChannelSearch(store, req, uid, chara):
 
 
 def h_ChannelWordSearch(store, req, uid, chara):
-    # The community server omitted ChannelList when nothing matched.
-    # INFERRED: a hit uses the same record as ChannelSearch.
-    record = store.word_search(req.get("SearchWord"))
-    return {"ChannelList": [record]} if record else {}
+    # The game reads the one dungeon from the answer itself, not from a list (0x01E81C1C); without
+    # its fields it says that there is none.
+    return store.word_search(req.get("SearchWord"), GLYPH_DUNGEONS) or {}
 
 
 def h_ChannelGetInfo(store, req, uid, chara):
@@ -833,6 +871,9 @@ def h_ChannelGetDetailsInfo(store, req, uid, chara):
     found, lost = store.dungeons_by_ids(_ids(req, "ChannelIdList", "ChannelId"))
     return {"ChannelList": found, "LostChannelIdList": [{"ChannelId": i} for i in lost]}
 
+
+GLYPH_DUNGEONS = read_glyph_dungeons(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                  "chalice_glyphs.txt"))
 
 STORE_HANDLERS = {name[2:]: fn for name, fn in globals().items() if name.startswith("h_")}
 
@@ -1130,6 +1171,9 @@ def main():
                     help="seconds between summon sign posts/searches (retail: 30/35; default 5)")
     ap.add_argument("--store", metavar="FILE", default=None,
                     help="keep messages, bloodstains, ghosts, lanterns and chalice dungeons in this SQLite file")
+    ap.add_argument("--chalice-store", metavar="FILE", default=None,
+                    help="without --store: keep only the chalice dungeons in this SQLite file "
+                         "(default: in memory, until the server stops)")
     ap.add_argument("--show-own", metavar="LIST", default="",
                     help="also show a player their own content: deaths, ghosts, lanterns, or all "
                          "(messages are always shown; default: none)")
@@ -1171,6 +1215,11 @@ def main():
         except sqlite3.Error as exc:
             sys.exit("cannot open content store {}: {}".format(args.store, exc))
 
+    try:
+        chalice_store = store or Store(args.chalice_store or ":memory:", (), 0, 0, 0)
+    except sqlite3.Error as exc:
+        sys.exit("cannot open chalice store {}: {}".format(args.chalice_store, exc))
+
     httpd = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     httpd.address = args.address
     httpd.ss_info_for = ss_info_for
@@ -1179,7 +1228,7 @@ def main():
     httpd.login_message_path = args.login_message
     httpd.store = store
     httpd.reply_bytes = args.reply_bytes
-    httpd.chalice_store = store or Store(":memory:", (), 0, 0, 0)  # chalice dungeons only
+    httpd.chalice_store = chalice_store  # chalice dungeons only without a store
     httpd.chalice_lock = threading.Lock()
     httpd.standard_used = []
 

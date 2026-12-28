@@ -44,7 +44,7 @@ RegistrationSecretKey=
 "@ | Set-Content "$Rig\server\shadnet.cfg" -Encoding ascii
 
 # --- backend ------------------------------------------------------------------------------
-Copy-Item "$PSScriptRoot\..\backend\*.py", "$PSScriptRoot\..\backend\ss_info_template.xml" "$Rig\backend\" -Force
+Copy-Item "$PSScriptRoot\..\backend\*.py", "$PSScriptRoot\..\backend\ss_info_template.xml", "$PSScriptRoot\..\backend\chalice_glyphs.txt" "$Rig\backend\" -Force
 "" | Set-Content "$Rig\backend\notice.txt"
 
 # --- players ------------------------------------------------------------------------------

@@ -10,12 +10,14 @@ on:
     paths:
       - server/**
       - backend/ss_info_template.xml
+      - backend/chalice_glyphs.txt
       - deploy/**
       - .github/workflows/deploy.yml
   pull_request:
     paths:
       - server/**
       - backend/ss_info_template.xml
+      - backend/chalice_glyphs.txt
       - deploy/**
       - .github/workflows/deploy.yml
   workflow_dispatch:

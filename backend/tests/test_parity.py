@@ -285,6 +285,10 @@ def script():
                                                 SearchWord=" " + glyphs[0].upper() + " ")),
         ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord="zzzzzzzz")),
         ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord="")),
+        # A glyph from chalice_glyphs.txt: a dungeon of the server from its first search on.
+        ("POST", "/chalice", svc("ChannelWordSearch", UserId=13, SearchWord=" 23EDZC5U ")),
+        ("POST", "/chalice", svc("ChannelWordSearch", UserId=12, SearchWord="23edzc5u")),
+        ("POST", "/chalice", svc("ChannelGetDetailsInfo", UserId=12, ChannelIdList=[3])),
         ("POST", "/chalice", svc("ChannelGetInfo", UserId=13, ChannelIdList=[{"ChannelId": 2}, 1, 99, 2])),
         ("POST", "/chalice", svc("ChannelGetDetailsInfo", UserId=13, ChannelIdList=[{"ChannelId": 1}, 42])),
         ("POST", "/chalice", svc("ChannelGetInfo", UserId=13)),

@@ -37,6 +37,10 @@ std::optional<QSet<QString>> ParseShowOwn(const QString& value);
 struct BackendOptions {
     // The SQLite file that keeps players' content; empty: none, the world stays empty.
     QString storePath;
+    // Without that file: the one that keeps the chalice dungeons; empty: until the server stops.
+    QString chalicePath;
+    // The dungeons known by glyph: backend/chalice_glyphs.txt.
+    QByteArray glyphDungeons;
     QSet<QString> showOwn;
     qint64 ghostTtlSeconds = 30 * 60;
     qint64 lanternTtlSeconds = 10 * 60;
@@ -109,9 +113,10 @@ private:
 
     BackendOptions m_options;
     std::unique_ptr<ContentStore> m_store;
-    // Without a store, chalice dungeons are kept in memory; m_chaliceStore is the one in use.
-    std::unique_ptr<ContentStore> m_memoryStore;
+    // Without a store, chalice dungeons have one of their own; m_chaliceStore is the one in use.
+    std::unique_ptr<ContentStore> m_ownChaliceStore;
     ContentStore* m_chaliceStore = nullptr;
+    QHash<QByteArray, QByteArray> m_glyphs; // the known dungeons' lines by glyph
     // Standard chalice dungeons a ritual asked for (keys), oldest first: Chalice Dungeon Search
     // lists them.
     std::vector<qint64> m_standardUsed;

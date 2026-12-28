@@ -217,6 +217,9 @@ BackendFolder=../backend
 ; a SQLite file to keep players' messages, bloodstains, ghosts, lanterns and chalice
 ; dungeons in (the Python server's --store file reads unchanged); empty keeps the world empty
 BackendStore=
+; without a store: the SQLite file of the chalice dungeons alone, so their glyphs still work after
+; a restart; empty keeps them until the server stops
+BackendChaliceStore=db/chalice_dungeons.db
 ; also show players their own: deaths, ghosts, lanterns or all (messages always)
 BackendShowOwn=
 BackendGhostTtlMinutes=30
@@ -229,7 +232,8 @@ BackendReplyBytes=65536
 BackendSummonPoll=5
 ```
 
-It is on by default; `BloodborneBackend=false` leaves port 20443 to the Python server. The ss.info template is built in from `backend/ss_info_template.xml`.
+It is on by default; `BloodborneBackend=false` leaves port 20443 to the Python server. The ss.info template is built in from `backend/ss_info_template.xml`,
+and the chalice dungeons known by glyph from `backend/chalice_glyphs.txt` (`tools/chalice_glyphs.py`).
 
 
 Seamless mode lets the broker match bells from different maps and carries the

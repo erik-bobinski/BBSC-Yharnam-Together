@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QFile>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -367,6 +368,27 @@ std::pair<Json, Json> ShellOf(const Row& row) {
 }
 
 } // namespace
+
+// The chalice dungeons known by glyph (backend/chalice_glyphs.txt, tools/chalice_glyphs.py): each
+// glyph's line, "<glyph> <layout> <chalice> <SubFeatureFlag> <nine feature slots, id:code or ->".
+using GlyphDungeons = QHash<QByteArray, QByteArray>;
+
+GlyphDungeons ReadGlyphDungeons(const QByteArray& text) {
+    GlyphDungeons dungeons;
+    for (const QByteArray& line : text.split('\n')) {
+        const QByteArray one = line.trimmed();
+        if (!one.isEmpty() && !one.startsWith('#')) {
+            dungeons.insert(one.left(one.indexOf(' ')), one);
+        }
+    }
+    return dungeons;
+}
+
+void AppendLe32(QByteArray& out, quint32 value) {
+    for (int shift = 0; shift < 32; shift += 8) {
+        out.append(char((value >> shift) & 0xFF));
+    }
+}
 
 class ContentStore {
 public:
@@ -870,17 +892,64 @@ public:
         return list;
     }
 
-    std::optional<Json> WordSearch(const Json& word) {
+    // A dungeon by its glyph: one uploaded here, else a known one, which is from then on a dungeon
+    // of this server like an uploaded one (a teammate finds it in the search and by its id).
+    std::optional<Json> WordSearch(const Json& word, const GlyphDungeons& known) {
         if (!Truthy(word)) {
             return std::nullopt;
         }
-        const auto rows = Query(QStringLiteral("SELECT * FROM chalice_dungeons WHERE "
-                                               "lower(discernment_word)=lower(?)"),
-                                {PyStr(word).trimmed()});
+        const QString glyph = PyStr(word).trimmed();
+        const auto stored = [&] {
+            return Query(QStringLiteral("SELECT * FROM chalice_dungeons WHERE "
+                                        "lower(discernment_word)=lower(?)"),
+                         {glyph});
+        };
+        auto rows = stored();
         if (rows.empty()) {
-            return std::nullopt;
+            const auto it = known.constFind(glyph.toLower().toUtf8());
+            if (it == known.constEnd() || !AddKnownDungeon(*it)) {
+                return std::nullopt;
+            }
+            rows = stored();
         }
-        return DungeonRecord(rows.front());
+        return rows.empty() ? std::nullopt : std::optional<Json>{DungeonRecord(rows.front())};
+    }
+
+    // FormData format 4 (31 words, little endian; the game reads it beside format 5, whose creator
+    // name is longer, 0x01A9C5B7): 4, 124, layout, chalice, nine slots, the creator's id and name
+    // (none: nobody's names are in the list).
+    bool AddKnownDungeon(const QByteArray& line) {
+        constexpr qsizetype Fields = 4 + 9;
+        const QList<QByteArray> fields = line.split(' ');
+        bool read = fields.size() == Fields;
+        const quint32 layout = read ? fields[1].toUInt(&read, 16) : 0;
+        if (!read) {
+            return false;
+        }
+        QByteArray form;
+        AppendLe32(form, 4);
+        AppendLe32(form, 124);
+        AppendLe32(form, layout);
+        AppendLe32(form, fields[2].toUInt());
+        for (qsizetype slot = 4; slot < Fields; ++slot) {
+            const QList<QByteArray> feature = fields[slot].split(':');
+            const bool used = feature.size() == 2;
+            AppendLe32(form, used ? feature[0].toUInt() : 0xFFFFFFFFu);
+            AppendLe32(form, used ? quint32(feature[1].toInt()) : 0xFFFFFFFFu);
+        }
+        form = form.leftJustified(124, '\0');
+        const quint32 key = (layout >> 16) & 0xFF; // depth * 10 + area
+        const QString stamp = NowIso();
+        Transaction tx(Db());
+        Exec(QStringLiteral(
+                 "INSERT INTO chalice_dungeons (user_id, chara_id, form_data, form_data_version, "
+                 "discernment_word, holy_grail_type_id, ritual_level, fixed_or_general, "
+                 "share_level, status, sub_feature_flag, create_date, last_play_date) "
+                 "VALUES (0,'',?,0,?,?,?,0,2,1,?,?,?)"),
+             {QString::fromLatin1(form.toBase64()), QString::fromLatin1(fields[0]),
+              BindInt(key % 10), BindInt(key / 10), BindInt(fields[3].toUInt()), stamp, stamp});
+        tx.Commit();
+        return true;
     }
 
     std::pair<Json, std::vector<qint64>> DungeonsByIds(const std::vector<qint64>& ids) {
@@ -1055,11 +1124,18 @@ private:
 
 namespace {
 
+void Merge(Json& payload, const Json& fields) {
+    for (size_t i = 0; i < fields.Keys().size(); ++i) {
+        payload.Set(fields.Keys()[i], fields.Items()[i]);
+    }
+}
+
 struct Context {
     ContentStore& store;
     const Json& req;
     qint64 uid;
     QString chara;
+    const GlyphDungeons& glyphs;
 };
 
 using StoreHandler = std::function<void(Context&, Json&)>;
@@ -1131,12 +1207,6 @@ const std::vector<StandardChalice>& StandardChalices() {
 // Their ChannelIds: this base plus the key, far above any stored dungeon's.
 constexpr qint64 StandardChannelBase = 2'000'000'000;
 constexpr char StandardConductor[] = "Hunter";
-
-void AppendLe32(QByteArray& out, quint32 value) {
-    for (int shift = 0; shift < 32; shift += 8) {
-        out.append(char((value >> shift) & 0xFF));
-    }
-}
 
 std::optional<Json> StandardDungeon(qint64 key) {
     const auto& chalices = StandardChalices();
@@ -1362,10 +1432,12 @@ const std::map<QString, StoreHandler>& StoreHandlers() {
          }},
         {QStringLiteral("ChannelWordSearch"),
          [](Context& c, Json& out) {
-             // The community server omitted ChannelList when nothing matched.
-             const auto record = c.store.WordSearch(c.req.Get(QStringLiteral("SearchWord")));
+             // The game reads the one dungeon from the answer itself, not from a list
+             // (0x01E81C1C); without its fields it says that there is none.
+             const auto record =
+                 c.store.WordSearch(c.req.Get(QStringLiteral("SearchWord")), c.glyphs);
              if (record) {
-                 out.Set(QStringLiteral("ChannelList"), Json::Array({*record}));
+                 Merge(out, *record);
              }
          }},
         {QStringLiteral("ChannelGetInfo"),
@@ -1452,12 +1524,6 @@ BackendReply JsonReply(const Json& payload) {
     return {200, "application/json", DumpJson(payload), {{"sp-res-kind", "0"}}};
 }
 
-void Merge(Json& payload, const Json& fields) {
-    for (size_t i = 0; i < fields.Keys().size(); ++i) {
-        payload.Set(fields.Keys()[i], fields.Items()[i]);
-    }
-}
-
 } // namespace
 
 BloodborneBackend::BloodborneBackend() = default;
@@ -1484,17 +1550,28 @@ bool BloodborneBackend::Open(const BackendOptions& options, QString* error) {
         }
         m_store = std::move(store);
     }
-    m_memoryStore.reset();
+    m_glyphs = ReadGlyphDungeons(options.glyphDungeons);
+    m_ownChaliceStore.reset();
     m_chaliceStore = m_store.get();
     if (!m_store) {
-        // Chalice dungeons only, so teammates can join each other's without a store.
-        m_memoryStore = std::make_unique<ContentStore>(QSet<QString>(), 0, 0, 0);
+        // Chalice dungeons only, so teammates can join each other's without a store: in a file of
+        // their own (their glyphs still work after a restart), else in memory.
+        const auto open = [this](const QString& path, QString* storeError) {
+            m_ownChaliceStore = std::make_unique<ContentStore>(QSet<QString>(), 0, 0, 0);
+            return m_ownChaliceStore->Open(path, storeError);
+        };
         QString storeError;
-        if (!m_memoryStore->Open(QStringLiteral(":memory:"), &storeError)) {
+        const bool kept = !options.chalicePath.isEmpty() && open(options.chalicePath, &storeError);
+        if (!kept && !options.chalicePath.isEmpty()) {
+            qWarning().noquote() << "Backend: cannot open" << options.chalicePath << ":"
+                                 << storeError
+                                 << "- chalice dungeons are kept until the server stops";
+        }
+        if (!kept && !open(QStringLiteral(":memory:"), &storeError)) {
             *error = QStringLiteral("cannot open the chalice store in memory: %1").arg(storeError);
             return false;
         }
-        m_chaliceStore = m_memoryStore.get();
+        m_chaliceStore = m_ownChaliceStore.get();
     }
     m_standardUsed.clear();
     return true;
@@ -1676,7 +1753,7 @@ Json BloodborneBackend::Service(const QString& path, const Json& request) {
         const bool chalice = name.startsWith(QStringLiteral("Channel"));
         Json fields = Json::Object();
         try {
-            Context context{chalice ? *m_chaliceStore : *m_store, request, uid, chara};
+            Context context{chalice ? *m_chaliceStore : *m_store, request, uid, chara, m_glyphs};
             handlers.at(name)(context, fields);
             Merge(payload, fields);
         } catch (const PythonError& e) {
