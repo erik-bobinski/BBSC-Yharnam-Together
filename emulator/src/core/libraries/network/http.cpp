@@ -10,11 +10,13 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -1910,7 +1912,9 @@ int PS4_SYSV_ABI sceHttpSendRequest(int reqId, const void* postData, u64 size) {
     if (!game_server_url.empty()) {
         Core::Bloodborne::TheGameServerSignIn().Asked();
     }
-    std::thread([req_ptr, reqId, plan = std::move(plan), online, game_server_url]() {
+    const auto work = std::make_shared<std::function<void(bool)>>([req_ptr, reqId,
+                                                                   plan = std::move(plan),
+                                                                   game_server_url](bool online) {
         HttpResponse local_res;
         s32 worker_errno = 0;
         u32 success_event_bits = 0; // 0 = no event (offline path uses failure bits)
@@ -2002,7 +2006,15 @@ int PS4_SYSV_ABI sceHttpSendRequest(int reqId, const void* postData, u64 size) {
                           req_ptr->epoll_id, event_bits);
             }
         }
-    }).detach();
+    });
+    try {
+        std::thread([work, online] { (*work)(online); }).detach();
+    } catch (const std::system_error& error) {
+        // Windows gives no thread while memory is short; unhandled, that ended the game. The request
+        // fails as one without a connection does, and the game asks again.
+        LOG_ERROR(Lib_Http, "no thread for reqId={} ({}): it fails", reqId, error.what());
+        (*work)(false);
+    }
 
     return ORBIS_OK;
 }
