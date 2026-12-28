@@ -148,6 +148,7 @@ memory (then it is the cloth) or only on the GPU (then it is our copy).
 instant, `s000000800` up to 10 in a tenth of a second), and Laurence's fight (`z006000002` with `s921000000`, up to 7 at once).
 **Known:** these are many single sparks and drops, each with its own sound as it lands. It is not one sound started twice by
 mistake, as the menu sounds and the wind of chalice rooms were (both fixed in 1.6.7), and the recordings hold no clear copy.
+Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits were not compared (the rig's hunter has no weapon).
 **Not known:** whether the original game sounds the same.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
