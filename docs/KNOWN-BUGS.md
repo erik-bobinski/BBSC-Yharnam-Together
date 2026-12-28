@@ -19,7 +19,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 
 | # | Bug | Can we make it happen? | Bad for players? |
 |---|---|---|---|
-| 1 | [Freeze on a loading screen, drawing commands scrambled](#1-freeze-on-a-loading-screen-drawing-commands-scrambled) | not yet, seen once | yes, restart needed |
+| 1 | [Freeze on a loading screen, drawing commands scrambled](#1-freeze-on-a-loading-screen-drawing-commands-scrambled) | the damage in 3 of 28 starts, the freeze not | yes, restart needed |
 | 2 | [Green beams across the screen](#2-green-beams-across-the-screen) | not yet, seen once | a little, 7 seconds |
 | 3 | [A guest who comes back quickly waits 31 seconds longer](#3-a-guest-who-comes-back-quickly-waits-31-seconds-longer) | yes, within 25 s | a little, a longer loading screen |
 | 4 | [A shared flag is lost while a neighbouring map loads](#4-a-shared-flag-is-lost-while-a-neighbouring-map-loads) | the lost message yes, harm no | no harm seen |
@@ -29,6 +29,10 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 8 | [A door throws a teammate up for a moment](#8-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 9 | [Crash: the connection to the graphics card is lost](#9-crash-the-connection-to-the-graphics-card-is-lost) | not yet, seen once | yes, restart needed |
 | 10 | [Found by reading the code, not tested](#10-found-by-reading-the-code-not-tested) | - | - |
+| 11 | [Flickering bricks round a chalice door](#11-flickering-bricks-round-a-chalice-door) | not tried yet, both players see it | no, it only looks odd |
+| 12 | [Two straight strips hang from Lady Maria's scarf](#12-two-straight-strips-hang-from-lady-marias-scarf) | not tried yet, one PC | no, it only looks odd |
+| 13 | [Hollow sounds in the world](#13-hollow-sounds-in-the-world) | in two chalice rooms | a little |
+| 14 | [A button prompt on an open gate](#14-a-button-prompt-on-an-open-gate) | not tried yet, seen once | no, one press and it is gone |
 
 ## 1. Freeze on a loading screen, drawing commands scrambled
 
@@ -56,14 +60,17 @@ earlier in the same run.
 put old bytes into the game's memory until 1.6.0 (torn shapes, at the end of this page); that could be it, but this list lacks
 whole pieces.
 
-**New in that session, none proven:** the third-party patch Better Menus 1.1 (adds code to the game),
-test.8 itself (graphics changes since 59cad49b: only `vk_runtime` and `vk_scheduler`, #9), and a mod
-that swaps the player's action script (the least likely).
+**Not a mod (2026-12-27):** the same damage came in 2 of 14 test starts without any menu patch and in 1 of 14 with one. None of the
+three froze. All three were at submission 2214 to 2249, on the first load, so that is the place to catch it. The starts used a
+copy of a long-played save; 734 older logs of starts with new test characters never show it.
+
+**The damage, read from the bytes:** nothing random. Every wrong stretch is a piece of another valid list, and its edges are packet
+edges of one of the two. *Likely:* two threads write into the same block of memory, one command buffer used by both or
+the same block of the per-frame command heap handed out twice. Not known: which two.
 
 **How to catch it:** one more report of the same kind shows the damage again, not who did it.
 
-1. Two test games, no sound, travel between chalice layers again and again, half of the runs with
-   Better Menus. Count loads, not hours.
+1. Test starts with a copy of a long-played save, the first load only. Count starts, not hours.
 2. Run with `BB_WRITE_LOG=1`: at a bad packet the console then lists which of *our* writes landed in
    that list. None listed means the game's own threads or a patch wrote it. It slows the game a
    little and can hide a race; `BB_WRITE_LOG=2` logs the targets earlier.
@@ -76,6 +83,9 @@ damage, so an early signal is a good first suspect.
 
 **Code:** `bbport/gpu/shadps4/video_core/amdgpu/liverpool.cpp` (`ReportBadPacket`, `SubmitGfx`),
 `bbport/gpu/shim` (`bbport_write_log`, `bbport_free_check`).
+The writers in the 1.09 eboot are at image offsets `0x108a8d0`, `0x1075840` and `0x108a870` (`sceGnmSetCsShader`).
+Untested suspects of our own: the larger per-frame command heap (`BB_GX_COMMAND_HEAP=0`) and "More Render Commands"
+(`BB_GAME_CRASH_FIXES=0`).
 **Evidence:** `EVIDENCE/evidence/freeze-1226` (two reports, two dumps, logs);
 `EVIDENCE/issues/pm4scan.py` and `pm4where.py` find the lists in `memory.bin`.
 
@@ -191,6 +201,42 @@ what the driver says about the fault there. Windows' event log shows whether the
 - **`KeepLocalFlagsFromOthers` refuses every per-player flag an event script sets,** this game's own events too: the game
   carries them all out in one place. The ones the game's own scripts need are marked `FlagSetByOwnEvent`. Only matters
   with mods that change event scripts.
+
+## 11. Flickering bricks round a chalice door
+
+2026-12-27, chalice dungeon, a stone arch with a raised gate; both players see it. The bricks left and right of the door change
+between a mossy green and a darker blue-grey look for single frames (46 of 168 in a recording); nothing else in the room does.
+*Guess:* two wall surfaces in the same place, and the upscaler's sub-pixel shift decides which one wins.
+**Next:** `tools/re/glitch_draws.py` on the reports: which draws cover those bricks, at the same depth? Then the same place with
+the upscaler off, FSR and DLSS.
+**Evidence:** `EVIDENCE/explosion-1730` and `EVIDENCE/friend-door-1227`, both with all files.
+
+## 12. Two straight strips hang from Lady Maria's scarf
+
+2026-12-27, on one of two PCs only, in her cutscene and in the fight: two parallel straight strips from the scarf down to the
+floor. The other PC shows the scarf normally at the same moments. It lasts, so it is not the old torn shapes.
+*Guess:* the scarf is cloth, so first the cloth patches and frame rates above 60.
+**Evidence:** `EVIDENCE/friend-maria-1227`.
+
+## 13. Hollow sounds in the world
+
+The same sound started twice almost at once sounds hollow. Fixed for the layers of one sound (1.6.1) and for menu sounds (1.6.7).
+Open, each measured in a bug report:
+
+- Wind in two chalice rooms: `s929236000` with `s929236001`, and `s929238000` with `s929238001`, start 12 to 22 times a second.
+- A burning weapon (Fire Paper) and hits with it: `s000000500` four times in the same instant, `s000000800` up to 6 a second.
+  Also in Laurence's fight, together with `z006000002` and `s921000000`.
+
+**Not known:** whether the original game does the same. **Next:** the same places at 30 and 90 FPS; compare how many start a second.
+Two of the same may come from two places, so do not just drop the second.
+**Evidence:** `EVIDENCE/chalice-wind-1227`, `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
+
+## 14. A button prompt on an open gate
+
+2026-12-27, 1.6.5, chalice dungeon, a guest: a gate that was already open still showed its button prompt. One press and it was gone.
+*Guess:* the gate's "opened" flag is shared, the prompt's own state is not.
+**Next:** the host opens the gate while the guest is near, far, or loads in later.
+**Evidence:** `EVIDENCE/gate-1227`.
 
 ## Fixed in 1.6.0, watch for them
 
