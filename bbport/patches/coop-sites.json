@@ -258,6 +258,7 @@
     {"name": "sound update", "feature": "sound steps", "kind": "hook", "offset": "0x00D1E250", "original": "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC 18", "patched": "", "accepted": []},
     {"name": "sound info", "feature": "sound log", "kind": "call", "offset": "0x00DDBA30", "original": "55 48 89 E5 41 57 41 56 41 55 41 54 53", "patched": "", "accepted": []},
     {"name": "sound mute", "feature": "sound log", "kind": "call", "offset": "0x00DE2460", "original": "55 48 89 E5 41 56 53 41 89 F6 48 89 FB", "patched": "", "accepted": []},
+    {"name": "sound stop", "feature": "sound log", "kind": "call", "offset": "0x00DDCD90", "original": "55 48 89 E5 53 50 48 89 FB 48 8B 8B", "patched": "", "accepted": []},
     {"name": "remote turn", "feature": "remote turn", "kind": "hook", "offset": "0x01525552", "original": "49 8D 84 24 10 01 00 00", "patched": "", "accepted": []},
     {"name": "clear texture", "feature": "render wait", "kind": "hook", "offset": "0x02168630", "original": "55 48 89 E5 53 50 48 89 FB", "patched": "", "accepted": []},
     {"name": "script effect", "feature": "script effects", "kind": "hook", "offset": "0x017BCAC8", "original": "45 31 C9 44 89 FE 48 89 C7 48 89 C2", "patched": "", "accepted": []},

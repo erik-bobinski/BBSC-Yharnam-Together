@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@ struct StartedSound {
     u64 event = 0;
     std::string name;
     bool silent = false; // the second of a menu sound (MenuSoundOnce)
+    size_t again = 0;    // loops of this name that began once more with it (LoopsTogether)
 };
 
 // The same sound started again this soon is heard as one that sounds wrong, not as two.
@@ -45,6 +47,7 @@ inline std::string DescribeStartedSounds(std::span<const StartedSound> sounds, s
                               sounds[before].event == sound.event ? "the same" : "another");
                 lines += text;
                 lines += sound.silent ? ", not heard" : "";
+                lines += sound.again > 0 ? ", both begin here" : "";
                 break;
             }
         }
@@ -105,6 +108,45 @@ public:
 
 private:
     std::map<std::string, s64> last_heard;
+};
+
+// A chalice room's wind is a loop, played from two places, and each starts as the player comes near
+// enough: half a metre of the way apart. Crossed in one frame of the PS4, both begin together; at 60
+// and 90 FPS one comes a frame or two after the other, and as long as they play the two copies cancel
+// each other's tones (2026-12-27: s929236002, 12 ms apart, the recording held a copy of itself
+// 10.6 ms later the whole time). None may be dropped: one may end long before the other. So the
+// loops that started within the last PS4 frame begin once more together with the new one: of their
+// first 33 ms nobody hears that they start over.
+class LoopsTogether {
+public:
+    // The loop `name` starts as `event`: the ones to begin again with it.
+    std::vector<u64> With(std::string_view name, u64 event, s64 now_us) {
+        Group& group = groups.try_emplace(std::string{name}).first->second;
+        if (now_us < group.first_us || now_us - group.first_us >= SoundSteps::StepUs) {
+            group = {.first_us = now_us, .last_us = now_us, .events = {event}};
+            return {};
+        }
+        std::vector<u64> again;
+        if (now_us - group.last_us >= SameFrameUs) {
+            std::ranges::copy_if(group.events, std::back_inserter(again),
+                                 [event](u64 other) { return other != event; });
+        }
+        if (std::ranges::find(group.events, event) == group.events.end()) {
+            group.events.push_back(event);
+        }
+        group.last_us = now_us;
+        return again;
+    }
+
+private:
+    // Less apart than this is one frame of the game: as on the PS4, nothing to do.
+    static constexpr s64 SameFrameUs = 2'000;
+    struct Group {
+        s64 first_us = -SoundSteps::StepUs;
+        s64 last_us = -SoundSteps::StepUs;
+        std::vector<u64> events;
+    };
+    std::map<std::string, Group> groups;
 };
 
 namespace Coop {

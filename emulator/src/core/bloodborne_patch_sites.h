@@ -540,6 +540,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 57 41 56 41 55 41 54 53"},
     {"sound mute", "sound log", CoopSiteKind::Call, 0x00DE2460,
      "55 48 89 E5 41 56 53 41 89 F6 48 89 FB"},
+    {"sound stop", "sound log", CoopSiteKind::Call, 0x00DDCD90,
+     "55 48 89 E5 53 50 48 89 FB 48 8B 8B"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
     // Clearing a texture at once, into the render thread's command list.
