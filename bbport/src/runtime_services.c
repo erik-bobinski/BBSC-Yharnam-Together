@@ -247,6 +247,8 @@ static void ime_complete(int end_status, const char *text) {
     ime.end_status=end_status; ime.finished=1; ime.running=0;
     printf("Runtime: ImeDialog %s%s%s\n",end_status ? "cancelled" : "text: ",end_status ? "" : text,"");
 }
+/* The altar's Search by Chalice Glyph asks for as many (a character's name has more). */
+enum { CHALICE_GLYPH_LETTERS=8 };
 static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
     (void)extended;
     if (!param || !param->buffer || !param->max_length) return (int32_t)0x80BC0004; /* IME INVALID_ADDRESS */
@@ -259,10 +261,13 @@ static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
     const char *preset=getenv("BB_IME_TEXT");
     if (preset) { ime_complete(0,preset); return 0; }
     /* An empty field starts with the player name (launcher) or "Hunter": a controller alone
-     * can accept it (the port has no on-screen keyboard). */
+     * can accept it (the port has no on-screen keyboard for it). A chalice glyph has one, and
+     * starts empty. */
+    const int glyph=param->max_length==CHALICE_GLYPH_LETTERS;
     const char *name=getenv("BB_USER_NAME");
-    const char *start=initial[0] ? initial : name && *name ? name : "Hunter";
-    if (!bbgpu_text_input_begin(start,prompt[0] ? prompt : "Text")) ime_complete(0,start);
+    const char *start=initial[0] || glyph ? initial : name && *name ? name : "Hunter";
+    printf("Runtime: ImeDialog type %u, at most %u letters\n",param->type,param->max_length);
+    if (!bbgpu_text_input_begin(start,prompt[0] ? prompt : "Text",glyph)) ime_complete(0,start);
     else printf("Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels\n");
     return 0;
 }

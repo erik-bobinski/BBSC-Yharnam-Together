@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "Arkadaşlar, çevrimdışıyken de sunucuda saklanır.",
  "Invite hunters or give them the team code, or begin alone.": "Avcıları davet et, onlara takım kodunu ver ya da tek başına başla.",
  "In a team": "Bir takımda",
- "Section": "Bölüm"
+ "Section": "Bölüm",
+ "Saves your progress and closes the game": "İlerlemeni kaydeder ve oyunu kapatır",
+ "Closes the game": "Oyunu kapatır"
 }

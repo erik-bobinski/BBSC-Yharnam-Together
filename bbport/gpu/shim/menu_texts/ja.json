@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "フレンドはオフラインの間もサーバーに保存されます。",
  "Invite hunters or give them the team code, or begin alone.": "狩人を招待するかチームコードを伝えましょう。一人でも始められます。",
  "In a team": "チーム参加中",
- "Section": "セクション"
+ "Section": "セクション",
+ "Saves your progress and closes the game": "進行状況をセーブしてゲームを終了します",
+ "Closes the game": "ゲームを終了します"
 }

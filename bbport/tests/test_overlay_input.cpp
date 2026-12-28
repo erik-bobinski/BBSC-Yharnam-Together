@@ -21,7 +21,7 @@ void ScreensWithButtonsTakeEvents() {
     // Every screen with something to choose that holds the game's input gets the events too, or
     // the player is stuck on it.
     for (const Screens s : {Screens{.menu = true}, Screens{.quit = true}, Screens{.team = true},
-                            Screens{.map = true}, Screens{.travel = true}}) {
+                            Screens{.map = true}, Screens{.travel = true}, Screens{.glyph = true}}) {
         assert(HoldsGame(s));
         assert(TakesEvents(s));
     }
@@ -45,7 +45,7 @@ void NothingOpenLeavesTheGame() {
 // reached them. It comes on whenever a screen that takes the events has a text box focused.
 void TextBoxesTakeTypingOnEveryScreenThatTakesEvents() {
     for (const Screens s : {Screens{.menu = true}, Screens{.quit = true}, Screens{.team = true},
-                            Screens{.map = true}, Screens{.travel = true}}) {
+                            Screens{.map = true}, Screens{.travel = true}, Screens{.glyph = true}}) {
         assert(WantsTextInput(s, true));
         assert(!WantsTextInput(s, false)); // no box focused: no text input (no IME over the game)
     }

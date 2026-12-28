@@ -582,5 +582,7 @@
  "Friends are kept on the server, also while they are away.": "เพื่อนจะถูกเก็บไว้บนเซิร์ฟเวอร์ แม้ตอนที่ไม่อยู่",
  "Invite hunters or give them the team code, or begin alone.": "เชิญนักล่า บอกรหัสทีม หรือเริ่มคนเดียว",
  "In a team": "อยู่ในทีม",
- "Section": "ส่วน"
+ "Section": "ส่วน",
+ "Saves your progress and closes the game": "บันทึกความคืบหน้าและปิดเกม",
+ "Closes the game": "ปิดเกม"
 }

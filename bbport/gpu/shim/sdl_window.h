@@ -32,8 +32,9 @@ public:
     bool IsFocused() const { return input_focused.load(std::memory_order_relaxed); }
     /// Processes pending window events. Returns false once the user closed the window.
     bool PollEvents();
-    /// Keyboard text entry for the system IME dialog; typed text shows in the title bar.
-    void BeginTextInput(const std::string& initial, const std::string& prompt);
+    /// Keyboard text entry for the system IME dialog; typed text shows in the title bar. A chalice
+    /// glyph has a screen of its own (BbOverlay::BeginGlyph).
+    void BeginTextInput(const std::string& initial, const std::string& prompt, bool glyph);
     /// 0 while typing, 1 confirmed (Enter), 2 cancelled (Escape); text is UTF-8.
     int PollTextInput(std::string& text);
     /// The display under the window has HDR switched on (SDL's view: Windows HDR on, a Wayland
@@ -61,6 +62,7 @@ private:
     std::atomic<bool> is_open{true};
     std::mutex text_mutex;
     bool text_requested{}, text_active{};
+    bool text_glyph{}, glyph_open{}; ///< a glyph is asked for; its screen is up
     int text_state{};
     std::string text, text_prompt, base_title;
     void UpdateTextTitle();
