@@ -77,6 +77,8 @@ BUNDLED COMPONENTS (licenses in the licenses folder)
   NVIDIA DLSS (nvngx_dlss.dll)        NVIDIA's DLSS license; bbport_dlss.dll is adapted from
                                       IFreemz/shadPS4-Bloodborne-DLSS-FSR (MIT)
   AMD FidelityFX SDK (FSR 3.1, FSR 4) MIT, with FireBurn's FSR-Vulkan port (MIT)
+  FSR 4 shader files                  made with dxil-spirv (Hans-Kristian Arntzen, MIT) from what
+                                      FireBurn/Q2RTX carries
   PkgTool (maxton/LibOrbisPkg v0.2)   LGPL-3.0, unmodified, bin\pkgtool
   ReShade 6.8.0 (crosire)             BSD-3-Clause, unmodified, bin\reshade; effects by CeeJay.dk
                                       (SweetFX, MIT), AMD (FidelityFX CAS, MIT) and

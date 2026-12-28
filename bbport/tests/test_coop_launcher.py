@@ -2,6 +2,7 @@
 tools\\setup.ps1 did (Kaniel 2026-10-13: one setup .exe, no bat files, the launcher finds the game)."""
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -1179,7 +1180,10 @@ class UpdateTests(unittest.TestCase):
                     continue  # the launcher's older texts carry their Russian beside them in the code
                 self.assertTrue(table.get(text), f'{language}: {text}')
                 self.assertEqual(table[text].count('{}'), text.count('{}'), f'{language}: {text}')
-        self.assertIn("RADMIN_GUIDE = 'https://bloodborne.seamlesscoop.dev/docs/radmin'", source)
+        # Our own guide, at the README's heading for it (2026-12-27: the original project's site).
+        guide = re.search(r"CONNECT_GUIDE = '([^']+)'", source).group(1)
+        self.assertTrue(guide.startswith('https://github.com/erik-bobinski/syans-Better-Co-op#'), guide)
+        self.assertNotIn('seamlesscoop.dev', source)
         docs = Path(__file__).resolve().parents[2] / 'website' / 'src' / 'content' / 'docs.ts'
         if docs.exists():
             self.assertIn('slug: "radmin"', docs.read_text(encoding='utf-8'), 'the page the help links to')
