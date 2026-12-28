@@ -292,6 +292,24 @@ ObliqueView ViewOf(int view);
 /// A world spot's (u, w) and its nearness to the viewer in an oblique view.
 std::array<float, 3> ToView(const ObliqueView& view, float x, float y, float z);
 
+/// The heights an area's picture shows (its storeys' tops, metres): all 0 when it has none.
+struct Heights {
+    float low = 0, high = 0, mean = 0;
+};
+Heights HeightsOf(const Chart& chart);
+/// Where the ground seen at a spot goes when it is `rise` metres higher, along the line of sight:
+/// the (x, z) to add, so that it is still seen there.
+std::array<float, 2> AlongSight(float rise, float yaw, float pitch);
+/// Several areas seen from an angle together: how wide and tall they are in the view (metres), and
+/// the spot at height 0 seen in their middle.
+struct Box {
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0;
+};
+struct Seen {
+    float width = 0, height = 0, x = 0, z = 0;
+};
+Seen SeenFrom(std::span<const Box> boxes, float yaw, float pitch);
+
 /// Kaniel 2026-10-19 ("an opt in option to view rendered in real time 3d map"): an area's models
 /// thinned for drawing live: their corners merged on a grid of `cell` metres (each merged corner
 /// at the average of its own, in their average colour: the texture's, blended, in the baked

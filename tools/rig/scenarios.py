@@ -5674,12 +5674,11 @@ SCENARIOS["boss-tempo-party"] = {
 }
 
 # Kaniel's play test 2026-11-03: a guest who had just joined could not level up at the Doll again
-# until it left the Dream (6700, her level-up flag, stayed on after her talk), and the host's level
-# up made the guests kneel (72100100-72100102, her blessing steps, followed as the host's story
-# steps). Her talk (m21_00 t210304): "Level Up" opens the menu and sets 6700 only while 6700 is
-# off; the menu closed, her words, 72100100 on, her blessing events (12100112/12100113) set
-# 72100101/72100102, the kneel, her talk's end, 72100100 off. 6700 going on is the proof her menu
-# opened; on a guest, so is "c17" in its talk answers.
+# until it left the Dream, and the host's level up made the guests kneel (72100100-72100102, her
+# blessing steps, followed as the host's story steps). Her talk (m21_00 t210304): the first "Level
+# Up" shows what it does in a message ("c17") and sets 6700, a later one shows none; then her words,
+# 72100100 on, her blessing events (12100112/12100113) set 72100101/72100102, the kneel, the
+# level-up menu ("c31" in a guest's talk answers), closed, 72100100 off.
 DOLL_LEVEL_UP = 6700
 DOLL_BLESSING = 72100100
 DOLL_FLAGS = f"flags {DOLL_LEVEL_UP} {DOLL_BLESSING} 72100101 72100102"
@@ -5687,16 +5686,26 @@ DOLL_FLAGS = f"flags {DOLL_LEVEL_UP} {DOLL_BLESSING} 72100101 72100102"
 # X takes Level Up.
 OPEN_DOLL_MENU = [f"approach {DOLL} 1.0 0 1.5708", "wait 2", "press cross 200", "wait 24",
                   "press cross 200", "wait 8", "press cross 200", "wait 3", DOLL_FLAGS]
+# Once she has shown her message no X is for it: it would raise a stat on the page that opens by itself.
+OPEN_DOLL_MENU_AGAIN = [f"approach {DOLL} 1.0 0 1.5708", "wait 2", "press cross 200", "wait 24",
+                        "press cross 200", "wait 25", DOLL_FLAGS]
 LEAVE_THE_DOLL = ["press circle 200", "wait 2", "press circle 200", "wait 2", "press circle 200",
                   "wait 4", "expect-walks 2 10"]
-# The menu closed (X), her words and blessing over, her talk ended by walking 6 m away; back at
-# her, Level Up again, its menu closed and her talk ended the same way.
+# The message closed (X), her words, the menu and her blessing over, her talk ended by walking 6 m
+# away; back at her, Level Up again, its menu closed and her talk ended the same way.
 WALK_AWAY_AND_BACK = ["wait 3", "press cross 200", "wait 15", DOLL_FLAGS, *LEAVE_THE_DOLL,
-                      f"approach {DOLL} 6.0 0 1.5708", "wait 5", DOLL_FLAGS, *OPEN_DOLL_MENU,
-                      "wait 3", "press cross 200", "wait 15", DOLL_FLAGS, *LEAVE_THE_DOLL]
+                      f"approach {DOLL} 6.0 0 1.5708", "wait 5", DOLL_FLAGS, *OPEN_DOLL_MENU_AGAIN,
+                      *LEAVE_THE_DOLL]
+# She speaks only to a player with Insight, in a world that is so far: a new character finds "An abandoned
+# doll", a message ("c17") that is no menu.
+WAKE_THE_DOLL = [*(f"set-flag {flag} 0" for flag in (1000, 1001, 1003)),
+                 *(f"set-flag {flag} 1" for flag in (1002, 6600, 9401, 9403, 9404, 9462, 12100105,
+                                                     72100110, 72100111, 72100112)),
+                 *["add-effect 4680"] * 3]
 TEAM_HOST = ["team-create", "team-invite rig_guest", "team-wait 2", "team-start", START, "godmode",
              "wait-session 2 300"]
 TEAM_GUEST = ["team-accept", "team-ready", START, "godmode", "wait-session 2 300"]
+DOLL_HOST, DOLL_GUEST = [*TEAM_HOST, *WAKE_THE_DOLL], [*TEAM_GUEST, *WAKE_THE_DOLL]
 # Another player's blessing steps never in this game, nor the kneel they bring.
 NO_BLESSING_HERE = [r"the host's story steps followed here[^\n]* -?7210010[0-2]\b",
                     r"autoplay flags \(map 0x15000000\):[^\n]* 7210010[0-2]=1"]
@@ -5705,15 +5714,15 @@ SCENARIOS["doll-walk-guest"] = {
     "about": "a guest levels up at the Doll with the host in the Dream, walks 6 m away, comes "
              "back and levels up again: her menu opens both times",
     "roles": {
-        "host": [*TEAM_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
+        "host": [*DOLL_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
                  "sync dw-here", "sync dw-done", "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dw-here",
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dw-here",
                   "wait 3", *OPEN_DOLL_MENU, *WALK_AWAY_AND_BACK, "sync dw-done",
                   "expect-session 2"],
     },
     "syncs": {sync: {"chapter": "doll-walk-guest", "roles": ["host", "guest"]}
               for sync in ("dw-here", "dw-done")},
-    "expect": {"guest": [r"c17x[\s\S]*c17x", r"autoplay: walked[\s\S]*autoplay: walked"]},
+    "expect": {"guest": [r"c31x[\s\S]*c31x", r"autoplay: walked[\s\S]*autoplay: walked"]},
     "forbid": {"host": SESSION_HOLDS, "guest": SESSION_HOLDS},
     "timeout": 420,
 }
@@ -5721,14 +5730,14 @@ SCENARIOS["doll-walk-alone"] = {
     "about": "a guest alone in the Dream (the host in Central Yharnam) levels up, walks 6 m away, "
              "comes back and levels up again: her menu opens both times",
     "roles": {
-        "host": [*TEAM_HOST, "wait 5", "sync da-here", "sync da-done", "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync da-here",
+        "host": [*DOLL_HOST, "wait 5", "sync da-here", "sync da-done", "expect-session 2"],
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync da-here",
                   "wait 3", *OPEN_DOLL_MENU, *WALK_AWAY_AND_BACK, "sync da-done",
                   "expect-session 2"],
     },
     "syncs": {sync: {"chapter": "doll-walk-alone", "roles": ["host", "guest"]}
               for sync in ("da-here", "da-done")},
-    "expect": {"guest": [r"c17x[\s\S]*c17x", r"autoplay: walked[\s\S]*autoplay: walked"]},
+    "expect": {"guest": [r"c31x[\s\S]*c31x", r"autoplay: walked[\s\S]*autoplay: walked"]},
     "forbid": {"host": SESSION_HOLDS, "guest": SESSION_HOLDS},
     "timeout": 420,
 }
@@ -5736,17 +5745,17 @@ SCENARIOS["doll-walk-host"] = {
     "about": "the host levels up with a team guest in the Dream, walks 6 m away, comes back and "
              "levels up again; the guest takes none of her blessing steps and does not kneel",
     "roles": {
-        "host": [*TEAM_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
+        "host": [*DOLL_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
                  "sync dh2-here", *OPEN_DOLL_MENU, *WALK_AWAY_AND_BACK, "sync dh2-done",
                  "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dh2-here",
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dh2-here",
                   *[step for _ in range(40) for step in ("wait 3", DOLL_FLAGS)],
                   "expect-walks 2 10", "sync dh2-done", "expect-session 2"],
     },
     "syncs": {sync: {"chapter": "doll-walk-host", "roles": ["host", "guest"]}
               for sync in ("dh2-here", "dh2-done")},
-    # Her menu opened again: 6700 off once her talk was over, on with the second Level Up.
-    "expect": {"host": [r"6700=1[\s\S]*6700=0[\s\S]*6700=1",
+    # Her menu opened again: her blessing on, off as her talk was over, on with the second Level Up.
+    "expect": {"host": [r"72100100=1[\s\S]*72100100=0[\s\S]*72100100=1",
                         r"autoplay: walked[\s\S]*autoplay: walked"],
                "guest": [r"autoplay: walked"]},
     "forbid": {"host": SESSION_HOLDS, "guest": [*SESSION_HOLDS, *NO_BLESSING_HERE]},
@@ -5756,12 +5765,12 @@ SCENARIOS["doll-level-up-host"] = {
     "about": "the host levels up at the Doll with a team guest in the Dream: the guest takes none "
              "of her blessing steps, does not kneel and walks away",
     "roles": {
-        "host": [*TEAM_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
+        "host": [*DOLL_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
                  "sync dh-here", *OPEN_DOLL_MENU, f"expect-flag {DOLL_LEVEL_UP} 1",
                  "sync dh-closing", "press cross 200", f"wait-flag {DOLL_BLESSING} 1 20",
                  DOLL_FLAGS, "wait 3", DOLL_FLAGS, "wait 12", DOLL_FLAGS, *LEAVE_THE_DOLL,
                  "sync dh-checked", "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dh-here",
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dh-here",
                   "sync dh-closing", *[step for _ in range(8) for step in ("wait 2", DOLL_FLAGS)],
                   f"expect-flag {DOLL_BLESSING} 0", "expect-flag 72100101 0",
                   "expect-flag 72100102 0", "expect-walks 2 10", "sync dh-checked",
@@ -6199,21 +6208,21 @@ SCENARIOS["ludwig-retry-mid-change"] = _ludwig_retry("ludwig-retry-mid-change",
 
 # Discord 2026-11-06 (1.4.0, Moab): backing out of the Doll's level up with Circle left the player
 # kneeling for good. m21_00 12100112 stands the player up once 72100100 is off again, at the
-# earliest 54 frames after its kneel (72100101 on), and only while 6700 is on; 6700 was cleared
-# the frame 72100100 went off, so a level-up screen closed inside those 54 frames skipped the
-# stand-up. Circle from 0.4 s after the kneel, four times: the first that the level-up screen
+# earliest 54 frames after its kneel (72100101 on), and only while 6700 is on; 6700 was then cleared
+# the frame 72100100 went off (never now), so a level-up screen closed inside those 54 frames
+# skipped the stand-up. Circle from 0.4 s after the kneel, four times: the first that the level-up screen
 # takes closes it.
 QUICK_BACK = [step for _ in range(4) for step in ("wait 0.4", "press circle 150")]
 SCENARIOS["doll-level-up-quick-back"] = {
     "about": "the host opens the Doll's level up with a team guest in the Dream and backs out of "
              "it with Circle at once: it stands up and walks away",
     "roles": {
-        "host": [*TEAM_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
+        "host": [*DOLL_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
                  "sync dq-here", *OPEN_DOLL_MENU, "press cross 200", "wait-flag 72100101 1 20",
                  *QUICK_BACK, DOLL_FLAGS, f"wait-flag {DOLL_BLESSING} 0 15",
                  "wait-flag 72100101 0 15", DOLL_FLAGS, *LEAVE_THE_DOLL, "sync dq-done",
                  "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dq-here",
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dq-here",
                   "sync dq-done", "expect-walks 2 10", "expect-session 2"],
     },
     "syncs": {sync: {"chapter": "doll-level-up-quick-back", "roles": ["host", "guest"]}
@@ -6227,11 +6236,11 @@ SCENARIOS["doll-hit-during-level-up"] = {
     "about": "a team guest hits the Doll while the host is in her level up: the host leaves her "
              "and walks away",
     "roles": {
-        "host": [*TEAM_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
+        "host": [*DOLL_HOST, f"travel {HUNTERS_DREAM}", "wait-members 2 120", "wait 3",
                  "sync dx-here", *OPEN_DOLL_MENU, "press cross 200", "wait-flag 72100101 1 20",
                  "wait 4", DOLL_FLAGS, "sync dx-open", "sync dx-hit", "wait 3", DOLL_FLAGS,
                  *LEAVE_THE_DOLL, DOLL_FLAGS, "sync dx-done", "expect-session 2"],
-        "guest": [*TEAM_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dx-here",
+        "guest": [*DOLL_GUEST, "wait 5", f"travel {HUNTERS_DREAM}", "wait 8", "sync dx-here",
                   "sync dx-open", f"hit {DOLL} 20", "sync dx-hit", "sync dx-done",
                   "expect-session 2"],
     },

@@ -1157,12 +1157,12 @@ std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s
 // hosted (or played alone) and the lamp's map loaded, the event took it to the Dream at once
 // (2026-12-26: 73 minutes after the guest's trip). A trip still under way has its flag off by then.
 std::vector<s32> LampTripsLeftOn(const std::function<bool(s32)>& on);
-// Kaniel's playtest 2026-10-25: right after the team connected nobody could level up at the
-// Doll. Her talk (m21_00 t210304) sets 6700 as her level-up menu opens and plays only her words
-// while it is on; the team's world held the host's 6700 on and put it in every save. No talk is
-// open while a map loads, so a 6700 on then is stuck: cleared as the map loads (in a party).
+// The Doll's talk (m21_00 t210304) says once what "Channel Blood Echoes" does ("Use Blood Echoes to
+// raise stats and level-up.") and sets 6700 then: the player has read it. Each player's own. It was
+// taken for "her level-up in use, no menu while it is on" and cleared after each level up and on
+// each load, so the message came every time (2026-12-27). Either way her talk goes on to the same
+// blessing and menu (rig: guest and host, twice in a visit and after a load, 6700 on).
 constexpr s32 DollLevelUpFlag = 6700;
-bool ClearsDollLevelUpFlag(bool party_configured, bool flag_on);
 // Her blessing (72100100, each game's own): in a session a game's own kneel and turn (m21_00
 // 12100112's 72100101, 12100113's 72100102) come back as the other player's set message, which
 // keeps each game's own flags (KeepLocalFlagsFromOthers). Such a step goes through while this
@@ -1170,36 +1170,6 @@ bool ClearsDollLevelUpFlag(bool party_configured, bool flag_on);
 // off does not (it made every player kneel, Kaniel 2026-11-03).
 constexpr s32 DollBlessingFlag = 72100100;
 bool TakesDollBlessingStep(s32 flag, bool sent_on, bool own_blessing_on);
-// Kaniel 2026-11-03: a second "Level Up" in the same Dream visit opened no menu: her talk sets
-// 6700 as her level-up menu opens and skips the menu while it is on, and in the co-op mode nothing
-// cleared it before the next map load (rig: a lone player too). Tick (each frame) says when to
-// clear it: her blessing over, this game's own 72100100 off again after it was on, 6700 still on.
-// Not before her blessing's steps are off too (`steps_on`: 72100101 or 72100102). m21_00 12100112
-// stands the player up only once 72100100 is off, up to 54 frames after the kneel, and plays the
-// player's animations only while 6700 is on (OWN_ANIMATION_EVENTS in party_boss_events.py); it
-// clears 72100101 after the stand-up. 6700 cleared with 72100100 skipped the stand-up and left
-// the player kneeling for good (Discord 2026-11-06, 1.4.0: her level up closed with Circle).
-class DollLevelUpClear {
-public:
-    bool Tick(bool coop_mode, bool level_up_on, bool blessing_on, bool steps_on) {
-        if (!coop_mode) {
-            blessing_seen = false;
-            return false;
-        }
-        if (blessing_on) {
-            blessing_seen = true;
-            return false;
-        }
-        if (!blessing_seen || steps_on) {
-            return false;
-        }
-        blessing_seen = false;
-        return level_up_on;
-    }
-
-private:
-    bool blessing_seen = false;
-};
 // Discord 2026-11-06: a teammate's hit on the Doll while a player was in her level up left that
 // player kneeling for good. The hit ends her talk where it stands, so its "72100100 off" never
 // runs (rig doll-hit-during-level-up: 72100100, 72100101 and 72100102 stayed on) and m21_00
@@ -2312,6 +2282,42 @@ public:
 private:
     u32 map = 0;
     std::map<u32, CharacterShown> near_states;
+};
+
+// The host's states without the switches its game made by itself in a chalice dungeon: there the
+// game switches off whatever stands in a room its player does not see, so a copy off beside the
+// host, a wall between them, says nothing of its story. Followed, a guest alone in another room had
+// its enemies and its boss switched off (2026-12-27: a boss came 19 s after its fight had begun).
+// The events of a dungeon run in every game by themselves.
+bool IsChaliceDungeon(u32 map);
+std::vector<CharacterShown> WithoutRoomSwitches(u32 map, std::vector<CharacterShown> host);
+
+// What this member's own world switched on while the host was far away or on another map: an ambush
+// a guest woke alone. HostNearStates keeps how it was as the host last passed by (off, before the
+// ambush), and the guest's was switched off again (2026-12-27: a trap's enemies, gone until the
+// host came). It stays this member's own until the host's copy is on too, it dies, or its own world
+// switches it off. Never one the host's story removed (the +0x28 byte), nor one switched off here to
+// match the host, nor what a load's own story switches while it sets the map up (`settled`).
+class WokenAlone {
+public:
+    // Each look: the host's post as it came (none: it is not on this map), this member's characters
+    // as they are now; `visit_ms`: this world's load.
+    void Look(u32 map, s64 visit_ms, bool settled, std::span<const CharacterShown> host,
+              std::span<const CharacterSwitch> mine);
+    // The co-op code wrote this member's switch: not its own world's doing.
+    void Wrote(u32 handle, bool disabled);
+    // `states` (the host's) without the characters that are this member's own.
+    std::vector<CharacterShown> Without(std::vector<CharacterShown> states) const;
+    bool Holds(u32 handle) const {
+        return woken.contains(handle);
+    }
+
+private:
+    u32 map = 0;
+    s64 visit = 0;
+    std::map<u32, bool> off;          // off by its own world's doing at the last look
+    std::unordered_set<u32> ours_off; // switched off by the co-op code
+    std::unordered_set<u32> woken;
 };
 
 // The kill board's answer names who posted each change ("<handle> <0|1> <member>").
@@ -4513,9 +4519,11 @@ bool HandsOutBoss(std::optional<u8> npc_type, bool boss_sized);
 class BossRunnerPick {
 public:
     // The member whose game runs the boss `handle` at `boss` on `map` now, "" for the game's own
-    // (the map's enemy owner, `owner`).
+    // (the map's enemy owner, `owner`). `owner_off`: the owner's copy of the boss is switched off,
+    // so however near it is (behind a wall) its game runs nothing: whoever is in the arena does.
     std::string Tick(u32 map, u32 handle, const LampPosition& boss,
-                     std::span<const MemberVitals> board, std::string_view owner = {});
+                     std::span<const MemberVitals> board, std::string_view owner = {},
+                     bool owner_off = false);
     const std::string& Last() const {
         return current;
     }

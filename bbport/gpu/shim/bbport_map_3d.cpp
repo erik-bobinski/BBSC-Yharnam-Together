@@ -48,7 +48,7 @@ struct Target {
 struct Mesh {
     Buffer positions, colors, indices;
     std::uint32_t index_count = 0;
-    float dx = 0, dz = 0;
+    float dx = 0, dy = 0, dz = 0;
     // Kaniel 2026-10-19 ("it looks much worse"): the area's map picture and its tops, copied in by
     // the first Draw after the upload.
     Target picture, tops;
@@ -373,13 +373,14 @@ bool Init(const Vulkan::Instance& vulkan) {
 }
 
 void Upload(std::uint32_t map, const std::shared_ptr<const BbMapArt::AreaMesh>& mesh,
-            const std::shared_ptr<const BbMapArt::Chart>& chart, float dx, float dz) {
+            const std::shared_ptr<const BbMapArt::Chart>& chart, float dx, float dy, float dz) {
     if (instance == nullptr || !MakePipeline() || !mesh || mesh->indices.empty() || !chart ||
         chart->storeys.width <= 0 || meshes.contains(map)) {
         return;
     }
     Mesh made;
     made.dx = dx;
+    made.dy = dy;
     made.dz = dz;
     made.index_count = static_cast<std::uint32_t>(mesh->indices.size());
     if (!MakeBuffer(made.positions, mesh->positions.data(), mesh->positions.size() * 4,
@@ -553,7 +554,7 @@ void Draw(vk::CommandBuffer cmdbuf) {
     const float c = std::cos(camera.yaw), s = std::sin(camera.yaw);
     for (const auto& [map, mesh] : meshes) {
         const PushConstants push{
-            {camera.cx, camera.cy, camera.cz, camera.zoom},
+            {camera.cx, camera.cy - mesh.dy, camera.cz, camera.zoom},
             {c, s, std::sin(camera.pitch), std::cos(camera.pitch)},
             {float(width) * 0.5f, float(height) * 0.5f, mesh.dx, mesh.dz},
             {mesh.chart[0], mesh.chart[1], mesh.chart[2], mesh.chart[3]},

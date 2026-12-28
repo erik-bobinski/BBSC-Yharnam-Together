@@ -936,6 +936,20 @@ std::mutex boss_claims_mutex;
 BossClaims boss_claims;
 bool IsBossSized(u64 character); // below, with the characters shown like the host
 
+// See WokenAlone; and the characters switched off in the host's own game, by its last post on this
+// map. The game's thread.
+WokenAlone woken_alone;
+std::unordered_set<u32> off_at_the_host;
+
+// The game's own switch of a character, written by the co-op code.
+bool SwitchHere(u64 character, bool disabled) {
+    if (!Coop::SetCharacterDisabled(character, disabled)) {
+        return false;
+    }
+    woken_alone.Wrote(ReadValue<u32>(character, 0x08), disabled);
+    return true;
+}
+
 // The character's NpcParam npcType ([vtable +0x168 (character) +8] is its row, see
 // GiveMemberKillDrop), if it reads.
 std::optional<u8> NpcTypeOf(u64 character) {
@@ -976,8 +990,13 @@ std::string BossRunnerOf(u64 character) {
         std::scoped_lock lock{enemy_owner_mutex};
         owner = enemy_owner_member;
     }
+    // Off in the owner's game (behind a wall, in a chalice dungeon): it runs nothing there.
+    const bool owner_off =
+        CurrentEnemyRole() == EnemyRole::Owner
+            ? IsCharacterDisabled(character)
+            : off_at_the_host.contains(handle) && !owner.empty() && owner == TeamSessionHost();
     const std::string runner =
-        boss_runners[handle].Tick(PlayingMap(), handle, *at, view.board.members, owner);
+        boss_runners[handle].Tick(PlayingMap(), handle, *at, view.board.members, owner, owner_off);
     NoteBossIndex(index, runner, SteadyMilliseconds());
     // Ours to run, awake and alive: claimed on the board (see ClaimsBoss).
     const u64 control = ReadValue<u64>(character, 0x18);
@@ -2523,8 +2542,7 @@ void SwitchOffWhatALoneGuestKeepsLoaded(u32 map, std::span<const u64> characters
         const bool hidden = ReadValue<u8>(character, 0x28) != 0;
         const u32 handle = ReadValue<u32>(character, 0x08);
         if (const auto it = switched.find(character); it != switched.end()) {
-            if (LoneGuestSwitchesBackOn(lone_guest, hidden) &&
-                SetCharacterDisabled(character, false)) {
+            if (LoneGuestSwitchesBackOn(lone_guest, hidden) && SwitchHere(character, false)) {
                 switched.erase(it);
                 on += fmt::format(" {:#x}", handle);
             }
@@ -2532,7 +2550,7 @@ void SwitchOffWhatALoneGuestKeepsLoaded(u32 map, std::span<const u64> characters
         }
         if (LoneGuestSwitchesOff(lone_guest, hidden, IsCharacterDisabled(character),
                                  ReadValue<s32>(control, 0x14), ReadValue<s32>(control, 0x10)) &&
-            SetCharacterDisabled(character, true)) {
+            SwitchHere(character, true)) {
             switched.emplace(character, handle);
             off += fmt::format(" {:#x}", handle);
         }
@@ -3100,7 +3118,7 @@ void UndoGuestChangesOnMapChange(u32 map, std::span<const u64> characters) {
     size_t switched_on = 0;
     for (const CharacterSwitch& change : UndoneOnMapChange(guest_switched_off, mine)) {
         const auto at = std::ranges::find(mine, change.handle, &CharacterSwitch::handle);
-        switched_on += SetCharacterDisabled(pointers[at - mine.begin()], false) ? 1 : 0;
+        switched_on += SwitchHere(pointers[at - mine.begin()], false) ? 1 : 0;
     }
     if (shown + switched_on > 0) {
         LOG_INFO(Debug,
@@ -3160,7 +3178,7 @@ void SwitchCharactersLikeTheHost(u32 map, std::span<const u64> characters,
              SwitchedLikeTheHost(host, mine, switched_off, kill_hidden, off_for_good), switched_off,
              SteadyMilliseconds())) {
         const auto at = std::ranges::find(mine, change.handle, &CharacterSwitch::handle);
-        if (!SetCharacterDisabled(pointers[at - mine.begin()], change.disabled)) {
+        if (!SwitchHere(pointers[at - mine.begin()], change.disabled)) {
             continue;
         }
         if (change.disabled) {
@@ -3250,13 +3268,13 @@ void HoldStoryRemovals(u32 map, std::span<const u64> characters,
     const StoryHoldStep step = removals.Step(map, world_loaded_ms.load(), now, seen);
     std::string which;
     for (const u32 handle : step.hold) {
-        if (SetCharacterDisabled(pointers[handle], true)) {
+        if (SwitchHere(pointers[handle], true)) {
             removals.Held(handle, now);
             which += fmt::format(" {:#x}", handle);
         }
     }
     for (const u32 handle : step.release) {
-        SetCharacterDisabled(pointers[handle], false);
+        SwitchHere(pointers[handle], false);
         which += fmt::format(" +{:#x}", handle);
     }
     for (const u32 handle : step.hand_over) {
@@ -3265,7 +3283,7 @@ void HoldStoryRemovals(u32 map, std::span<const u64> characters,
         if (guest_hidden_here.contains(handle) || guest_switched_off.contains(handle)) {
             guest_switched_off.insert(handle);
         } else {
-            SetCharacterDisabled(pointers[handle], false);
+            SwitchHere(pointers[handle], false);
         }
         which += fmt::format(" ={:#x}", handle);
     }
@@ -3390,7 +3408,7 @@ void ShowCharactersLikeTheHost(u32 map, std::span<const u64> characters,
                 guest_hidden_here.erase(handle);
             }
             if (std::ranges::find(restore.switch_on, handle) != restore.switch_on.end() &&
-                SetCharacterDisabled(own_pointers[index], false)) {
+                SwitchHere(own_pointers[index], false)) {
                 guest_switched_off.erase(handle);
             }
         }
@@ -3420,17 +3438,34 @@ void ShowFollowingTheHost(u32 map, std::span<const u64> characters,
     const std::optional<MemberMapState> host = HostShownNow();
     // What the host's world had near the host stands once it moves away (see HostNearStates).
     static HostNearStates host_near;
+    off_at_the_host.clear();
     if (!InPartySession()) {
         host_near = {};
-    }
-    if (!InPartySession() || !host || host->map != map) {
+        woken_alone = {};
         return;
     }
-    const auto posted = DecodeShownCharacters(host->bits);
+    const auto posted = host && host->map == map ? DecodeShownCharacters(host->bits) : std::nullopt;
+    std::vector<CharacterSwitch> switches;
+    switches.reserve(characters.size());
+    for (const u64 character : characters) {
+        switches.push_back({ReadValue<u32>(character, 0x08), IsCharacterDisabled(character),
+                            DeadInItsWorld(character)});
+    }
+    const s64 visit_ms = world_loaded_ms.load();
+    woken_alone.Look(map, visit_ms, PostsShownState(SteadyMilliseconds(), visit_ms),
+                     posted ? std::span<const CharacterShown>{*posted}
+                            : std::span<const CharacterShown>{},
+                     switches);
     if (!posted) {
         return;
     }
-    const std::vector<CharacterShown> hosts = host_near.Fill(map, *posted);
+    for (const CharacterShown& character : *posted) {
+        if (character.disabled) {
+            off_at_the_host.insert(character.handle);
+        }
+    }
+    const std::vector<CharacterShown> hosts =
+        woken_alone.Without(host_near.Fill(map, WithoutRoomSwitches(map, *posted)));
     TraceShownInputs(hosts, mine, kill_hidden, hidden_here);
     size_t hid = 0;
     size_t showed = 0;

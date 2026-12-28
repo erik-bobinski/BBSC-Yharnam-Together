@@ -476,6 +476,66 @@ class ChaliceBossesUnlockEachPlayersShop(unittest.TestCase):
         self.assertEqual(parameters_of(patched, 12906824), [(1, 4, 0, 4), (2, 0, 4, 4)])
 
 
+class AnOpenGateHasNoButton(unittest.TestCase):
+    """2026-12-27: the host had opened a chalice gate that opens from one side only while the guest
+    was elsewhere. In the guest's game it stood open and still offered "Open Door" on its far side
+    ("Does not open from this side."), until pressed once. m29 event 12900174 waits for the button
+    or for the gate's object act in this very game; the gate's "open" flag it asks only at its
+    start."""
+
+    CHALICE = 'm29.emevd.dcx'
+    GATE = [(1003, 101, bytes(8)), (1000, 4, bytes(4)), (1014, 0, b''), (2000, 2, bytes(4)),
+            (3, 24, struct.pack('<Bxxxii', 1, 7011, -1)), (5, 2, struct.pack('<Bxxxi', 2, 0)),
+            (0, 0, struct.pack('<BBBx', 0xFF, 1, 1)), (0, 0, struct.pack('<BBBx', 0xFF, 1, 2)),
+            (0, 0, struct.pack('<BBBx', 0, 1, 0xFF)), (1000, 107, struct.pack('<BBBx', 1, 1, 1)),
+            (1000, 4, bytes(4)), (1014, 1, b''),
+            (2007, 1, struct.pack('<iHHif', 10010161, 1, 1, -1, 3.0)), (1000, 4, b'\1\0\0\0')]
+    STARTS = [(4, 8, 0, 4), (5, 4, 4, 4), (0, 4, 8, 4)]
+    OTHER = [(2003, 2, struct.pack('<iBxxx', 0, 1))]
+
+    def setUp(self):
+        self.edits: list = []
+        self.original = build_emevd({12900163: self.OTHER, 12900174: self.GATE,
+                                     12900175: self.OTHER},
+                                    {12900163: [(0, 0, 4, 4)], 12900174: self.STARTS,
+                                     12900175: [(0, 0, 8, 4)]})
+        self.patched, self.count = tool.end_prompts_of_open_gates(
+            self.original, tool.ONE_SIDED_GATE_EVENTS[self.CHALICE], self.edits)
+
+    def test_the_open_flag_ends_the_wait(self):
+        self.assertEqual(self.count, 1)
+        events = read_events(self.patched)
+        flag_is_on = (3, 0, struct.pack('<BBBxi', 0xFF, 1, 0, 0))
+        self.assertEqual(events[12900174], self.GATE[:6] + [flag_is_on] + self.GATE[6:])
+        self.assertEqual(parameters_of(self.patched, 12900174), self.STARTS + [(6, 4, 8, 4)])
+
+    def test_other_events_stay(self):
+        for event in (12900163, 12900175):
+            self.assertEqual(read_events(self.patched)[event], self.OTHER)
+            self.assertEqual(parameters_of(self.patched, event),
+                             parameters_of(self.original, event))
+
+    def test_the_file_still_checks_out(self):
+        tool.validate(self.original, self.patched, self.edits, self.CHALICE)
+
+    def test_a_flag_from_elsewhere_is_refused(self):
+        self.edits[0]['parameters'] = [[4, 4, 4]]
+        with self.assertRaises(tool.EventPatchError):
+            tool.validate(self.original, self.patched, self.edits, self.CHALICE)
+
+    def test_another_event_is_refused(self):
+        with self.assertRaises(tool.EventPatchError):
+            tool.end_prompts_of_open_gates(
+                build_emevd({12900174: self.OTHER}, {12900174: [(0, 0, 4, 4)]}),
+                tool.ONE_SIDED_GATE_EVENTS[self.CHALICE])
+
+    def test_patching_twice_changes_nothing(self):
+        again, count = tool.end_prompts_of_open_gates(
+            self.patched, tool.ONE_SIDED_GATE_EVENTS[self.CHALICE])
+        self.assertEqual(count, 0)
+        self.assertEqual(again, self.patched)
+
+
 class ChaliceShopMessengersRiseForEachPlayersOwnShop(unittest.TestCase):
     """2026-12-26: after one player used the shop in a chalice dungeon's bath, its messengers rose
     and played their tune again and again. m29 12905235 (the messengers are its parameters) is the

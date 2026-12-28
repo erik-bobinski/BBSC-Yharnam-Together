@@ -2,9 +2,10 @@
 // The bug report's parts that need no game (F9, gpu/shim/bbport_glitch_report.h): its small
 // pictures (bbport_jpeg.h), what it leaves out of what a player sends (bbport_report_scrub.h), what
 // it kept from before the press (bbport_report_history.h, bbport_report_sound.h) and the event
-// flags (bbport_report_flags.h).
+// flags (bbport_report_flags.h) and the torn shapes (bbport_report_shapes.h).
 //   ninja -C out/gpu bug-report-test && out/gpu/bug-report-test.exe [folder for the pictures]
-// With a folder the pictures go there too, for a decoder to read (tests/test_bug_report.py).
+// With a folder the pictures go there too, for a decoder to read (tests/test_bug_report.py). With
+// "shapes" and a report's folder it prints that report's shapes.txt.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "bbport_report_flags.h"
 #include "bbport_report_history.h"
 #include "bbport_report_scrub.h"
+#include "bbport_report_shapes.h"
 #include "bbport_report_sound.h"
 
 namespace {
@@ -219,12 +221,73 @@ void Played(const char* folder) {
     }
 }
 
+/// A cloth of 20 by 20 squares of 2 cm, one corner of it 1.5 m too low: once only on the GPU, once in
+/// the game's memory too, once nowhere.
+void Shapes() {
+    namespace fs = std::filesystem;
+    constexpr uint32_t Side = 21, Stride = 20, Index = 0x9000, Vertex = 0x20000, Low = 5 * Side + 7;
+    const fs::path folder = fs::temp_directory_path() / "bbport-shapes-test";
+    std::vector<uint16_t> indices;
+    for (uint32_t y = 0; y + 1 < Side; ++y) {
+        for (uint32_t x = 0; x + 1 < Side; ++x) {
+            const auto at = uint16_t(y * Side + x);
+            for (const int add : {0, 1, int(Side), 1, int(Side) + 1, int(Side)}) {
+                indices.push_back(uint16_t(at + add));
+            }
+        }
+    }
+    const auto cloth = [&](bool torn) {
+        std::vector<char> bytes(Side * Side * Stride);
+        for (uint32_t i = 0; i < Side * Side; ++i) {
+            const float at[3] = {float(i % Side) * 0.02f, 1.5f - float(i / Side) * 0.02f - (torn && i == Low ? 1.5f : 0), 0};
+            std::memcpy(&bytes[i * Stride], at, sizeof(at));
+        }
+        return bytes;
+    };
+    const auto write = [&](const char* name, const std::vector<char>& vertices) {
+        // The vertices in two overlapping ranges, as a report's are.
+        std::ofstream file(folder / name, std::ios::binary);
+        const auto range = [&](uint64_t address, const void* data, uint64_t size) {
+            const uint64_t head[2] = {address, size};
+            file.write(reinterpret_cast<const char*>(head), sizeof(head));
+            file.write(static_cast<const char*>(data), std::streamsize(size));
+        };
+        range(Vertex + 4000, &vertices[4000], vertices.size() - 4000);
+        range(Index, indices.data(), indices.size() * 2);
+        range(Vertex, vertices.data(), 5000);
+    };
+    const auto report = [&](bool gpu, bool game) {
+        fs::create_directories(folder);
+        std::ofstream(folder / "draws.txt") << "draw 7 pass 4 vs 0a ps 0b indices " << indices.size()
+            << " instances 1\n  vb 0 0x20000 stride 20 records 441\n  vb 1 0x2000c stride 20 records 441\n"
+               "  ib 0x9000 count " << indices.size() << " bytes 2\n  tex 0x1 Bc7 4x4\n";
+        write("gpu.bin", cloth(gpu));
+        write("draws.bin", cloth(game));
+        return BbReport::TornShapes(folder);
+    };
+    Equal(report(false, false), "1 models looked at, 0 with torn triangles\n", "a whole cloth");
+    const std::string torn = "1 models looked at, 1 with torn triangles\n"
+                             "draw 7 pass 4 vs 0a ps 0b indices 2400 instances 1\n"
+                             "  6 of 800 triangles torn, up to 1.52 long, usual 0.028\n"
+                             "  corner 112 at 0.14 -0.1 0";
+    Equal(report(true, false), torn + ", in the game's memory 0.14 1.4 0\n", "torn on the GPU only");
+    Equal(report(true, true), torn + ", the same in the game's memory\n", "torn by the game itself");
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+    Equal(BbReport::TornShapes(folder), "0 models looked at, 0 with torn triangles\n", "no report");
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "shapes") == 0) {
+        std::fputs(BbReport::TornShapes(argv[2]).c_str(), stdout);
+        return 0;
+    }
     Pictures(argc > 1 ? argv[1] : nullptr);
     Played(argc > 1 ? argv[1] : nullptr);
     LeavesOut();
     Before();
     EventFlags();
+    Shapes();
     if (failures == 0) {
         std::printf("bug-report-test: ok\n");
     }

@@ -1617,10 +1617,6 @@ bool TakesDollBlessingStep(s32 flag, bool sent_on, bool own_blessing_on) {
     return !sent_on || own_blessing_on;
 }
 
-bool ClearsDollLevelUpFlag(bool party_configured, bool flag_on) {
-    return party_configured && flag_on;
-}
-
 std::vector<s32> LightRequestsToClear(u32 packed_map, const std::function<bool(s32)>& on) {
     const s32 map = static_cast<s32>((packed_map >> 24) & 0xFF) * 10 +
                     static_cast<s32>((packed_map >> 16) & 0xFF);
@@ -2679,6 +2675,66 @@ std::vector<CharacterShown> HostNearStates::Fill(u32 host_map,
         }
     }
     return filled;
+}
+
+bool IsChaliceDungeon(u32 map) {
+    return map >> 24 == 0x1D;
+}
+
+std::vector<CharacterShown> WithoutRoomSwitches(u32 map, std::vector<CharacterShown> host) {
+    if (IsChaliceDungeon(map)) {
+        std::erase_if(host, [](const CharacterShown& character) {
+            return character.disabled && !character.hidden && !character.dead;
+        });
+    }
+    return host;
+}
+
+void WokenAlone::Look(u32 now_map, s64 visit_ms, bool settled, std::span<const CharacterShown> host,
+                      std::span<const CharacterSwitch> mine) {
+    if (now_map != map || visit_ms != visit) {
+        map = now_map;
+        visit = visit_ms;
+        off.clear();
+        ours_off.clear();
+        woken.clear();
+    }
+    std::unordered_map<u32, const CharacterShown*> hosts;
+    for (const CharacterShown& character : host) {
+        hosts[character.handle] = &character;
+    }
+    for (const CharacterSwitch& character : mine) {
+        const auto seen = off.find(character.handle);
+        const bool woke = settled && seen != off.end() && seen->second && !character.disabled;
+        if (!character.disabled) {
+            ours_off.erase(character.handle);
+        }
+        off[character.handle] = character.disabled && !ours_off.contains(character.handle);
+        const auto at = hosts.find(character.handle);
+        const bool unknown = at == hosts.end();
+        const bool followed =
+            !unknown && (at->second->hidden || at->second->dead || !at->second->disabled);
+        if (character.disabled || character.dead || followed) {
+            woken.erase(character.handle);
+        } else if (woke && (unknown || at->second->distant)) {
+            woken.insert(character.handle);
+        }
+    }
+}
+
+void WokenAlone::Wrote(u32 handle, bool disabled) {
+    off[handle] = false;
+    if (disabled) {
+        ours_off.insert(handle);
+    } else {
+        ours_off.erase(handle);
+    }
+}
+
+std::vector<CharacterShown> WokenAlone::Without(std::vector<CharacterShown> states) const {
+    std::erase_if(states,
+                  [&](const CharacterShown& state) { return woken.contains(state.handle); });
+    return states;
 }
 
 std::optional<s32> AmbushSlotFlag(s32 entity) {
@@ -6775,7 +6831,8 @@ bool HandsOutBoss(std::optional<u8> npc_type, bool boss_sized) {
 }
 
 std::string BossRunnerPick::Tick(u32 map, u32 handle, const LampPosition& boss,
-                                 std::span<const MemberVitals> board, std::string_view owner) {
+                                 std::span<const MemberVitals> board, std::string_view owner,
+                                 bool owner_off) {
     const auto distance = [&](const MemberVitals& member) {
         float sum = 0.0f;
         for (size_t axis = 0; axis < 3; ++axis) {
@@ -6807,14 +6864,15 @@ std::string BossRunnerPick::Tick(u32 map, u32 handle, const LampPosition& boss,
         return current;
     }
     const auto owner_line = std::ranges::find(board, owner, &MemberVitals::member);
-    if (!owner.empty() && owner_line != board.end() && holds(*owner_line) &&
+    if (!owner.empty() && !owner_off && owner_line != board.end() && holds(*owner_line) &&
         distance(*owner_line) <= BossLeaveMetres) {
         current.clear();
         return current; // the game's own runner fights it already
     }
     const MemberVitals* nearest = nullptr;
     for (const MemberVitals& member : board) {
-        if (member.map != map || member.vital != Vital::Up || distance(member) > BossEnterMetres) {
+        if (member.map != map || member.vital != Vital::Up || distance(member) > BossEnterMetres ||
+            (owner_off && member.member == owner)) {
             continue;
         }
         if (nearest == nullptr || distance(member) < distance(*nearest) - 0.5f ||

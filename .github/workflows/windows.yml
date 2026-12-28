@@ -1,7 +1,8 @@
 # The Windows release: every pull request is built and tested, with the setup to try as an artifact;
 # every change on main is then published as the next version (tools/release/next_release.py), which
-# the players' launchers offer (bbport_coop.py, "updates"). Nothing here has the game: what needs it
-# (the rig) is run on a PC before a merge.
+# the players' launchers offer (bbport_coop.py, "updates"). A merged pull request's own build is the
+# one published (tools/release/tested_build.py); main builds anew only when that is not what main has.
+# Nothing here has the game: what needs it (the rig) is run on a PC before a merge.
 name: Windows release
 
 on:
@@ -36,6 +37,47 @@ env:
     mingw-w64-clang-x86_64-nlohmann-json mingw-w64-clang-x86_64-gtest
 
 jobs:
+  # Main: the build the merged pull request was tested with goes out at once. The jobs below run all the same: they fill
+  # the caches every pull request starts from, and publish when there is no such build.
+  promote:
+    name: Publish the tested build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.released.outputs.version || steps.find.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Released from a PC already (tools/release/from_pc.py)
+        id: released
+        run: |
+          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v*' | head -1)
+          echo "version=${tag#v}" | tee -a "$GITHUB_OUTPUT"
+      - name: The build
+        id: find
+        if: steps.released.outputs.version == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 tools/release/tested_build.py fetch "$GITHUB_SHA" release)
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      - name: Release
+        if: steps.find.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          (cd release && sha256sum -c ./*.sha256)
+          python3 tools/release/next_release.py notes "$VERSION" notes.md
+          gh release create "v$VERSION" release/* --target "$GITHUB_SHA" \
+            --title "syan's Better Co-op v$VERSION" --notes-file notes.md
+
   # A pull request that changes only texts, the website or the deployment needs no build. Its jobs are skipped, which
   # the branch rules take as passed; with paths-ignore they never came and the pull request waited for ever.
   changes:
@@ -132,11 +174,28 @@ jobs:
           dir: 'C:\'
           cache: true
           setup-python: false # it would put a newer one over ours
+      # 668 files, nearly all protobuf's and Abseil's: 15 minutes each time one of ours changed.
+      - name: What was compiled before
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: C:\bb\ccache-server
+          key: ccache-server-${{ github.run_id }}
+          restore-keys: ccache-server-
+      - name: ccache
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: choco install ccache --yes --no-progress
       - name: Build
         if: steps.built.outputs.cache-hit != 'true'
         shell: powershell
         env:
           BB_BUILD_LOCK_HELD: '1'
+          CCACHE_DIR: C:\bb\ccache-server
+          CCACHE_MAXSIZE: 500M
+          CCACHE_COMPILERCHECK: content # a runner's image has the same compiler with another date
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           $ErrorActionPreference = 'Continue' # a tool's warning on stderr is no failure
           .\tools\build-server.ps1 -Src "$PWD\server" -Out "$env:BB_ROOT\out\release-server"
@@ -145,7 +204,9 @@ jobs:
           cmake -S "$PWD\server\clientsample" -B $sample -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
           cmake --build $sample
-          exit $LASTEXITCODE
+          $built = $LASTEXITCODE
+          ccache --show-stats
+          exit $built
       - name: Tests
         if: steps.built.outputs.cache-hit != 'true'
         shell: powershell
@@ -177,6 +238,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the versions so far and what changed since
+      # GitHub checks out a trial merge nobody has later, and a game names its commit in reports. The branch's own commit
+      # when it has the same files (main has nothing newer).
+      - name: The branch's commit
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $(git rev-parse 'HEAD^{tree}') == $(git rev-parse "$HEAD^{tree}") ]]; then git checkout --quiet "$HEAD"; fi
+          git log -1 --oneline
       - name: Submodules of the port
         shell: bash
         run: |
@@ -227,9 +298,15 @@ jobs:
       - name: Version
         id: version
         shell: bash
+        env:
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}
+          NUMBER: ${{ github.event.number }}
         run: |
+          python tools/release/tested_build.py note /c/bb/built-from.txt
           version=$(python tools/release/next_release.py version)
-          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then version=$version-pr${{ github.event.number }}.$GITHUB_RUN_NUMBER
+          # Our own branch's build is what is published once it is merged. A fork's never is.
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            if [[ $FROM != "$GITHUB_REPOSITORY" ]]; then version=$version-pr$NUMBER.$GITHUB_RUN_NUMBER; fi
           elif [[ $GITHUB_REF != refs/heads/main ]]; then version=$version-test.$GITHUB_RUN_NUMBER; fi
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
       - name: Build the game
@@ -289,11 +366,21 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-from
+          path: C:\bb\built-from.txt
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
     name: Publish
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [checks, server, windows]
+    # Without the tested build (promote.outputs.version empty): this run's own, once everything passed.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.promote.outputs.version == '' && needs.promote.result != 'failure'
+      && needs.checks.result == 'success' && needs.server.result == 'success' && needs.windows.result == 'success' }}
+    needs: [promote, checks, server, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -303,7 +390,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # with the tags as they are now
       - uses: actions/download-artifact@v8
         with:
           name: syans-Better-Co-op-${{ needs.windows.outputs.version }}
@@ -312,6 +399,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag=$(git tag --points-at "$GITHUB_SHA" --list 'v*' | head -1)
+          if [[ -n $tag ]]; then echo "Released from a PC meanwhile: $tag"; exit 0; fi
           (cd release && sha256sum -c ./*.sha256)
           python3 tools/release/next_release.py notes "$VERSION" notes.md
           gh release create "v$VERSION" release/* --target "$GITHUB_SHA" \

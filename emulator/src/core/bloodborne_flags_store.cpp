@@ -943,20 +943,6 @@ void ClearLightRequestsThatLitNothing() {
     }
 }
 
-// See ClearsDollLevelUpFlag: the Doll's level-up flag, stuck on from a team's world or an old
-// save, off as a map loads (after the team's world went in).
-void ClearStuckDollLevelUpFlag() {
-    if (!ClearsDollLevelUpFlag(party_controller.has_value(), EventFlagOn(DollLevelUpFlag))) {
-        return;
-    }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-    reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag, false);
-    LOG_INFO(Debug,
-             "Bloodborne party: the Doll's level-up flag {} was on as map {:#x} loaded; "
-             "cleared",
-             DollLevelUpFlag, GetCurrentPackedMap());
-}
-
 // See LampTripsLeftOn: before the map's events start, or the lamp's takes the player to the Dream.
 void ClearLampTripsLeftOn() {
     if (!party_controller) {
@@ -983,7 +969,6 @@ void TakeWorldBeforeMapItems() {
     ApplyTeamWorldOnLoad();
     RepairRitualAltars();
     ClearLightRequestsThatLitNothing();
-    ClearStuckDollLevelUpFlag();
     ClearLampTripsLeftOn();
     static std::chrono::steady_clock::time_point last{};
     static OncePerTrip trip_load;

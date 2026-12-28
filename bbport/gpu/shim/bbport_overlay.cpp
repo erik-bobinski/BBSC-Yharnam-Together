@@ -7643,6 +7643,7 @@ struct ChartTexture {
     uint32_t map = 0;
     std::shared_ptr<const BbMapArt::Chart> chart;
     ImTextureData* texture = nullptr;
+    BbMapArt::Heights heights{}; // the area's own, metres
 };
 /// Kaniel 2026-10-17 ("one big map"), 2026-10-19 ("every map should be just one picture"): the
 /// pictures of every area the screen goes through, drawn so far, on one atlas (AtlasOffset).
@@ -7688,17 +7689,19 @@ int WorldOf(uint32_t map) {
 /// the waking world (x -575 to 495, z -492 to 782) in the middle, the Nightmare Frontier and the
 /// Hunter's Nightmare (x -770 to 221, z -997 to 47) east of it, the Nightmare of Mensis (x -215
 /// to 223, z -122 to 176) north of those, the Hunter's Dream and the Abandoned Old Workshop west.
+/// The nightmares stand 950 to 1660 m over the waking world (-270 to 150 m); `dy` brings each world
+/// to about the same height, or seen from an angle they lie far above it, out of the picture.
 struct Place {
-    float dx = 0.0f, dz = 0.0f;
+    float dx = 0.0f, dz = 0.0f, dy = 0.0f;
 };
 Place AtlasOffset(uint32_t map) {
     switch (WorldOf(map)) {
     case 1:
         return {};
     case 3:
-        return {1414.0f, 620.0f};
+        return {1414.0f, 620.0f, -1540.0f};
     case 2:
-        return {859.0f, 939.0f};
+        return {859.0f, 939.0f, -1010.0f};
     default:
         break;
     }
@@ -7871,7 +7874,7 @@ void Refresh() {
             continue;
         }
         ChartTexture& slot = charts[map];
-        slot = {map, chart, IM_NEW(ImTextureData)()};
+        slot = {map, chart, IM_NEW(ImTextureData)(), BbMapArt::HeightsOf(*chart)};
         slot.texture->Create(ImTextureFormat_RGBA32, chart->width, chart->height);
         Fogged(*chart, map, static_cast<std::uint8_t*>(slot.texture->GetPixels()));
         ImGui::RegisterUserTexture(slot.texture);
@@ -7902,7 +7905,7 @@ void Refresh() {
             if (map != 0 && charts.contains(map) && !BbMap3d::Has(map)) {
                 if (const auto mesh = BbMapCharts::GetMesh(map)) {
                     const Place p = AtlasOffset(map);
-                    BbMap3d::Upload(map, mesh, charts[map].chart, p.dx, p.dz);
+                    BbMap3d::Upload(map, mesh, charts[map].chart, p.dx, p.dy, p.dz);
                 }
             }
         }
@@ -7930,7 +7933,7 @@ void Refresh() {
                     continue;
                 }
                 ChartTexture& slot = sides[key];
-                slot = {map, chart, IM_NEW(ImTextureData)()};
+                slot = {map, chart, IM_NEW(ImTextureData)(), {}};
                 slot.texture->Create(ImTextureFormat_RGBA32, chart->width, chart->height);
                 std::memcpy(slot.texture->GetPixels(), chart->rgba.data(), chart->rgba.size());
                 ImGui::RegisterUserTexture(slot.texture);
@@ -8026,7 +8029,7 @@ const char* BlockText(int block) {
 }
 
 /// The view's transform: atlas (x, z) to the screen inside `box`; in the 3D view the spot turned
-/// by the yaw and seen from the pitch, its height `y` (metres; NaN: the middle's) lifting it.
+/// by the yaw and seen from the pitch, its height `y` (atlas metres; NaN: the middle's) lifting it.
 struct Frame {
     ImVec2 p0, p1;
     ImVec2 Mid() const { return ImVec2((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f); }
@@ -8045,7 +8048,7 @@ struct Frame {
     /// An area's own spot, where its world lies on the atlas.
     ImVec2 At(uint32_t map, float x, float z, float y = NAN) const {
         const Place p = AtlasOffset(map);
-        return Screen(x + p.dx, z + p.dz, y);
+        return Screen(x + p.dx, z + p.dz, y + p.dy);
     }
     /// A move of the picture by (sx, sy) screen pixels, in atlas metres.
     std::array<float, 2> Metres(float sx, float sy) const {
@@ -8064,10 +8067,18 @@ float FitZoom(const Frame& frame, const BbMapArt::Chart& chart) {
     return std::min((frame.p1.x - frame.p0.x) / w, (frame.p1.y - frame.p0.y) / h) * 0.95f;
 }
 
-void CentreOnChart(uint32_t map, const BbMapArt::Chart& chart) {
+/// The middle on an area's own spot at its height: seen from an angle, that spot is in the middle.
+void CentreOn(uint32_t map, float x, float y, float z) {
     const Place p = AtlasOffset(map);
-    state.cx = chart.x0 + float(chart.width) / chart.ppm * 0.5f + p.dx;
-    state.cz = chart.z1 - float(chart.height) / chart.ppm * 0.5f + p.dz;
+    state.cx = x + p.dx;
+    state.cy = y + p.dy;
+    state.cz = z + p.dz;
+}
+
+void CentreOnChart(uint32_t map, const ChartTexture& shown) {
+    const BbMapArt::Chart& chart = *shown.chart;
+    CentreOn(map, chart.x0 + float(chart.width) / chart.ppm * 0.5f, shown.heights.mean,
+             chart.z1 - float(chart.height) / chart.ppm * 0.5f);
 }
 
 /// The atlas's extent of the pictures drawn so far: x0, x1, z0, z1.
@@ -8082,8 +8093,37 @@ std::array<float, 4> AtlasExtent() {
     return {x0, x1, z0, z1};
 }
 
-/// The picture's top (BbMapArt::Chart::Storeys) at an atlas spot; NaN where nothing is drawn.
-float TopAt(float x, float z) {
+/// Every picture drawn so far in the frame: from above, or as the 3D view sees them with their
+/// heights.
+void ShowAll(const Frame& frame) {
+    const float w = frame.p1.x - frame.p0.x, h = frame.p1.y - frame.p0.y;
+    const auto fit = [&](float wide, float tall) {
+        return std::max(std::min(w / std::max(1.0f, wide), h / std::max(1.0f, tall)) * 0.95f, S(0.05f));
+    };
+    if (!Angled()) {
+        const auto [x0, x1, z0, z1] = AtlasExtent();
+        state.zoom = fit(x1 - x0, z1 - z0);
+        state.cx = (x0 + x1) * 0.5f;
+        state.cz = (z0 + z1) * 0.5f;
+        return;
+    }
+    std::vector<BbMapArt::Box> boxes;
+    for (const auto& [map, c] : charts) {
+        const BbMapArt::Chart& chart = *c.chart;
+        const Place p = AtlasOffset(map);
+        boxes.push_back({chart.x0 + p.dx, chart.x0 + float(chart.width) / chart.ppm + p.dx, c.heights.low + p.dy,
+                         c.heights.high + p.dy, chart.z1 - float(chart.height) / chart.ppm + p.dz, chart.z1 + p.dz});
+    }
+    const BbMapArt::Seen seen = BbMapArt::SeenFrom(boxes, state.yaw, state.pitch);
+    state.zoom = fit(seen.width, seen.height);
+    state.cx = seen.x;
+    state.cy = 0.0f;
+    state.cz = seen.z;
+}
+
+/// The picture's top (BbMapArt::Chart::Storeys) at an atlas spot, in atlas metres; NaN where nothing
+/// is drawn. `area`: whose picture it is.
+float TopAt(float x, float z, uint32_t* area = nullptr) {
     for (const auto& [map, c] : charts) {
         const BbMapArt::Chart& chart = *c.chart;
         const BbMapArt::Chart::Storeys& s = chart.storeys;
@@ -8093,7 +8133,10 @@ float TopAt(float x, float z) {
         if (px >= 0 && py >= 0 && cx < s.width && cy < s.height) {
             const int16_t top = s.roof[size_t(cy) * size_t(s.width) + size_t(cx)];
             if (top != BbMapArt::Chart::NoHeight) {
-                return float(top) / 10.0f;
+                if (area != nullptr) {
+                    *area = map;
+                }
+                return float(top) / 10.0f + p.dy;
             }
         }
     }
@@ -8107,6 +8150,36 @@ void NoteName(ImFont* font, float size, ImVec2 at, const char* text, float align
     const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
     const float x0 = at.x - extent.x * align;
     name_boxes.insert(name_boxes.end(), {x0, at.y, x0 + extent.x, at.y + extent.y});
+}
+
+/// The middle of a name that belongs at `x`: the name whole inside the frame when `x` itself is.
+float NameMiddle(const Frame& frame, float width, float x) {
+    const float room = width * 0.5f + S(6.0f);
+    return x > frame.p0.x && x < frame.p1.x && frame.p1.x - frame.p0.x > room * 2.0f
+               ? std::clamp(x, frame.p0.x + room, frame.p1.x - room)
+               : x;
+}
+
+/// Where an area's name goes that belongs at `at` (its top middle): inside the frame, and under the
+/// names already there.
+ImVec2 NameSpot(const Frame& frame, float size, ImVec2 at, const char* text) {
+    const ImVec2 extent = MenuArt::Font()->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+    const float half = extent.x * 0.5f;
+    at.x = NameMiddle(frame, extent.x, at.x);
+    for (size_t tries = 0; tries < 8; ++tries) {
+        bool moved = false;
+        for (size_t i = 0; i + 4 <= name_boxes.size(); i += 4) {
+            if (at.x - half < name_boxes[i + 2] && at.x + half > name_boxes[i] && at.y < name_boxes[i + 3] &&
+                at.y + extent.y > name_boxes[i + 1]) {
+                at.y = name_boxes[i + 3];
+                moved = true;
+            }
+        }
+        if (!moved) {
+            break;
+        }
+    }
+    return at;
 }
 
 /// A small lamp: its post and its glowing head; `focused` rings it.
@@ -8209,7 +8282,7 @@ void DrawPicture(ImDrawList* draw, const Frame& frame, const std::vector<const b
             for (const auto& [far, side_chart] : drawn) {
                 const BbMapArt::Chart& chart = *side_chart->chart;
                 const Place p = AtlasOffset(side_chart->map);
-                const float du = p.dx * c - p.dz * s, dw = (p.dx * s + p.dz * c) * sp;
+                const float du = p.dx * c - p.dz * s, dw = (p.dx * s + p.dz * c) * sp + p.dy * cp;
                 const ImVec2 a(m.x + (chart.x0 + du - uc) * state.zoom, m.y - (chart.z1 + dw - wc) * state.zoom);
                 const ImVec2 b(a.x + float(chart.width) / chart.ppm * state.zoom,
                                a.y + float(chart.height) / chart.ppm * state.zoom);
@@ -8247,11 +8320,15 @@ void DrawPicture(ImDrawList* draw, const Frame& frame, const std::vector<const b
         if (state.zoom < S(1.2f) && charts.size() > 1) {
             for (const auto& [map, c] : charts) {
                 const BbMapArt::Chart& chart = *c.chart;
-                const ImVec2 at = frame.At(map, chart.x0 + float(chart.width) / chart.ppm * 0.5f,
-                                           chart.z1 - float(chart.height) / chart.ppm * 0.5f);
-                Party::Text(draw, MenuArt::Font(), S(map == state.shown ? 24.0f : 20.0f), at,
-                            map == state.shown ? Bright() : Plain(0.8f), AreaName(map).c_str(), 0.5f);
-                NoteName(MenuArt::Font(), S(map == state.shown ? 24.0f : 20.0f), at, AreaName(map).c_str(), 0.5f);
+                const std::string name = AreaName(map);
+                const float size = S(map == state.shown ? 24.0f : 20.0f);
+                const ImVec2 at = NameSpot(frame, size,
+                                           frame.At(map, chart.x0 + float(chart.width) / chart.ppm * 0.5f,
+                                                    chart.z1 - float(chart.height) / chart.ppm * 0.5f, c.heights.mean),
+                                           name.c_str());
+                Party::Text(draw, MenuArt::Font(), size, at, map == state.shown ? Bright() : Plain(0.8f), name.c_str(),
+                            0.5f);
+                NoteName(MenuArt::Font(), size, at, name.c_str(), 0.5f);
             }
         }
         // Kaniel 2026-10-18: the places the game names (Iosefka's Clinic, the Healing Church
@@ -8262,8 +8339,8 @@ void DrawPicture(ImDrawList* draw, const Frame& frame, const std::vector<const b
                     const std::string name = BbMapCharts::AreaName(label.name_id);
                     if (!name.empty()) {
                         // A little under its middle: a lamp's name sits over the lamp there.
-                        const ImVec2 at = frame.At(map, label.x, label.z, TopAt(label.x + AtlasOffset(map).dx,
-                                                                                label.z + AtlasOffset(map).dz));
+                        const float x = label.x + AtlasOffset(map).dx, z = label.z + AtlasOffset(map).dz;
+                        const ImVec2 at = frame.Screen(x, z, TopAt(x, z));
                         Party::Text(draw, MenuArt::Font(), S(17.0f), ImVec2(at.x, at.y + S(22.0f)), Plain(0.85f),
                                     name.c_str(), 0.5f);
                         NoteName(MenuArt::Font(), S(17.0f), ImVec2(at.x, at.y + S(22.0f)), name.c_str(), 0.5f);
@@ -8308,8 +8385,10 @@ void DrawPicture(ImDrawList* draw, const Frame& frame, const std::vector<const b
             const ImVec2 at = frame.At(named->map, named->x, named->z, named->y);
             LampMark(draw, at, true, pulse);
             const std::string name = BbMapCharts::LampName(named->name_id);
-            Party::Text(draw, MenuArt::Font(), S(20.0f), ImVec2(at.x, at.y - S(40.0f)), Bright(), name.c_str(), 0.5f);
-            NoteName(MenuArt::Font(), S(20.0f), ImVec2(at.x, at.y - S(40.0f)), name.c_str(), 0.5f);
+            const float width = MenuArt::Font()->CalcTextSizeA(S(20.0f), FLT_MAX, 0.0f, name.c_str()).x;
+            const ImVec2 over(NameMiddle(frame, width, at.x), at.y - S(40.0f));
+            Party::Text(draw, MenuArt::Font(), S(20.0f), over, Bright(), name.c_str(), 0.5f);
+            NoteName(MenuArt::Font(), S(20.0f), over, name.c_str(), 0.5f);
         }
         // Kaniel 2026-10-24: the team's pings, on every map, drawn last: their words go off the
         // place names (one on another area than this player's names it).
@@ -8533,10 +8612,9 @@ void PingAt(const Frame& frame, ImVec2 pick) {
         areas.push_back({map, chart.x0 + p.dx, chart.x0 + float(chart.width) / chart.ppm + p.dx,
                          chart.z1 - float(chart.height) / chart.ppm + p.dz, chart.z1 + p.dz, p.dx, p.dz});
     }
-    float y = TopAt(ax, az);
-    if (std::isnan(y)) {
-        y = view.has_me ? view.y : 0.0f;
-    }
+    uint32_t ground = 0;
+    float y = TopAt(ax, az, &ground);
+    y = !std::isnan(y) ? y - AtlasOffset(ground).dy : view.has_me ? view.y : 0.0f; // the area's own
     if (!bbcoop_ping_map(areas.data(), int(areas.size()), state.shown, ax, az, y)) {
         std::printf("Map: no area under the ping at (%.1f, %.1f)\n", ax, az);
     }
@@ -8644,9 +8722,17 @@ void MoveView(const Frame& frame) {
         state.cx = std::clamp(state.cx, x0, x1);
         state.cz = std::clamp(state.cz, z0, z1);
     }
-    // The 3D view turns round the ground at the middle (eased, so the picture never jumps).
+    // The 3D view turns round the ground at the middle. Moving up or down to it, the middle goes
+    // along the line of sight, so the picture stays where it is: it jumped at a lamp by a wall, the
+    // lamp and the ground beside it drawn to the middle in turns.
     if (const float top = TopAt(state.cx, state.cz); !std::isnan(top)) {
-        state.cy = std::isnan(state.cy) ? top : state.cy + (top - state.cy) * std::min(1.0f, dt * 4.0f);
+        const float rise = std::isnan(state.cy) ? 0.0f : (top - state.cy) * std::min(1.0f, dt * 4.0f);
+        state.cy = std::isnan(state.cy) ? top : state.cy + rise;
+        if (Angled()) {
+            const auto [mx, mz] = BbMapArt::AlongSight(rise, state.yaw, state.pitch);
+            state.cx += mx;
+            state.cz += mz;
+        }
     }
 }
 
@@ -8783,12 +8869,10 @@ void Screen() {
     const Frame frame{ImVec2(win.x + S(40.0f), top), ImVec2(win.x + size.x - list_w - S(70.0f), bottom)};
     if (const ChartTexture* shown = Shown(); state.zoom <= 0.0f && shown != nullptr) {
         state.zoom = FitZoom(frame, *shown->chart);
-        CentreOnChart(state.shown, *shown->chart);
+        CentreOnChart(state.shown, *shown);
         if (view.has_me && view.map == state.shown) {
             state.zoom = std::max(state.zoom, S(3.0f)); // the streets round the player
-            const Place p = AtlasOffset(view.map);
-            state.cx = view.x + p.dx;
-            state.cz = view.z + p.dz;
+            CentreOn(view.map, view.x, view.y, view.z);
         }
     }
     if (state.asking == 0) {
@@ -8825,9 +8909,7 @@ void Screen() {
             }
         }
         if (Pressed({ImGuiKey_GamepadStart, ImGuiKey_C}) && view.has_me && view.map != 0) {
-            const Place p = AtlasOffset(view.map);
-            state.cx = view.x + p.dx;
-            state.cz = view.z + p.dz;
+            CentreOn(view.map, view.x, view.y, view.z);
         }
         if (Pressed({ImGuiKey_GamepadR3, ImGuiKey_F}) && view.has_me) {
             state.floors = std::isnan(drawn_floors) ? 2 : 1;
@@ -8848,18 +8930,12 @@ void Screen() {
         // Kaniel 2026-10-17 ("one big map"), 2026-10-19 ("just one picture"): Triangle shows every
         // world drawn so far.
         if (Pressed({ImGuiKey_GamepadFaceUp, ImGuiKey_Tab}) && !charts.empty()) {
-            const auto [x0, x1, z0, z1] = AtlasExtent();
-            state.zoom = std::min((frame.p1.x - frame.p0.x) / std::max(1.0f, x1 - x0),
-                                  (frame.p1.y - frame.p0.y) / std::max(1.0f, z1 - z0)) * 0.95f;
-            state.zoom = std::max(state.zoom, S(0.05f));
-            state.cx = (x0 + x1) * 0.5f;
-            state.cz = (z0 + z1) * 0.5f;
+            ShowAll(frame);
         }
         if (!lamps.empty() && (up || down || left || right)) {
             state.focus = std::clamp(state.focus + ((down || right) ? 1 : -1), 0, int(lamps.size()) - 1);
-            const Place p = AtlasOffset(lamps[size_t(state.focus)]->map);
-            state.cx = lamps[size_t(state.focus)]->x + p.dx; // the picture follows the focused lamp
-            state.cz = lamps[size_t(state.focus)]->z + p.dz;
+            const bbcoop_map_lamp& lamp = *lamps[size_t(state.focus)];
+            CentreOn(lamp.map, lamp.x, lamp.y, lamp.z); // the picture follows the focused lamp
             state.cursor = frame.Mid(); // and the cursor sits on it
         }
         MoveCursor(frame);

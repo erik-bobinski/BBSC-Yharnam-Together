@@ -11,6 +11,7 @@
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "bbport_timeline.h"
+#include "../bbcoop.h"
 #include "bbport_sections.h"
 #include "game_profile.h"
 #include "bbport_ce_stats.h"
@@ -1827,7 +1828,9 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         (regs.num_indices > 6 || regs.num_instances.NumInstances() > 1)) {
         draw_jitter = upscaler->Jitter();
     }
+    draw_overlap = OverlapStep(pipeline);
     UpdateDynamicState(pipeline, is_indexed);
+    draw_overlap = {};
     MarkPass(pipeline, state);
     scheduler.BeginRendering(state);
 
@@ -4811,6 +4814,41 @@ void Rasterizer::UpdateViewportScissorState() const {
     dynamic_state.SetScissors(scissors);
 }
 
+// bbport: how much deeper a piece of a chalice room is drawn (overlap_bias.h). The pieces are drawn
+// into several targets at once, all in one pass.
+OverlapBias::Bias Rasterizer::OverlapStep(const GraphicsPipeline* pipeline) {
+    const auto& regs = Regs();
+    if (std::popcount(pipeline->GetGraphicsKey().mrt_mask) < 2) {
+        overlap_order.Restart();
+        return {};
+    }
+    const auto func = regs.depth_control.depth_func;
+    if (!regs.depth_control.depth_enable || !regs.depth_control.depth_write_enable ||
+        regs.polygon_control.NeedsBias() ||
+        (func != AmdGpu::CompareFunc::LessEqual && func != AmdGpu::CompareFunc::GreaterEqual)) {
+        return {};
+    }
+    // A piece that stands still: one matrix for where it is and one more (96 bytes).
+    const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
+    for (const auto& resource : vs.buffers) {
+        if (resource.IsSpecial()) {
+            continue;
+        }
+        const auto buffer = resource.GetSharp(vs);
+        if (!buffer.Valid() || buffer.GetStride() != 16 || buffer.GetSize() != 96) {
+            continue;
+        }
+        if (overlap_order.Fresh() && overlap_passes++ % 32 == 0) {
+            // Reads the game's memory: not every frame, an area takes seconds to load.
+            in_chalice = bbcoop_current_map() == OverlapBias::ChaliceDungeons;
+        }
+        const u32 step = overlap_order.StepOf(buffer.base_address);
+        return in_chalice ? OverlapBias::Of(step, func == AmdGpu::CompareFunc::LessEqual)
+                          : OverlapBias::Bias{};
+    }
+    return {};
+}
+
 void Rasterizer::UpdateDepthStencilState() const {
     const auto& regs = Regs();
     auto& dynamic_state = scheduler.GetDynamicState();
@@ -4831,8 +4869,11 @@ void Rasterizer::UpdateDepthStencilState() const {
     }
 
     const auto depth_bias_enabled = regs.polygon_control.NeedsBias();
-    dynamic_state.SetDepthBiasEnabled(depth_bias_enabled);
-    if (depth_bias_enabled) {
+    const bool overlap = draw_overlap.constant != 0.0f || draw_overlap.slope != 0.0f;
+    dynamic_state.SetDepthBiasEnabled(depth_bias_enabled || overlap);
+    if (overlap) {
+        dynamic_state.SetDepthBias(draw_overlap.constant, 0.0f, draw_overlap.slope);
+    } else if (depth_bias_enabled) {
         const bool front = regs.polygon_control.enable_polygon_offset_front;
         dynamic_state.SetDepthBias(
             front ? regs.poly_offset.front_offset : regs.poly_offset.back_offset,

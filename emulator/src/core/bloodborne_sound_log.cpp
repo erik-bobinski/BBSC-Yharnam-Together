@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "common/logging/log.h"
@@ -37,27 +38,95 @@ constexpr u64 SoundInfoOffset = 0x00DDBA30;
 constexpr std::array<u8, 13> SoundInfo{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41,
                                        0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
 
+// EventI::setMute (slot 25): (event, bool). On an event that has not started yet it only keeps the
+// wish (+0x98, bit 14), which start follows.
+constexpr u64 SoundMuteOffset = 0x00DE2460;
+constexpr std::array<u8, 13> SoundMute{0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53,
+                                       0x41, 0x89, 0xF6, 0x48, 0x89, 0xFB};
+
+// EventI's own stop: (event, bool at once, bool tell the game). start uses it, untold, for an event
+// that is to begin again.
+constexpr u64 SoundStopOffset = 0x00DDCD90;
+constexpr std::array<u8, 12> SoundStop{0x55, 0x48, 0x89, 0xE5, 0x53, 0x50,
+                                       0x48, 0x89, 0xFB, 0x48, 0x8B, 0x8B};
+
+// FMOD_EVENT_INFO, of which the length is asked: -1 is a sound without an end.
+struct SoundInfoResult {
+    s32 memory_used = 0;
+    s32 position_ms = 0;
+    s32 length_ms = 0;
+    s32 other[13]{};
+};
+static_assert(sizeof(SoundInfoResult) == 0x40);
+constexpr s32 Endless = -1;
+constexpr u64 SoundStateOffset = 0x98; // of an event
+constexpr u32 SoundPlaying = 0x1000;
+constexpr u64 SoundPlaceOffset = 0x12C; // three floats
+
 constexpr size_t MostSounds = 4096; // a minute and more of a fight
 constexpr size_t MostName = 64;
 
 std::mutex sounds_mutex;
 std::deque<StartedSound> sounds;
 u64 sound_info = 0;
+u64 sound_mute = 0; // 0: not this game's, every sound is heard
+u64 sound_start = 0;
+u64 sound_stop = 0; // 0: loops begin when the game starts them
+MenuSoundOnce menu_sounds;
+LoopsTogether loops;
+std::unordered_set<u64> muted; // the events MenuSoundOnce silenced: the game uses them again
+
+using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
+
+bool Plays(u64 event) {
+    u32 state = 0;
+    if (!HasMemoryAccess(event, 0x1A0, MemoryProt::CpuRead)) {
+        return false;
+    }
+    std::memcpy(&state, reinterpret_cast<const void*>(event + SoundStateOffset), sizeof(state));
+    return (state & SoundPlaying) != 0;
+}
+
+s32 SoundLength(u64 event) {
+    SoundInfoResult info;
+    return reinterpret_cast<GetInfo>(sound_info)(event, nullptr, nullptr, &info) == 0
+               ? info.length_ms
+               : 0;
+}
+
+// The game's thread, inside its own start of another event. True: it plays from its beginning.
+bool BeginAgain(u64 event, const std::string& name) {
+    const char* now = nullptr;
+    if (!Plays(event) ||
+        reinterpret_cast<GetInfo>(sound_info)(event, nullptr, &now, nullptr) != 0 ||
+        now == nullptr || !HasMemoryAccess(reinterpret_cast<u64>(now), 1, MemoryProt::CpuRead) ||
+        std::string_view{now, strnlen(now, MostName)} != name) {
+        return false; // over by now, or its place in memory is another sound's
+    }
+    return reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool, bool)>(sound_stop)(event, true,
+                                                                              false) == 0 &&
+           reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64)>(sound_start)(event) == 0;
+}
 
 void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
-    using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
+    static thread_local bool beginning_again = false;
+    if (beginning_again) {
+        return; // BeginAgain's own start
+    }
     StartedSound sound{.ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now().time_since_epoch())
                                  .count(),
                        .event = registers->rdi};
     const char* name = nullptr;
     s32 index = -1;
+    bool gone = true;
     // An event that is gone has no definition (+0xF8): start refuses it, so there is no name to
     // ask.
     if (HasMemoryAccess(sound.event, 0x1A0, MemoryProt::CpuRead) &&
         reinterpret_cast<GetInfo>(sound_info)(sound.event, &index, &name, nullptr) == 0 &&
         name != nullptr && HasMemoryAccess(reinterpret_cast<u64>(name), 1, MemoryProt::CpuRead)) {
         sound.name.assign(name, strnlen(name, MostName));
+        gone = false;
     } else {
         sound.name = "no name";
     }
@@ -66,10 +135,45 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
         const char* path = std::getenv("BB_SOUND_LOG");
         return path != nullptr && *path != '\0' ? std::fopen(path, "w") : nullptr;
     }();
-    std::scoped_lock lock{sounds_mutex};
+    const s32 length = gone || (sound_stop == 0 && file == nullptr) ? 0 : SoundLength(sound.event);
+    std::unique_lock lock{sounds_mutex};
+    std::vector<u64> again;
+    if (sound_mute != 0 && !gone) {
+        const auto set_mute = reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool)>(sound_mute);
+        const s64 now_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+        if (menu_sounds.Silences(sound.name, now_us)) {
+            sound.silent = set_mute(sound.event, true) == 0;
+            muted.insert(sound.event);
+        } else if (muted.erase(sound.event) > 0) {
+            set_mute(sound.event, false);
+        }
+    }
+    if (sound_stop != 0 && length == Endless) {
+        again = loops.With(sound.name, sound.event,
+                           std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count());
+    }
+    if (!again.empty()) {
+        lock.unlock(); // the game's sound code runs, and the bug report's thread may wait
+        beginning_again = true;
+        sound.again = std::ranges::count_if(
+            again, [&sound](u64 event) { return BeginAgain(event, sound.name); });
+        beginning_again = false;
+        lock.lock();
+    }
     if (file != nullptr) {
-        std::fprintf(file, "%lld %#llx %s\n", static_cast<long long>(sound.ms),
-                     static_cast<unsigned long long>(sound.event), sound.name.c_str());
+        std::array<float, 3> at{};
+        if (!gone) {
+            std::memcpy(at.data(), reinterpret_cast<const void*>(sound.event + SoundPlaceOffset),
+                        sizeof(at));
+        }
+        std::fprintf(file, "%lld %#llx %s%s length %d at %.2f %.2f %.2f again %zu\n",
+                     static_cast<long long>(sound.ms),
+                     static_cast<unsigned long long>(sound.event), sound.name.c_str(),
+                     sound.silent ? " silent" : "", length, at[0], at[1], at[2], sound.again);
         std::fflush(file);
     }
     sounds.push_back(std::move(sound));
@@ -122,6 +226,21 @@ void InstallSoundLog(u64 base, u64 image_size) {
         return;
     }
     sound_info = base + SoundInfoOffset;
+    if (const char* setting = std::getenv("BB_MENU_SOUND_ONCE"); // 0: as the game starts them
+        (setting == nullptr || *setting != '0') &&
+        SoundMuteOffset + SoundMute.size() <= image_size &&
+        std::ranges::equal(SoundMute, std::span{reinterpret_cast<const u8*>(base + SoundMuteOffset),
+                                                SoundMute.size()})) {
+        sound_mute = base + SoundMuteOffset;
+    }
+    sound_start = base + SoundStartOffset;
+    if (const char* setting = std::getenv("BB_LOOPS_TOGETHER"); // 0: as the game starts them
+        (setting == nullptr || *setting != '0') &&
+        SoundStopOffset + SoundStop.size() <= image_size &&
+        std::ranges::equal(SoundStop, std::span{reinterpret_cast<const u8*>(base + SoundStopOffset),
+                                                SoundStop.size()})) {
+        sound_stop = base + SoundStopOffset;
+    }
     if (!InstallCoopHook(reinterpret_cast<void*>(base + SoundStartOffset), SoundStart, 0,
                          NoteSoundStart)) {
         LOG_ERROR(Debug, "Bloodborne sound hook unavailable; a bug report lists no sounds");

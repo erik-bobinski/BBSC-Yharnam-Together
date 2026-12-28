@@ -1882,6 +1882,46 @@ std::array<float, 3> ToView(const ObliqueView& view, float x, float y, float z) 
     return {u, v * sp + y * cp, -v * cp + y * sp};
 }
 
+Heights HeightsOf(const Chart& chart) {
+    std::int16_t low = INT16_MAX, high = INT16_MIN;
+    double sum = 0;
+    std::size_t cells = 0;
+    for (const std::int16_t top : chart.storeys.roof) {
+        if (top != Chart::NoHeight) {
+            low = std::min(low, top);
+            high = std::max(high, top);
+            sum += top;
+            ++cells;
+        }
+    }
+    return cells == 0 ? Heights{}
+                      : Heights{float(low) / 10.0f, float(high) / 10.0f, float(sum / double(cells)) / 10.0f};
+}
+
+std::array<float, 2> AlongSight(float rise, float yaw, float pitch) {
+    const float ahead = -rise * std::cos(pitch) / std::max(0.2f, std::sin(pitch));
+    return {ahead * std::sin(yaw), ahead * std::cos(yaw)};
+}
+
+Seen SeenFrom(std::span<const Box> boxes, float yaw, float pitch) {
+    if (boxes.empty()) {
+        return {};
+    }
+    constexpr float Most = std::numeric_limits<float>::max();
+    float u0 = Most, u1 = -Most, w0 = Most, w1 = -Most;
+    for (const Box& box : boxes) {
+        for (int corner = 0; corner < 8; ++corner) {
+            const auto at = ToView({yaw, pitch}, corner & 1 ? box.x1 : box.x0, corner & 2 ? box.y1 : box.y0,
+                                   corner & 4 ? box.z1 : box.z0);
+            u0 = std::min(u0, at[0]), u1 = std::max(u1, at[0]);
+            w0 = std::min(w0, at[1]), w1 = std::max(w1, at[1]);
+        }
+    }
+    const float u = (u0 + u1) * 0.5f, v = (w0 + w1) * 0.5f / std::max(0.2f, std::sin(pitch));
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    return {u1 - u0, w1 - w0, u * c + v * s, -u * s + v * c};
+}
+
 namespace {
 
 /// The material colours of an area's textures (map/mAA/*.tpfbhd, their low-resolution "_l"

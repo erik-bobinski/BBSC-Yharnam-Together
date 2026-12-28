@@ -5,8 +5,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
+#include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common/types.h"
@@ -18,6 +21,8 @@ struct StartedSound {
     s64 ms = 0;
     u64 event = 0;
     std::string name;
+    bool silent = false; // the second of a menu sound (MenuSoundOnce)
+    size_t again = 0;    // loops of this name that began once more with it (LoopsTogether)
 };
 
 // The same sound started again this soon is heard as one that sounds wrong, not as two.
@@ -41,6 +46,8 @@ inline std::string DescribeStartedSounds(std::span<const StartedSound> sounds, s
                               static_cast<long long>(sound.ms - sounds[before].ms),
                               sounds[before].event == sound.event ? "the same" : "another");
                 lines += text;
+                lines += sound.silent ? ", not heard" : "";
+                lines += sound.again > 0 ? ", both begin here" : "";
                 break;
             }
         }
@@ -75,6 +82,71 @@ public:
 private:
     s64 last_call = -StepUs;
     s64 last_step = -StepUs;
+};
+
+// Two menus closing on frames next to each other start their sound twice, two items picked up at
+// once start theirs twice in a frame. On the PS4 the two were 33 ms apart, or began together; at 60
+// and 90 FPS they come 11 to 17 ms apart, or one mixer block (5 ms), where two copies of a recording
+// cancel each other's tones: hollow, "as if played twice" (2026-12-27: f000001010 as an altar's menu
+// closed, 17 ms; f000000300 with two Blood Vials, 5 ms). So of the same menu sound (their names start
+// with an f) within one PS4 frame only the first is heard. Not the world's sounds: two of the same
+// may come from two places.
+class MenuSoundOnce {
+public:
+    // Whether the menu sound `name`, started at `now_us`, is to be silent.
+    bool Silences(std::string_view name, s64 now_us) {
+        if (!name.starts_with('f')) {
+            return false;
+        }
+        const auto [heard, first] = last_heard.try_emplace(std::string{name}, now_us);
+        if (!first && now_us >= heard->second && now_us - heard->second < SoundSteps::StepUs) {
+            return true;
+        }
+        heard->second = now_us;
+        return false;
+    }
+
+private:
+    std::map<std::string, s64> last_heard;
+};
+
+// A chalice room's wind is a loop, played from two places, and each starts as the player comes near
+// enough: half a metre of the way apart. Crossed in one frame of the PS4, both begin together; at 60
+// and 90 FPS one comes a frame or two after the other, and as long as they play the two copies cancel
+// each other's tones (2026-12-27: s929236002, 12 ms apart, the recording held a copy of itself
+// 10.6 ms later the whole time). None may be dropped: one may end long before the other. So the
+// loops that started within the last PS4 frame begin once more together with the new one: of their
+// first 33 ms nobody hears that they start over.
+class LoopsTogether {
+public:
+    // The loop `name` starts as `event`: the ones to begin again with it.
+    std::vector<u64> With(std::string_view name, u64 event, s64 now_us) {
+        Group& group = groups.try_emplace(std::string{name}).first->second;
+        if (now_us < group.first_us || now_us - group.first_us >= SoundSteps::StepUs) {
+            group = {.first_us = now_us, .last_us = now_us, .events = {event}};
+            return {};
+        }
+        std::vector<u64> again;
+        if (now_us - group.last_us >= SameFrameUs) {
+            std::ranges::copy_if(group.events, std::back_inserter(again),
+                                 [event](u64 other) { return other != event; });
+        }
+        if (std::ranges::find(group.events, event) == group.events.end()) {
+            group.events.push_back(event);
+        }
+        group.last_us = now_us;
+        return again;
+    }
+
+private:
+    // Less apart than this is one frame of the game: as on the PS4, nothing to do.
+    static constexpr s64 SameFrameUs = 2'000;
+    struct Group {
+        s64 first_us = -SoundSteps::StepUs;
+        s64 last_us = -SoundSteps::StepUs;
+        std::vector<u64> events;
+    };
+    std::map<std::string, Group> groups;
 };
 
 namespace Coop {

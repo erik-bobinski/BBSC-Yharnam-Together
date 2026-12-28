@@ -10,6 +10,8 @@
 #include "core/bloodborne_re.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_send_pace.h"
+#include "core/bloodborne_remote_turn.h"
+#include "core/bloodborne_render_wait.h"
 #include "core/bloodborne_sound_log.h"
 #include "core/bloodborne_team.h"
 #include "core/bloodborne_titles.h"
@@ -2013,6 +2015,8 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallCoopCamera(base, image_size);
     InstallSoundLog(base, image_size);
     InstallSoundSteps(base, image_size);
+    InstallRemoteTurn(base, image_size);
+    InstallRenderWait(base, image_size);
     InstallLoadWatch(base, image_size);
     InstallSharedDreamRolls(base, image_size);
     StartSaveBackups();
