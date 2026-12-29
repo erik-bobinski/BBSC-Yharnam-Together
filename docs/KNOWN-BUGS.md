@@ -119,7 +119,9 @@ the opening door's edge.
 **Likely:** the moving door's collision pushes the copy up. The player who opens it is not pushed in their own game. It is
 not known whether the original game's co-op does this too.
 **Reproduce:** the host opens that door while the guest watches; compare the two heights in `moves.txt`.
-**Fix idea:** no collision between a teammate's copy and the door while the copy plays the door's animation.
+**Maybe gone:** the cause of a boss on its arena's ceiling is fixed in 1.6.9 (`bloodborne_step_up.h`: above 30 FPS a body
+stuck in something was lifted 0.3 m every frame). A copy in a moving door is such a body. Not tested with this door.
+**Fix idea, if not:** no collision between a teammate's copy and the door while the copy plays the door's animation.
 **Evidence:** `EVIDENCE/evidence/issues/clocktower-jump` (`sheet.jpg`).
 
 ## 8. Found by reading the code, not tested
