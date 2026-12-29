@@ -179,6 +179,11 @@ public:
     /// Return true when a region is modified from the GPU
     [[nodiscard]] bool IsRegionGpuModified(VAddr addr, size_t size);
 
+    /// bbport: [addr, addr + size) in `arena` is about to be written by the game's copy shader:
+    /// brings its pages up to date and makes them GPU-modified under one lock, as a shader's
+    /// written binding does. The copies are recorded next, then MarkRegionAsGpuModified.
+    void PrepareCopyTarget(const Buffer* arena, VAddr addr, u64 size);
+
     /// Mark region as modified from the GPU
     void MarkRegionAsGpuModified(VAddr addr, size_t size);
 
@@ -382,7 +387,10 @@ private:
     /// Unbinds a VRAM block of memory the game unmapped (uploaded again if mapped and used).
     void EvictVramBlock(u64 block);
     [[nodiscard]] static u32 VramIdleSeconds();
-    void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size, bool async);
+    /// Downloads [device_addr, device_addr + size); outside what was asked for only pages the
+    /// guest is not writing (CPU-modified ones keep their twins).
+    void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size, VAddr asked_start,
+                        VAddr asked_end);
 
     bool SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size, bool is_written,
                            bool is_texel_buffer);

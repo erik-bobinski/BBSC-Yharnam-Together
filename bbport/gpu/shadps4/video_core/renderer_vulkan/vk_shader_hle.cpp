@@ -5,6 +5,7 @@
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_shader_hle.h"
+#include "video_core/buffer_cache/copy_runs.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -245,6 +246,17 @@ static bool ExecuteCopyShaderHLE(const Shader::Info& info, const AmdGpu::Compute
             dst_buf_sharp.base_address + dst_offset_min, dst_offset_max - dst_offset_min,
             VideoCore::ObtainBufferFlags::IgnoreStreamBuffer);
 
+        // bbport: what the copies write is the GPU's from here on, in one step with bringing its
+        // pages up to date. Marked after all batches, a write of the game nearby in between made a
+        // page the game's again, and the next upload put the game's old bytes over the copy
+        // (2026-12-28: 35 KB in one cutscene, a boss' clothes among them).
+        VideoCore::ForEachCopyRun(
+            batch_end - batch_start, [&](size_t i) { return copies[batch_start + i].dstOffset; },
+            [&](size_t i) { return copies[batch_start + i].size; },
+            [&](u64 first, u64 size) {
+                buffer_cache.PrepareCopyTarget(dst_buf, dst_buf_sharp.base_address + first, size);
+            });
+
         // Apply found buffer base.
         const auto vk_copies = std::span{copies}.subspan(batch_start, batch_end - batch_start);
         for (auto& copy : vk_copies) {
@@ -261,12 +273,12 @@ static bool ExecuteCopyShaderHLE(const Shader::Info& info, const AmdGpu::Compute
         batch_start = batch_end;
     }
 
-    for (u32 i = 0; i < cs_program.dim_x; i++) {
-        const auto& [dst_idx, src_idx, end] = ctl_buf[i];
-        const VAddr dst_addr = dst_buf_sharp.base_address + (dst_idx * buf_stride);
-        const u32 size = (end + 1) * buf_stride;
-        buffer_cache.MarkRegionAsGpuModified(dst_addr, size);
-    }
+    VideoCore::ForEachCopyRun(
+        cs_program.dim_x, [&](size_t i) { return u64(ctl_buf[i].dst_idx * buf_stride); },
+        [&](size_t i) { return u64((ctl_buf[i].end + 1) * buf_stride); },
+        [&](u64 first, u64 size) {
+            buffer_cache.MarkRegionAsGpuModified(dst_buf_sharp.base_address + first, size);
+        });
 
     return true;
 }
