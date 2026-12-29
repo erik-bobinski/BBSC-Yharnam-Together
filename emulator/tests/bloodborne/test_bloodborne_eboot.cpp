@@ -433,6 +433,16 @@ TEST_F(BloodborneEboot, ThePatchedCallsGoWhereTheCommentsSay) {
     EXPECT_EQ(Bytes(0x013CAD09, 16),
               (std::vector<u8>{0x48, 0x8B, 0x40, 0x58, 0x0F, 0xB7, 0x88, 0x14, 0x01, 0x00, 0x00,
                                0x89, 0xCA, 0x83, 0xCA, 0x02}));
+    // The enemy AI's own use of that bit (LetsThroughByItself): the part's step compares the note
+    // (`cmp byte ptr [rbx + 0xAA], 0`) before it writes the bit; the AI holds the part at +0x8A8
+    // (`mov rdi, [r12 + 0x8A8]`), the character's control the AI at +0xB0 (`mov rdi, [r15 + 0xB0]`).
+    EXPECT_EQ(Bytes(0x012CF2A8, 7),
+              (std::vector<u8>{0x80, 0xBB, 0xAA, 0x00, 0x00, 0x00, 0x00}));
+    EXPECT_EQ(CallTarget(0x0128F3ED), 0x012CF0E0u);
+    EXPECT_EQ(Bytes(0x0128F3DA, 8),
+              (std::vector<u8>{0x49, 0x8B, 0xBC, 0x24, 0xA8, 0x08, 0x00, 0x00}));
+    EXPECT_EQ(Bytes(0x0151A824, 7), (std::vector<u8>{0x49, 0x8B, 0xBF, 0xB0, 0x00, 0x00, 0x00}));
+    EXPECT_EQ(CallTarget(0x0151A848), 0x0128F060u);
     // Event command 2005:3 (an object's enable switch, the rig's object census): case 3 calls
     // the hits switch and the entity enable switch, which reads the object registry and sets bit
     // 14 of the map object's +0x1FC (`mov eax, [rdi + 0x1FC]; mov ecx, eax; and ecx, 0x4000`).

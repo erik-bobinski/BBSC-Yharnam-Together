@@ -990,6 +990,8 @@ if (ARCHITECTURE STREQUAL "x86_64")
              src/core/bloodborne_sound_log.h
              src/core/bloodborne_remote_turn.cpp
              src/core/bloodborne_remote_turn.h
+             src/core/bloodborne_step_up.cpp
+             src/core/bloodborne_step_up.h
              src/core/bloodborne_render_wait.cpp
              src/core/bloodborne_render_wait.h
              src/core/bloodborne_map.cpp

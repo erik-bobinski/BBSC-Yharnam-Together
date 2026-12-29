@@ -116,6 +116,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"sound log", false},
     {"sound steps", false},
     {"remote turn", false},
+    {"step up", false},
     {"render wait", false},
     {"boss fight deaths", false},
     {"boss tempo", false},
@@ -544,6 +545,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 53 50 48 89 FB 48 8B 8B"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
+    // A character's move for the frame, before it is set down on the ground.
+    {"step up", "step up", CoopSiteKind::Hook, 0x01A4C4ED, "49 8B 85 18 02 00 00 48 8B 40 38"},
     // Clearing a texture at once, into the render thread's command list.
     {"clear texture", "render wait", CoopSiteKind::Hook, 0x02168630, "55 48 89 E5 53 50 48 89 FB"},
     // Event command 2004:8, before its call of the add-effect virtual.

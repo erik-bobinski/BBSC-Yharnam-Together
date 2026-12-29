@@ -1390,6 +1390,41 @@ void WatchEnemyJumps(EnemyRole role) {
     last.swap(now);
 }
 
+// See EnemyTrail: twice a second, the living enemies switched on within 45 m of this player.
+void LogEnemyTrail() {
+    static s64 looked_ms = 0;
+    static EnemyTrail places;
+    const s64 now_ms = SteadyMilliseconds();
+    const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
+    const auto me = LocalPlayerPosition();
+    if (now_ms - looked_ms < 500 || world < 0x10000 || !me) {
+        return;
+    }
+    looked_ms = now_ms;
+    std::unordered_set<u64> players{GetLocalPlayer()};
+    for (const OtherPlayer& other : OtherPlayers()) {
+        players.insert(other.character);
+    }
+    std::vector<TrailPoint> now;
+    ForEachWorldCharacter(world, [&](u64 character) {
+        const s32 hp = CharacterHp(character);
+        if (hp <= 0 || players.contains(character) || IsCharacterDisabled(character)) {
+            return;
+        }
+        const auto at = CharacterPosition(character);
+        if (!at || std::hypot((*at)[0] - (*me)[0], (*at)[2] - (*me)[2]) > 45.0f) {
+            return;
+        }
+        const u64 word = OwnershipWordAddress(world, character);
+        now.push_back({ReadValue<u32>(character, 0x08), hp, *at,
+                       word != 0 && static_cast<s16>(ReadValue<u16>(word, 0)) >= 0,
+                       LetsThroughByItself(character)});
+    });
+    if (const std::string changes = places.Changes(now); !changes.empty()) {
+        LOG_INFO(Debug, "Bloodborne enemies by this player: {}", changes);
+    }
+}
+
 // With an owner: position rounds every 0.1 s and the hand-out every 0.25 s; without, the game's
 // own periods (NetWorldChrSync +0x64C, +0x630, +0x638).
 void SetSyncPeriods(EnemyRole role) {
@@ -1728,6 +1763,7 @@ void TickEnemyOwner(bool in_session, u32 map) {
     enemy_frame_serial.fetch_add(1, std::memory_order_relaxed);
     SetSyncPeriods(role);
     WatchEnemyJumps(role);
+    LogEnemyTrail();
     if (now_ms - rates_ms >= 10'000) {
         const double seconds = (now_ms - rates_ms) / 1000.0;
         rates_ms = now_ms;

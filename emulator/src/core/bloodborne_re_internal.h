@@ -510,6 +510,14 @@ bool SetCharacterDisabled(u64 character, bool disabled);
 // id, which for a character sets or clears that bit (at 0x013CAD09) and nothing else.
 constexpr u64 SetEntityHitsOffset = 0x013CABD0;
 constexpr u64 SetCharacterHitsBitOffset = 0x013CAD09;
+// The enemy AI sets and clears the same bit: an enemy whose way is blocked (small ones in a crowd
+// block each other all the time) lets everything through, blows too, while it is blocked and for
+// 3 s after. Its AI ([[+0x3B8]+0xB0], there while it is awake) has a part for that (+0x8A8, the AI
+// at its +0x40) which notes it at +0xAA; the part's step (0x012CF0E0) writes the bit only when the
+// note changes. An AI that sleeps meanwhile (nobody in its room) keeps both.
+constexpr u64 AiHitsStepOffset = 0x012CF0E0;
+bool LetsThroughByItself(u64 character);
+// The hits switched off by the story (2004:39), not by the enemy's own AI.
 bool CharacterHitsOff(u64 character);
 // As 2004:39 does for a character; false if it is no character. The game's thread only.
 bool SetCharacterHitsOff(u64 character, bool off);

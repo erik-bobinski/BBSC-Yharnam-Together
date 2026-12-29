@@ -973,9 +973,17 @@ float CharacterFade(u64 character) {
                : 1.0f;
 }
 
+bool LetsThroughByItself(u64 character) {
+    const u64 control = ReadValue<u64>(character, 0x3B8);
+    const u64 ai = control >= 0x10000 ? ReadValue<u64>(control, 0xB0) : 0;
+    const u64 part = ai >= 0x10000 ? ReadValue<u64>(ai, 0x8A8) : 0;
+    return part >= 0x10000 && ReadValue<u64>(part, 0x40) == ai && ReadValue<u8>(part, 0xAA) != 0;
+}
+
 bool CharacterHitsOff(u64 character) {
     const u64 model = ReadValue<u64>(character, 0x58);
-    return model >= 0x10000 && (ReadValue<u16>(model, 0x114) & 2) != 0;
+    return model >= 0x10000 && (ReadValue<u16>(model, 0x114) & 2) != 0 &&
+           !LetsThroughByItself(character);
 }
 
 bool SetCharacterHitsOff(u64 character, bool off) {
