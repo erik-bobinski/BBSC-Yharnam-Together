@@ -27,7 +27,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 6 | [Freeze right after loading in, tests only](#6-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
 | 7 | [A door throws a teammate up for a moment](#7-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
 | 8 | [Found by reading the code, not tested](#8-found-by-reading-the-code-not-tested) | - | - |
-| 9 | [Two straight strips hang from Lady Maria's scarf](#9-two-straight-strips-hang-from-lady-marias-scarf) | not in 42 tries, one PC | no, it only looks odd |
+| 9 | [A character's clothes hang stiff](#9-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
 | 10 | [Fire sounds odd](#10-fire-sounds-odd) | not tried yet | a little |
 
 ## 1. Green beams across the screen
@@ -130,17 +130,20 @@ not known whether the original game's co-op does this too.
   carries them all out in one place. The ones the game's own scripts need are marked `FlagSetByOwnEvent`. Only matters
   with mods that change event scripts.
 
-## 9. Two straight strips hang from Lady Maria's scarf
+## 9. A character's clothes hang stiff
 
-2026-12-27, on one of two PCs only, in her cutscene and in the fight: two parallel straight strips from the scarf down to the
-floor. The other PC shows the scarf normally at the same moments. It lasts, so it is not the old torn shapes.
-**Known:** the scarf (`c4520`, `scarf_cloth`, simulated cloth) is 15 by 25 cm, so a few of its corners are 1.5 m off and keep their
-distance to each other. Both PCs had the same settings but for the upscaler.
-**Tried, 2026-12-28:** her cutscene 42 times, at 60 and 88 FPS, 8 of them with freezes of 0.1 to 0.8 s as it starts, 14 as a team of
-two: the scarf hung right every time.
-**Next:** a report (F9) from the PC that shows it. Its `shapes.txt` tells which corners are off, and whether they are in the game's own
-memory (then it is the cloth) or only on the GPU (then it is our copy).
-**Evidence:** `EVIDENCE/friend-maria-1227`.
+2026-12-27, on one of two PCs only, in Lady Maria's cutscene and in the fight after it: her clothes had no cloth physics. What
+showed were two straight strips across the room, her hair ribbon: 513 of its 541 corners have no bone weight, because the physics
+always place them, and without the physics they were drawn at the world's zero point. *Proven*: with the cutscene's two calls that
+create the cloth answering "no" (`0x1CE23A2`, `0x1CE4CD5`), the same strips are in the same place. They cannot show any more
+(`weightless_corners.h`); such a character now only looks stiff, and a piece without weights is missing.
+
+Open is why the physics were missing. The game looks once, when it makes a character (`0x1C973F0`; for a cutscene `0x1CE0240`),
+whether the cloth files are registered. If one is not, it goes on without cloth, says nothing and never tries again. *Guess*: a
+quick reload, with the old copy of the files still being deleted. Ruled out: the number of characters with cloth (10) and the
+distance (40 m), both hunters stood next to her; a full memory heap; the CPU's make.
+Next: note in the log which of the three files was missing (`+0xE8`, `+0x108`, `+0x88` of the character's file entry).
+Evidence: `EVIDENCE/friend-maria-1227`, pictures `EVIDENCE/glyph/ev/proof.png` and `ribbon.png`.
 
 ## 10. Fire sounds odd
 
@@ -160,7 +163,7 @@ The cause is found and fixed, but these came up too rarely to see them gone in p
 |---|---|---|---|
 | Scrambled drawing commands (fixed in 1.6.7) | a loading screen that never ends, a crash as a map loads, or "Device lost" in the log | `Bad PM4 packet` in the console. The game's main thread cleared new textures into the list its render thread was writing (`bloodborne_render_wait`): 10 of 122 test starts before, 0 of 62 after; `BB_RENDER_WAIT=0` turns the wait off. That it was also behind the "Device lost" of 2026-12-26 is likely, not proven: that report has no console log | `EVIDENCE/evidence/scrambled-1228`, `EVIDENCE/evidence/freeze-1226`, `EVIDENCE/evidence/crash-guest-1226-2315` |
 | Crash on a trip after hours of play | the game closed after about 4 hours, on arrival | the blocks in the console's `GX heaps` line grow all the time (11,000 at the start, 100,000 at the crash). In a test of the same places all 453 visibility queries were answered, 0 of 126 before | `EVIDENCE/evidence/crash-1226-2244` |
-| Shapes torn into streaks, lines or flickering sheets | small shapes stretched across the picture, strong flashing | `tools/re/glitch_draws.py REPORT` prints "indices past". A whole 4-byte word that equals the old one is still kept (`twin_runs.h`); `BB_GPU_WRITE_TWINS=0` turns the comparison off | `EVIDENCE/evidence/issues/streaks` |
+| Shapes torn into streaks, lines or flickering sheets (more of it fixed in 1.6.8) | small shapes stretched across the picture, strong flashing | `tools/re/glitch_draws.py REPORT` prints "indices past"; `shapes.txt` in a report names the model. The GPU kept an old model's bytes inside a new one: where a new word equalled the old one (`twin_runs.h`, marks in guest memory), and where the game wrote next to a copy in progress (`PrepareCopyTarget`). `BB_GPU_WRITE_TWINS=0` turns the comparison off | `EVIDENCE/evidence/issues/streaks`, `EVIDENCE/glyph/shape-check-dev.patch` (counters and a check of the GPU's bytes, for the next such bug) |
 | Crash after a wipe in a chalice dungeon | the guest's game closed 13 s after both died | the log has the line about an oversized command: it came up and was survived | `EVIDENCE/friend-crash-1225` |
 | Crash or freeze before the title screen | 8 of 366 test starts | the stack ends in `IrqController` | `EVIDENCE/evidence/issues/startup-crash` |
 

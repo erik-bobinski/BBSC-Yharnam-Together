@@ -15,6 +15,7 @@
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/info.h"
 #include "video_core/cache_storage.h"
+#include "video_core/renderer_vulkan/weightless_corners.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
@@ -352,6 +353,10 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage,
             throw Serialization::CorruptData{"damaged SPIR-V in the shader cache"};
         }
         return false;
+    }
+    // bbport: a cache from before this change holds the shaders as they were.
+    if (program->info.sw_stage == Shader::SwStage::Vertex) {
+        HideWeightlessCorners(spv);
     }
 
     // Permutation hash depends on shader variation index. To prevent collisions, we need insert it

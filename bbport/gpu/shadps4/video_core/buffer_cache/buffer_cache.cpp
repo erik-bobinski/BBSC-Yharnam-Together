@@ -353,7 +353,17 @@ u64 TwinsMaxBytes() {
     return max_bytes;
 }
 std::mutex twins_mutex;
-std::map<VAddr, std::vector<u8>> twins; ///< start -> guest bytes when the twin was made
+struct Twin {
+    std::vector<u8> bytes; ///< the guest's when the twin was made
+    bool marks = false;    ///< they are marks (TwinMark): what differs was written, no more, no less
+};
+std::map<VAddr, Twin> twins; ///< by their start
+/// What the guest wrote over twins and was uploaded since: words of that data that look unchanged
+/// are recognized next to it (twin_runs.h). Emptied with the last twin.
+RangeSet twin_written;
+/// GPU-written memory whose newest write is the game's copy shader's: its default heap, which the
+/// guest does not read.
+RangeSet copied_ranges;
 std::atomic<u64> twin_faults{0}, twin_kept_bytes{0}, twin_guest_bytes{0};
 
 enum class TwinRun { None, Unchanged, Changed };
@@ -367,7 +377,7 @@ void ForEachTwinRun(VAddr begin, VAddr end, Func&& func) {
         --it;
     }
     for (; it != twins.end() && it->first < end; ++it) {
-        const VAddr start = it->first, stop = it->first + it->second.size();
+        const VAddr start = it->first, stop = it->first + it->second.bytes.size();
         if (stop <= begin) {
             continue;
         }
@@ -381,11 +391,25 @@ void ForEachTwinRun(VAddr begin, VAddr end, Func&& func) {
         thread_local std::vector<u8> guest_bytes;
         guest_bytes.resize(to - from);
         Core::Memory::Instance()->ReadBacking(from, guest_bytes.data(), to - from);
-        ForEachTwinDifference(from, guest_bytes.data(), it->second.data() + (from - start),
-                              to - from, [&](u64 first, u64 last, bool changed) {
-                                  func(from + first, from + last,
-                                       changed ? TwinRun::Changed : TwinRun::Unchanged);
-                              });
+        const u8* twin_bytes = it->second.bytes.data() + (from - start);
+        const auto run = [&](u64 first, u64 last, bool changed) {
+            func(from + first, from + last, changed ? TwinRun::Changed : TwinRun::Unchanged);
+        };
+        if (it->second.marks) {
+            ForEachWordDifference(from, guest_bytes.data(), twin_bytes, to - from, run);
+        } else {
+            u64 before = 0, after = 0;
+            constexpr u64 Beside = 128; // bytes next to the twin that count
+            const VAddr beside = from - std::min<VAddr>(from, Beside);
+            twin_written.ForEachInRange(beside, from - beside, [&](VAddr first, VAddr last) {
+                before = last == from ? last - first : 0;
+            });
+            twin_written.ForEachInRange(to, Beside, [&](VAddr first, VAddr last) {
+                after = first == to ? last - first : after;
+            });
+            ForEachTwinDifference(from, guest_bytes.data(), twin_bytes, to - from, before, after,
+                                  run);
+        }
         cursor = to;
     }
     if (cursor < end) {
@@ -400,20 +424,57 @@ void EraseTwins(VAddr begin, VAddr end) {
         --it;
     }
     while (it != twins.end() && it->first < end) {
-        const VAddr start = it->first, stop = it->first + it->second.size();
+        const VAddr start = it->first, stop = it->first + it->second.bytes.size();
         if (stop <= begin) {
             ++it;
             continue;
         }
-        std::vector<u8> bytes = std::move(it->second);
+        const Twin twin = std::move(it->second);
         it = twins.erase(it);
         if (start < begin) {
-            twins[start] = std::vector<u8>(bytes.begin(), bytes.begin() + (begin - start));
+            twins[start] = {{twin.bytes.begin(), twin.bytes.begin() + (begin - start)}, twin.marks};
         }
         if (stop > end) {
-            twins[end] = std::vector<u8>(bytes.begin() + (end - start), bytes.end());
+            twins[end] = {{twin.bytes.begin() + (end - start), twin.bytes.end()}, twin.marks};
         }
     }
+}
+
+/// Twins for [from, to) (twins_mutex held). Where only the copy shader wrote, the guest's bytes are
+/// left over from earlier use: marks go in their place first, so that every word the game writes
+/// there shows, also one that equals what was there. (2026-12-28: a new model's zeros over old
+/// zeros counted as not written, and the GPU kept an old model's coordinates between them: 283 of
+/// 413 such words were wrong on the GPU after a tour of the areas, none with this.) No host copy
+/// may still read the range (the caller waits for them).
+void MakeTwins(VAddr from, VAddr to) {
+    auto* memory = Core::Memory::Instance();
+    const auto snapshot = [&](VAddr first, VAddr last) {
+        if (first < last) {
+            // The backing view: the page may be read-protected.
+            Twin twin{std::vector<u8>(last - first)};
+            memory->ReadBacking(first, twin.bytes.data(), last - first);
+            twins[first] = std::move(twin);
+        }
+    };
+    VAddr at = from;
+    copied_ranges.ForEachInRange(from, to - from, [&](VAddr first, VAddr last) {
+        first = Common::AlignUp(first, 4);
+        last = Common::AlignDown(last, 4);
+        if (first >= last) {
+            return;
+        }
+        Twin twin{std::vector<u8>(last - first), true};
+        for (VAddr word = first; word < last; word += 4) {
+            const u32 mark = TwinMark(word);
+            std::memcpy(twin.bytes.data() + (word - first), &mark, sizeof(mark));
+        }
+        if (memory->TryWriteBacking(std::bit_cast<u8*>(first), twin.bytes.data(), last - first)) {
+            snapshot(at, first);
+            twins[first] = std::move(twin);
+            at = last;
+        }
+    });
+    snapshot(at, to);
 }
 
 /// bbport: BB_PREUPLOAD — background upload of the game's GPU memory into the arena ahead of use.
@@ -852,19 +913,22 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
                                                });
             if (gpu_bytes != 0 && gpu_bytes <= TwinsMaxBytes() && tick != 0 &&
                 !scheduler.IsFree(tick)) {
+                scheduler.WaitHostCopiesFor(page_begin, page_end - page_begin); // MakeTwins
                 {
                     std::scoped_lock lk{twins_mutex};
+                    // Twins of a new round of writes: what the guest wrote here before is past.
+                    if (const auto next = twins.lower_bound(page_begin);
+                        next == twins.end() || next->first >= page_end) {
+                        twin_written.Subtract(page_begin, page_end - page_begin);
+                    }
                     gpu_modified_ranges.ForEachInRange(
                         page_begin, page_end - page_begin, [&](VAddr start, VAddr end) {
                             // Parts with a twin keep their older snapshot: the guest bytes may
                             // have been written since it was taken.
                             ForEachTwinRun(start, end, [&](VAddr from, VAddr to, TwinRun run) {
                                 if (run == TwinRun::None) {
-                                    // The backing view: the page may be read-protected.
-                                    std::vector<u8> bytes(to - from);
-                                    Core::Memory::Instance()->ReadBacking(from, bytes.data(),
-                                                                          to - from);
-                                    twins[from] = std::move(bytes);
+                                    MakeTwins(from, to);
+                                    twin_written.Subtract(from, to - from);
                                 }
                             });
                         });
@@ -889,7 +953,8 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
                 download_end = Common::AlignUp(device_addr + size, BYTES_PER_PAGE);
             }
         }
-        DownloadMemory(arena, download_start, download_end - download_start, async);
+        DownloadMemory(arena, download_start, download_end - download_start, device_addr,
+                       device_addr + size);
         // As upstream (#5473): only the faulting range is CPU-modified, not the whole window.
         if (is_write) {
             memory_tracker->MarkRegionAsCpuModified(device_addr, size);
@@ -969,10 +1034,11 @@ void BufferCache::LayerCopyBackForCpu(VAddr address) {
 }
 
 void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size,
-                                 [[maybe_unused]] bool async) {
+                                 VAddr asked_start, VAddr asked_end) {
     boost::container::small_vector<vk::BufferCopy, 1> copies;
     u64 total_size_bytes = 0;
     const VAddr arena_base = arena->cpu_addr;
+    boost::container::small_vector<std::pair<VAddr, VAddr>, 8> taken;
     memory_tracker->ForEachDownloadRange<false>(device_addr, size, [&](u64 address, u64 size) {
         const auto add_download = [&](VAddr start, VAddr end) {
             const u64 new_offset = start - arena_base;
@@ -987,8 +1053,20 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
             constexpr u64 mask = ~(align - 1ULL);
             total_size_bytes += (new_size + align - 1) & mask;
         };
-        gpu_modified_ranges.ForEachInRange(address, size, add_download);
-        gpu_modified_ranges.Subtract(address, size);
+        // bbport: a page that is CPU-modified too is one the game may be writing right now: the
+        // GPU's bytes put into it could land on what the game writes at the same moment. Those only
+        // where they were asked for; the other pages keep their state.
+        for (VAddr page = Common::AlignDown(address, BYTES_PER_PAGE); page < address + size;
+             page += BYTES_PER_PAGE) {
+            const VAddr from = std::max<VAddr>(page, address);
+            const VAddr to = std::min<VAddr>(page + BYTES_PER_PAGE, address + size);
+            if ((to > asked_start && from < asked_end) ||
+                !memory_tracker->IsRegionCpuModified(from, to - from)) {
+                gpu_modified_ranges.ForEachInRange(from, to - from, add_download);
+                gpu_modified_ranges.Subtract(from, to - from);
+                taken.emplace_back(from, to);
+            }
+        }
     });
     if (total_size_bytes == 0) {
         return;
@@ -1017,6 +1095,7 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
                 }
             });
             EraseTwins(guest, guest + copy.size);
+            twin_written.Subtract(guest, copy.size);
         }
     };
     const auto wait_start = std::chrono::steady_clock::now();
@@ -1100,8 +1179,10 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
         download.buffer->Invalidate(download.offset, download.size);
         write_back(download.mapped, download.offset);
     }
-    // The readback queue and the staging copy above are both waited for: `async` is not used.
-    memory_tracker->UnmarkRegionAsGpuModified(device_addr, size, false);
+    // The readback queue and the staging copy above are both waited for.
+    for (const auto& [from, to] : taken) {
+        memory_tracker->UnmarkRegionAsGpuModified(from, to - from, false);
+    }
     if (auto* log = Readbacks()) {
         const auto now = std::chrono::steady_clock::now();
         std::scoped_lock lk{log->mutex};
@@ -1380,6 +1461,10 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
     }
     if (is_written) {
         gpu_modified_ranges.Add(device_addr, size);
+        if (TwinsEnabled()) {
+            std::scoped_lock lk{twins_mutex};
+            copied_ranges.Subtract(device_addr, size);
+        }
         WriteTicks().Note(device_addr, size, scheduler.CurrentTick());
         if (Readbacks()) {
             written_bindings[written_head.fetch_add(1) % written_bindings.size()] =
@@ -1564,10 +1649,18 @@ bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
     return false;
 }
 
+void BufferCache::PrepareCopyTarget(const Buffer* arena, VAddr addr, u64 size) {
+    SynchronizeMemory(arena, addr, static_cast<u32>(size), true, false);
+}
+
 void BufferCache::MarkRegionAsGpuModified(VAddr addr, size_t size) {
     texture_cache.MarkAsMaybeGpuDirty(addr, size);
     memory_tracker->MarkRegionAsGpuModified(addr, size);
     gpu_modified_ranges.Add(addr, size);
+    if (TwinsEnabled()) {
+        std::scoped_lock lk{twins_mutex};
+        copied_ranges.Add(addr, size);
+    }
     CopyTicks().Note(addr, size, scheduler.CurrentTick());
 }
 
@@ -3472,6 +3565,10 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
             // Changed parts are uploaded now: their twins are done.
             for (const auto& [from, to] : changed) {
                 EraseTwins(from, to);
+                twin_written.Add(from, to - from);
+            }
+            if (twins.empty()) {
+                twin_written.Clear();
             }
             copies.assign(kept.begin(), kept.end());
             total_size_bytes = offset;
@@ -3748,6 +3845,8 @@ void BufferCache::DropTwins(VAddr addr, u64 size) {
     if (TwinsEnabled()) {
         std::scoped_lock lk{twins_mutex};
         EraseTwins(addr, addr + size);
+        twin_written.Subtract(addr, size);
+        copied_ranges.Subtract(addr, size);
     }
 }
 
