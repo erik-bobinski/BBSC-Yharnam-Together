@@ -4811,6 +4811,34 @@ bool EnemyJumped(const std::array<float, 3>& before, const std::array<float, 3>&
     return dx * dx + dy * dy + dz * dz > EnemyJumpMetres * EnemyJumpMetres;
 }
 
+std::string EnemyTrail::Changes(std::span<const TrailPoint> now) {
+    std::string text;
+    std::map<u32, TrailPoint> seen;
+    for (const TrailPoint& enemy : now) {
+        const auto before = last.find(enemy.handle);
+        const auto moved = [&] {
+            float squared = 0.0f;
+            for (size_t axis = 0; axis < 3; ++axis) {
+                const float delta = enemy.at[axis] - before->second.at[axis];
+                squared += delta * delta;
+            }
+            return squared > 1.0f;
+        };
+        if (before != last.end() && before->second.hp == enemy.hp &&
+            before->second.runs_here == enemy.runs_here &&
+            before->second.passes == enemy.passes && !moved()) {
+            seen.insert(*before);
+            continue;
+        }
+        seen[enemy.handle] = enemy;
+        text += fmt::format("{}{:x} {} {:.1f} {:.1f} {:.1f} {}{}", text.empty() ? "" : "; ",
+                            enemy.handle & 0xFFFF, enemy.hp, enemy.at[0], enemy.at[1], enemy.at[2],
+                            enemy.runs_here ? "here" : "follows", enemy.passes ? " passes" : "");
+    }
+    last = std::move(seen);
+    return text;
+}
+
 bool HandedOut(std::span<const u32> handed, u32 index) {
     return std::ranges::find(handed, index) != handed.end();
 }

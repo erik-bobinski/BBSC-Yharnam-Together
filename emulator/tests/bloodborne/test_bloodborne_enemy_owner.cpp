@@ -647,3 +647,24 @@ TEST(EnemyOwner, AnEnemyThatJumpsInOneFrameIsSeen) {
     EXPECT_TRUE(EnemyJumped(at, {-212.0f, -54.7f, 178.1f}));  // 4.7 m at once
     EXPECT_TRUE(EnemyJumped(at, {-216.7f, -58.0f, 178.1f}));  // up or down too
 }
+
+// 2026-12-28: a boss hung in a ceiling, and no report said how it got there.
+TEST(EnemyOwner, AReportTellsWhereTheEnemiesWent) {
+    EnemyTrail places;
+    const auto line = [&](std::vector<TrailPoint> now) { return places.Changes(now); };
+    const TrailPoint boss{0x1002c13b, 7323, {-133.05f, 31.22f, 19.0f}, true, false};
+    const TrailPoint alien{0x1002c0ae, 1208, {-94.0f, 30.9f, -64.2f}, false, true};
+    EXPECT_EQ(line({boss, alien}), "c13b 7323 -133.1 31.2 19.0 here; "
+                                   "c0ae 1208 -94.0 30.9 -64.2 follows passes");
+    EXPECT_EQ(line({boss, alien}), "") << "nothing new";
+    TrailPoint near = boss;
+    near.at[2] = 18.4f;
+    EXPECT_EQ(line({near, alien}), "") << "less than a metre";
+    near.at[2] = 17.9f;
+    EXPECT_EQ(line({near, alien}), "c13b 7323 -133.1 31.2 17.9 here")
+        << "more than a metre from its last line, in small steps too";
+    near.hp = 6801;
+    EXPECT_EQ(line({near}), "c13b 6801 -133.1 31.2 17.9 here");
+    EXPECT_EQ(line({near, alien}), "c0ae 1208 -94.0 30.9 -64.2 follows passes")
+        << "back near the player";
+}

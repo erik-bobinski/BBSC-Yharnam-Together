@@ -217,7 +217,9 @@ Two switches in the port's menu, both off until the player turns them on:
   - `state.txt`: build, place, team, rules, altars, heaps; `flags.bin`: every event flag (doors,
     lamps, bosses, items); `team-flags.txt`: the ones the server's world has on;
   - `detail.txt`: the log up to the press, seconds first, with the info lines a release's file
-    leaves out; `console.txt` and `shad_log.txt`;
+    leaves out; `console.txt` and `shad_log.txt`. Its "enemies by this player" lines say twice a second
+    where the living enemies within 45 m went: id, HP, place, which game runs it, and "passes" while
+    it lets blows through;
   - `flight.csv` (a line a second for the last ten minutes: frame rate, worst frame, heaps, skipped
     draws, party); `moves.txt`: where everybody stood, ten times a second while anybody moves;
     `input.txt`: the pad's last two minutes, which `BB_PAD_REPLAY` plays back;

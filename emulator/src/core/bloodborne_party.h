@@ -3680,6 +3680,23 @@ bool HandedOut(std::span<const u32> handed, u32 index);
 // jumped (Kaniel 2026-10-15: "lagging for a second before moving back").
 constexpr float EnemyJumpMetres = 0.75f;
 bool EnemyJumped(const std::array<float, 3>& before, const std::array<float, 3>& now);
+// What the enemies by this player did, for a bug report's detail.txt (2026-12-28: a boss hung in a
+// ceiling, and nothing said how it got there). Changes gives those that moved more than a metre,
+// or changed otherwise, since their last line: "c13b 7323 -133.1 31.2 19.0 here", empty for none.
+struct TrailPoint {
+    u32 handle = 0;
+    s32 hp = 0;
+    LampPosition at{};
+    bool runs_here = false; // by this game, not another player's
+    bool passes = false;    // lets everything through (LetsThroughByItself)
+};
+class EnemyTrail {
+public:
+    std::string Changes(std::span<const TrailPoint> now);
+
+private:
+    std::map<u32, TrailPoint> last;
+};
 // A hand-out older than this names nobody (the game sends one each period, empty or not).
 constexpr s64 HandOutFreshMs = 1'000;
 // Kaniel's play test 2026-10-17 (a dog lagged while both players fought it): with both players
