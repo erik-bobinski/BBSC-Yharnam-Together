@@ -242,7 +242,8 @@ Two switches in the port's menu, both off until the player turns them on:
   never reach the game's memory). `tools/re/glitch_draws.py <folder> --than <a healthy report>` lists
   the draws with bad data, frame by frame. The newest three of this player's own reports keep these,
   and the newest one that a teammate or the game itself asked for.
-- `memory.bin`: the game's memory without its texture and model heaps, for the newest two of the
+- `memory.bin`: the game's memory without its texture and model heaps (its main heap is in there since
+  1.6.10: the characters, the cutscenes, the files being loaded), for the newest two of the
   player's own reports and the newest other one, and with 8 GB of free disk space or more. The newest 20 reports are kept.
 
 ## Rig
