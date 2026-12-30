@@ -984,6 +984,8 @@ void PS4_SYSV_ABI RecordReviveHit(u64, const GuestRegisterSnapshot* registers) {
 std::mutex bar_bodies_mutex;
 std::vector<u32> bar_bodies;
 std::vector<u32> friendly_fire_bodies;
+// The other members' living bodies here, no invader's (IsLivingTeammate, KeepTeammateUp).
+std::vector<u32> teammate_bodies;
 
 bool PS4_SYSV_ABI SkipDownedBodyBarDamage(u64, const GuestRegisterSnapshot* registers) {
     std::scoped_lock lock{bar_bodies_mutex};
@@ -1005,9 +1007,14 @@ void SetDownedTeams(PartyDeathRun& run, std::span<const DownedBody> bodies,
         }
         const bool was_on = !friendly_fire_bodies.empty();
         friendly_fire_bodies.clear();
+        teammate_bodies.clear();
         for (const OtherPlayer& other : players) {
             const u32 handle = ReadValue<u32>(other.character, 0x08);
-            if (friendly_fire && !std::ranges::contains(invaders, handle)) {
+            const bool invader = std::ranges::contains(invaders, handle);
+            if (IsLivingTeammate(invader, Coop::CharacterHp(other.character))) {
+                teammate_bodies.push_back(handle);
+            }
+            if (friendly_fire && !invader) {
                 friendly_fire_bodies.push_back(handle);
             }
         }
@@ -1123,11 +1130,47 @@ void NoteOtherNoDeadCheck(u64 return_offset) {
     }
 }
 
+// IsNoDead's exit for anyone but the local player: a teammate's body here stays at 1 HP
+// (KeepsTeammateAlive).
+void KeepTeammateUp(GuestRegisterSnapshot* registers) {
+    const u64 data = registers->rbx;
+    u64 return_address = 0;
+    std::memcpy(&return_address, reinterpret_cast<const void*>(registers->rbp + 8),
+                sizeof(return_address));
+    const NoDeadCheck check = ClassifyNoDeadCheck(return_address - image_base);
+    if ((check != NoDeadCheck::Lethal && check != NoDeadCheck::AfterHit) || data < 0x10000) {
+        return;
+    }
+    const u64 character = ReadValue<u64>(data, 0x08);
+    const u32 handle = character >= 0x10000 ? ReadValue<u32>(character, 0x08) : 0;
+    bool teammate = false;
+    {
+        std::scoped_lock lock{bar_bodies_mutex};
+        teammate = std::ranges::contains(teammate_bodies, handle);
+    }
+    const bool answer = (registers->r14 & 0xFF) != 0;
+    if (KeepsTeammateAlive(NoDeadCheckAt(check, ReadValue<s32>(data, 0xF8)), teammate, answer) &&
+        !answer) {
+        registers->r14 = (registers->r14 & ~u64{0xFF}) | 1;
+        static std::atomic<u32> logged{};
+        if (logged.fetch_add(1, std::memory_order_relaxed) < 40) {
+            LOG_INFO(Debug,
+                     "Bloodborne party death: body {:#x} stays at 1 HP here, its own game says "
+                     "when it has none",
+                     handle);
+        }
+    }
+}
+
 // IsNoDead's exit (see IsNoDeadExit): for the local player a lethal check answers "no dead"
 // while it is armed or down, and each catch that puts it down is counted for the party tick.
 void PS4_SYSV_ABI KeepPartyMemberUp(u64, GuestRegisterSnapshot* registers) {
     const u64 data = party_death_data.load(std::memory_order_relaxed);
-    if (data == 0 || registers->rbx != data) {
+    if (data == 0) {
+        return;
+    }
+    if (registers->rbx != data) {
+        KeepTeammateUp(registers);
         return;
     }
     u64 return_address = 0;

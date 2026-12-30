@@ -11,6 +11,7 @@
 #include "core/bloodborne_party.h"
 #include "core/bloodborne_re.h"
 #include "core/bloodborne_re_internal.h"
+#include "core/bloodborne_story_pose.h"
 #include "core/bloodborne_trade.h"
 #include "core/bloodborne_write_watch.h"
 
@@ -1945,6 +1946,23 @@ void KeepDollAlive(bool map_loads) {
              GetCurrentPackedMap());
 }
 
+// See BradorBackInHisCell: as a map's items are made, right after the team's world went in, so that
+// Brador's own events (50, 13500940) find him in his cell.
+void KeepBradorInHisCell() {
+    if (!BradorBackInHisCell(party_controller.has_value(), EventFlagOn(BradorDeadFlag),
+                             EventFlagOn(BradorDoorOpenFlag), EventFlagOn(BradorCellEnteredFlag))) {
+        return;
+    }
+    const auto set = reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
+        image_base + PartyGhostSetEventFlagOffset);
+    set(0, BradorDeadFlag, false);
+    set(0, BradorInCellFlag, true);
+    LOG_INFO(Debug,
+             "Bloodborne party: Brador was dead in a cell nobody opened; he is back in it (map "
+             "{:#x})",
+             GetCurrentPackedMap());
+}
+
 } // namespace Coop
 
 namespace {
@@ -2247,6 +2265,7 @@ void TickPlayersOnThisMap() {
         TimeTickStep("LogItemButtonAndMapItems", LogItemButtonAndMapItems);
     }
     TimeTickStep("KeepGuestFullHp", KeepGuestFullHp);
+    TimeTickStep("KeepStoryPoses", KeepStoryPoses);
     TimeTickStep("HidePhantomGlow", HidePhantomGlow);
     TimeTickStep("PolishMultiplayerUi", PolishMultiplayerUi);
     const bool in_session = InPartySession();

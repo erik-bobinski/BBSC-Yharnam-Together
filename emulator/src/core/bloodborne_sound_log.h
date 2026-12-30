@@ -21,7 +21,7 @@ struct StartedSound {
     s64 ms = 0;
     u64 event = 0;
     std::string name;
-    bool silent = false; // the second of a menu sound (MenuSoundOnce)
+    bool silent = false; // the second of a menu sound (MenuSoundOnce, ContactSoundOnce)
     size_t again = 0;    // loops of this name that began once more with it (LoopsTogether)
 };
 
@@ -104,6 +104,33 @@ public:
         }
         heard->second = now_us;
         return false;
+    }
+
+private:
+    std::map<std::string, s64> last_heard;
+};
+
+// A weapon that drags over the ground or a wall makes its sound anew in every frame it touches
+// something (z000000000 to z000000009, by what it touches). A swing that touches for 60 ms made it
+// in two frames on the PS4; at 90 FPS in six, 11 ms apart, and two copies of a recording that close
+// cancel each other's tones: hollow, "as if played twice" (2026-12-30: 11 swings at the ground, and
+// each recording held a copy of itself 10.7 or 21.3 ms later). So of each such sound one PS4
+// frame's are heard: those that start together, and the next ones only 33 ms later.
+class ContactSoundOnce {
+public:
+    bool Silences(std::string_view name, s64 now_us) {
+        constexpr std::string_view Contact = "z00000000";
+        constexpr s64 SameFrameUs = 2'000; // less apart than this is one frame of the game
+        if (!name.starts_with(Contact) || name.size() != Contact.size() + 1) {
+            return false;
+        }
+        const auto [heard, first] = last_heard.try_emplace(std::string{name}, now_us);
+        const s64 since = now_us - heard->second;
+        if (first || since < 0 || since >= SoundSteps::StepUs) {
+            heard->second = now_us;
+            return false;
+        }
+        return since >= SameFrameUs;
     }
 
 private:

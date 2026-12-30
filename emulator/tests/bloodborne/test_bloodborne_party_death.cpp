@@ -86,6 +86,14 @@ TEST(BloodbornePartyDeath, KeepsTheDownedOrArmedPlayerAliveOnlyAtLethalChecks) {
     EXPECT_TRUE(KeepsPlayerAlive(NoDeadCheck::Lethal, false, true, false));
     // The game's kills and other questions get the game's own answer.
     EXPECT_FALSE(KeepsPlayerAlive(NoDeadCheck::Instant, true, true, false));
+    // Another member's body: only its own game takes its last HP, by setting it outright.
+    EXPECT_TRUE(KeepsTeammateAlive(NoDeadCheck::Lethal, true, false));
+    EXPECT_FALSE(KeepsTeammateAlive(NoDeadCheck::Instant, true, false));
+    EXPECT_FALSE(KeepsTeammateAlive(NoDeadCheck::Lethal, false, false)) << "an enemy, an invader";
+    EXPECT_TRUE(KeepsTeammateAlive(NoDeadCheck::Other, false, true)) << "the game's own answer";
+    EXPECT_TRUE(IsLivingTeammate(false, 1)) << "down at 1 HP";
+    EXPECT_FALSE(IsLivingTeammate(false, 0)) << "dead in its own game";
+    EXPECT_FALSE(IsLivingTeammate(true, 594)) << "an invader";
     EXPECT_FALSE(KeepsPlayerAlive(NoDeadCheck::Other, true, true, false));
     EXPECT_TRUE(KeepsPlayerAlive(NoDeadCheck::Other, false, false, true));
     // Not armed and not down: today's death.

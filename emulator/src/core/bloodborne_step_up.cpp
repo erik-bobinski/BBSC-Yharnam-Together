@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 
 #include "common/logging/log.h"
 #include "core/bloodborne_re_internal.h"
@@ -26,6 +27,25 @@ constexpr size_t SetDown = 0x274, SetDownToo = 0x2E4; // added to the height, 0 
 constexpr size_t Lift = 0x294, Body = 0x218, BodyProxy = 0x38;
 constexpr size_t ProxyMoved = 0xB4; // up or down, by its own speed
 
+// The controllers of characters another member's game moves, and where each keeps the height that
+// game sent last.
+constexpr size_t Owner = 0x08, Control = 0x60; // of the physics, of its character
+constexpr u64 EnemyCopyControl = 0x05370070, HunterCopyControl = 0x05370250; // vtables
+constexpr size_t EnemyHeightSent = 0xC4, HunterHeightSent = 0xE4;
+
+std::optional<float> HeightSent(u64 physics) {
+    const u64 character = ReadValue<u64>(physics, Owner);
+    const u64 control = character >= 0x10000 ? ReadValue<u64>(character, Control) : 0;
+    const u64 kind = control >= 0x10000 ? ReadValue<u64>(control, 0) - image_base : 0;
+    if (kind == EnemyCopyControl) {
+        return ReadValue<float>(control, EnemyHeightSent);
+    }
+    if (kind == HunterCopyControl) {
+        return ReadValue<float>(control, HunterHeightSent);
+    }
+    return std::nullopt;
+}
+
 void PS4_SYSV_ABI KeepStep(u64, const GuestRegisterSnapshot* registers) {
     const u64 physics = registers->r13;
     const u64 body = ReadValue<u64>(physics, Body);
@@ -44,7 +64,18 @@ void PS4_SYSV_ABI KeepStep(u64, const GuestRegisterSnapshot* registers) {
     if (!std::isfinite(kept)) {
         return;
     }
-    if (const float now = StepKept(kept, seconds); now != kept) {
+    if (kept <= HighestStep) {
+        return;
+    }
+    static const bool copies_too = [] {
+        const char* setting = std::getenv("BB_COPY_STEP_UP"); // 0: lifted like any other
+        return setting == nullptr || *setting != '0';
+    }();
+    const auto sent = copies_too ? HeightSent(physics) : std::nullopt;
+    const float now = sent && std::isfinite(*sent)
+                          ? CopyStepKept(kept, *sent - ReadValue<float>(physics, Height), seconds)
+                          : StepKept(kept, seconds);
+    if (now != kept) {
         WriteValue(physics, SetDown, set_down + now - kept);
     }
 }

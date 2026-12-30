@@ -3718,6 +3718,30 @@ std::size_t RemoveCoopBossHpBonus(std::span<u8> sp_effect_param) {
     return changed;
 }
 
+std::size_t CurseGuestsLikeTheHost(std::span<u8> sp_effect_param) {
+    if (!IsParamOfType(sp_effect_param, "SP_EFFECT_PARAM_ST")) {
+        return 0;
+    }
+    const auto rate_of = [&](s32 effect) -> u8* {
+        const auto row = FindParamRow(sp_effect_param, effect);
+        return row && *row <= sp_effect_param.size() &&
+                       sp_effect_param.size() - *row >= SpEffectMaxHpRateOffset + sizeof(float)
+                   ? sp_effect_param.data() + *row + SpEffectMaxHpRateOffset
+                   : nullptr;
+    };
+    const u8* const host = rate_of(CursedHostHpEffect);
+    std::size_t changed = 0;
+    for (const s32 effect : CursedGuestHpEffects) {
+        u8* const guest = rate_of(effect);
+        if (host != nullptr && guest != nullptr && guest != host &&
+            std::memcmp(guest, host, sizeof(float)) != 0) {
+            std::memcpy(guest, host, sizeof(float));
+            ++changed;
+        }
+    }
+    return changed;
+}
+
 std::vector<std::pair<s32, float>> CoopBossHpRates(std::span<const u8> sp_effect_param) {
     std::vector<std::pair<s32, float>> rates;
     if (!IsParamOfType(sp_effect_param, "SP_EFFECT_PARAM_ST")) {
@@ -5816,6 +5840,14 @@ bool PartyDeathWatches(bool in_session, Vital vital) {
 
 bool KeepsPlayerAlive(NoDeadCheck check, bool armed, bool down, bool answer) {
     return (check == NoDeadCheck::Lethal && (armed || down)) || answer;
+}
+
+bool KeepsTeammateAlive(NoDeadCheck check, bool teammate, bool answer) {
+    return (check == NoDeadCheck::Lethal && teammate) || answer;
+}
+
+bool IsLivingTeammate(bool invader, s32 hp) {
+    return !invader && hp > 0;
 }
 
 std::string_view VitalName(Vital vital) {

@@ -587,6 +587,36 @@ TEST(BloodborneGuestHp, FindsARowInAParamFile) {
     EXPECT_EQ(SpEffectMaxHpRateOffset, 0x10u);
 }
 
+// A cursed chalice dungeon's effect for a guest cuts as much HP as the host's.
+TEST(BloodborneGuestHp, ACursedDungeonCutsAGuestsHpLikeTheHosts) {
+    const std::array<s32, 4> ids{4730, 4731, 4735, 4736};
+    const std::array<float, 4> rates{0.5f, 0.25f, 0.7143f, 0.7003f};
+    std::vector<u8> param(0x40 + ids.size() * (24 + 0x210), 0);
+    param[0x0A] = static_cast<u8>(ids.size());
+    const std::string name = "SP_EFFECT_PARAM_ST";
+    std::copy(name.begin(), name.end(), param.begin() + 0x0C);
+    const auto data = [&](std::size_t row) { return 0x40 + ids.size() * 24 + row * 0x210; };
+    for (std::size_t row = 0; row < ids.size(); ++row) {
+        const u64 at = data(row);
+        std::memcpy(param.data() + 0x40 + row * 24, &ids[row], sizeof(s32));
+        std::memcpy(param.data() + 0x40 + row * 24 + 8, &at, sizeof(u64));
+        std::memcpy(param.data() + at + SpEffectMaxHpRateOffset, &rates[row], sizeof(float));
+    }
+    const auto rate = [&](std::size_t row) {
+        float value = 0.0f;
+        std::memcpy(&value, param.data() + data(row) + SpEffectMaxHpRateOffset, sizeof(value));
+        return value;
+    };
+    EXPECT_EQ(CurseGuestsLikeTheHost(param), 2u);
+    EXPECT_EQ(rate(0), 0.5f);
+    EXPECT_EQ(rate(1), 0.25f) << "no guest's row";
+    EXPECT_EQ(rate(2), 0.5f);
+    EXPECT_EQ(rate(3), 0.5f);
+    EXPECT_EQ(CurseGuestsLikeTheHost(param), 0u) << "already done";
+    param[0x0C] = 'X';
+    EXPECT_EQ(CurseGuestsLikeTheHost(param), 0u) << "another table";
+}
+
 // A guest above the host's level band gets special effect 9200, which scales its max HP,
 // stamina and attack down to the host's level. A party guest is never synced down.
 TEST(BloodborneGuestHp, PartyGuestsAreNeverLevelSynced) {

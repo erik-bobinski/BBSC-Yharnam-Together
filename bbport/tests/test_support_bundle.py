@@ -66,18 +66,18 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(dumps, [f'log/crash-17927{index}.dmp' for index in (2, 3, 4)])
 
     def test_the_newest_bug_reports_are_in(self):
-        for index in range(1, 6):
-            folder = self.user / 'log' / f'glitch-2026122{index}-120000'
+        for index in range(14, 26):
+            folder = self.user / 'log' / f'glitch-202612{index}-120000'
             write(folder / 'small.zip', f'report {index}')
             write(folder / 'memory.bin', 'the game')
             write(folder / 'draws.bin', 'its draws')
         write(self.user / 'log' / 'glitch-20261226-120000' / 'state.txt', 'still being written')
-        write(self.user / 'log' / 'glitch-20261221-120000' / 'save.zip', 'an old one')
+        write(self.user / 'log' / 'glitch-20261215-120000' / 'save.zip', 'an old one')
         write(self.user / 'log' / 'glitch-20261224-120000' / 'save.zip', 'the player asked for it')
         failed, files = self.make()
         self.assertEqual(failed, [])
         self.assertEqual({name: text for name, text in files.items() if 'glitch-' in name},
-                         {**{f'bug-reports/glitch-2026122{index}-120000.zip': f'report {index}' for index in (3, 4, 5)},
+                         {**{f'bug-reports/glitch-202612{index}-120000.zip': f'report {index}' for index in range(16, 26)},
                           'bug-reports/glitch-20261224-120000-save.zip': 'the player asked for it'})
 
     def test_no_save_and_no_secret(self):

@@ -117,6 +117,10 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"sound steps", false},
     {"remote turn", false},
     {"step up", false},
+    {"parry", false},
+    {"footing", false},
+    {"hidden bodies", false},
+    {"story poses", false},
     {"render wait", false},
     {"boss fight deaths", false},
     {"boss tempo", false},
@@ -547,6 +551,20 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
     // A character's move for the frame, before it is set down on the ground.
     {"step up", "step up", CoopSiteKind::Hook, 0x01A4C4ED, "49 8B 85 18 02 00 00 48 8B 40 38"},
+    // An effect from another member put on a character, and one given here before it is sent.
+    {"effect arrived", "parry", CoopSiteKind::Hook, 0x018C68B0, "55 48 89 E5 41 57 41 56 53 50"},
+    {"effect sent", "parry", CoopSiteKind::Hook, 0x018C6FCC, "4C 89 FF 44 89 F6"},
+    {"send effect", "parry", CoopSiteKind::Call, 0x018C7080, "55 48 89 E5 41 57 41 56 41 55"},
+    // A character comes from another member's game to this one, and the script's "is it falling".
+    {"came to this game", "footing", CoopSiteKind::Hook, 0x018E6608, "48 8B 07 48 8B 40 38"},
+    {"is falling", "footing", CoopSiteKind::Hook, 0x01A156C4, "80 B9 38 02 00 00 00"},
+    {"a hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D70,
+     "48 8B 47 30 83 78 18 06"},
+    {"a far hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D90,
+     "48 8B 47 30 83 78 18 06"},
+    // An animation asked of a character or an object by its entity, as event command 2003:18 does.
+    {"play animation", "story poses", CoopSiteKind::Hook, 0x013CBFD0,
+     "55 48 89 E5 41 57 41 56 41 55"},
     // Clearing a texture at once, into the render thread's command list.
     {"clear texture", "render wait", CoopSiteKind::Hook, 0x02168630, "55 48 89 E5 53 50 48 89 FB"},
     // Event command 2004:8, before its call of the add-effect virtual.

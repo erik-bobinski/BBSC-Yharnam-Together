@@ -30,13 +30,13 @@ Notes:
 | 0x3D | rel. | anyone -> all | event queue NetWorldChrSync +0x2080 | n x 0x64 {u32 chr id, 0x60 state record} | Writes the 0x60 record and sets flag 4. Record meaning unknown; guess: AI/action state | send 0x018EEF31, recv 0x018EF0FB |
 | 0x41 | rel. | anyone -> all | event queue +0x26A0 | n x 0x18 {u32 chr id, 0x14 record} | Writes the +0x40 record and sets flag 0x40. Meaning unknown | send 0x018EFB41, recv 0x018EFD05 |
 | 0x34 | rel. | 0x018BE0A0 -> one member (rsi = member) | called from 0x018E5FD0 / 0x018F7FB0 | 0x64: u32 chr id + 3 x 0x20 B | Copied into chr +0x218..+0x277, skipped for chrs of kind 4. Meaning unknown | recv 0x018EFF42/0x018F00EE |
-| 0x24 | unrel. | anyone -> all | ChrIns force-animation vtable method 0x018C6DB0 (+ player update) | 8 B: 17-bit chr ref (low 16 bits of chr id, or 0x10000 \| player +0x3B8), 17-bit anim id, ms timestamp in the upper bits | Resolves the chr and plays the anim (0x018C68B0). Event-driven animation sync for both enemies and players | send 0x018C72C0, recv 0x019170D9 |
-| 0x25 | unrel. | local -> a specific remote player's member | PlayerIns vtable method 0x01904BD0 | s32 anim id | The victim's game makes its own player play it (0x017E28D0) and then broadcasts ch 0x24. Used to force an anim on another player, e.g. a grab | recv 0x018F5C73 (player update) |
+| 0x24 | unrel. | anyone -> all | the add-effect virtual 0x018C6DB0, when the effect was given here | 8 B: 17-bit chr ref (low 16 bits of chr id, or 0x10000 \| player +0x3B8), 17-bit SpEffect id, ms timestamp in the upper bits | **Special effects, not animations:** 0x018C68B0 puts the effect on the chr and takes its time on the way (timestamp against chr +0x318/+0x31C) off its duration. Effects of 0.03 s, such as the parry window 50 and the gun hit 51, are gone when they arrive (`bloodborne_parry.h`) | send 0x018C72C0, recv 0x019170D9 |
+| 0x25 | unrel. | local -> a specific remote player's member | PlayerIns vtable method 0x01904BD0 | s32 SpEffect id | The victim's game puts the effect on its own player (0x017E28D0) and passes it on with ch 0x24 (0x018C7080) | recv 0x018F5C73 (player update) |
 | 0x26 | unrel. | local -> remote player's member | PlayerIns vtable 0x018FC1E0 (kill reward) | s32 amount | The receiver adds it via vtable+0x3D0. Guess: blood echoes for a kill | recv 0x018F5EBE |
 | 0x12 | unrel. | anyone -> all | throw/visceral manager (0x0153BB60 from 0x01915320) | 0x2C: pos+heading of thrower and of victim, u16 net idx x2 (0x0191BAA0), u32 throw id, u8 victim dead | Throw start sync (ChrModules+0x88 = throw module) | recv 0x0153BF10 |
 | 0x37 | unrel. | anyone -> all | 0x0153D490 | 4 B {u16 idx A, u16 idx B} of a throw pair | Throw event (guess: end/escape) | recv 0x0153BF10 |
 | 0x30 | unrel. | anyone -> all | 0x0153D740, from the throw module 0x01A5FEB0 | 4 B | Throw event (guess) | recv 0x0153BF10 |
-| 0x43 | unrel. | player -> one member (on request, 0x01904AE0 from 0x01783160) or all (0x01A6CB30, after a load) | load / request | 0x90 B = PlayerIns+0x470 block (u32 array + bitmask at +0x90) | Copied into the remote's block and +0x95 set. Meaning unknown; guess: per-player visible state | recv 0x01A6CC40 (from 0x018F3A10) |
+| 0x43 | rel. | player -> one member (on request, 0x01904AE0 from 0x01783160) or all (0x01A6CB30, after a load and whenever a weapon or rune slot changes) | load / request / slot change | 0x90 B = PlayerIns+0x470 block: 36 SpEffect ids, 24 of the weapons in hand and their gems, 12 of the runes (3 for each slot; 0 or less: none). Not sent: +0x90 what changed, +0x94 to send, +0x95 arrived | The receiver takes every weapon, gem and rune effect off its copy (list entry +0x38 bits 2, 4, 8) and puts the new ones on (0x015442E0, 0x014FE460), so one that shows, such as the beast form 250, ends and starts again with each packet | recv 0x01A6CC40 (from 0x018F3A10) |
 
 ## Answers
 
@@ -52,8 +52,8 @@ Notes:
   - Animation is Havok behavior sync, not animation ids. ChrModules+0x30 is the behavior module (+0x384 = net sync on). Its events and variables are collected through SprjHkBehManager 0x01DE04E0.
 - There is no channel 0-3 sender. Channels 0-3 are not used for players.
 - Extra animation paths:
-  - ch 0x24: forced animations, sent to all.
-  - ch 0x25: forced animation request sent to one victim.
+  - ch 0x24: special effects, sent to all (not animations).
+  - ch 0x25: a special effect for one other player, sent to its member.
   - ch 0x12/0x37/0x30: throws (visceral attacks).
 
 **2. Damage and HP.**
@@ -79,6 +79,6 @@ Notes:
   - **HP:** ch 5, host only.
   - **Full snapshot:** ch 0x29 (pos + rotation + 0x60 record), host -> guest, round-robin.
   - **Animation state at join:** ch 0x36, host -> new guest.
-  - **Animations during play:** ch 0x24, any member.
+  - **Special effects during play:** ch 0x24, any member.
   - **0x60/0x14 records:** event-driven on ch 0x3D/0x41, from anyone. Likely AI/action state; not proven.
 - No AI decisions are sent. The non-owner's network controller just follows these records.

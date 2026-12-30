@@ -259,7 +259,8 @@ void Save(const fs::path& path, const std::string& text) {
 }
 
 /// The game's memory without its texture and model heaps: records of address, size and bytes, blocks
-/// of zeros left out. Threads run on meanwhile: objects may be seen half changed.
+/// of zeros left out. Threads run on meanwhile: objects may be seen half changed. The main heap is as
+/// big as those (780 MiB) and holds the characters, the cutscenes and the files being loaded.
 uint64_t SaveMemory(const fs::path& path) {
     FILE* f = std::fopen(path.string().c_str(), "wb");
     if (!f) {
@@ -280,6 +281,8 @@ uint64_t SaveMemory(const fs::path& path) {
         }
     };
     save(Image + 0x5290000, Image + 0x5e20000); // the eboot's data
+    constexpr uint64_t MainHeapPointer = 0x5540408; // its size at +0x10, its start at +0x28
+    const uint64_t main = Read(Image + MainHeapPointer), main_heap = Read(main + 0x28);
     for (uint64_t at = 0x1000000000; at < 0x1300000000;) {
         int prot = 0, type = -1;
         uintptr_t end = 0;
@@ -289,6 +292,8 @@ uint64_t SaveMemory(const fs::path& path) {
         }
         if (end - at < (700ull << 20)) { // textures and models: more
             save(at, end);
+        } else if (main_heap >= at && main_heap < end) {
+            save(main_heap & ~(Block - 1), std::min<uint64_t>(end, main_heap + Read(main + 0x10) + Block));
         }
         at = end;
     }
@@ -359,6 +364,8 @@ void Tidy(const fs::path& logs) {
         }
     }
     std::ranges::sort(reports, std::greater{});
+    const auto space = fs::space(logs, ec);
+    const uint64_t room = ec ? 0 : space.available;
     size_t newer[2] = {}; // of a teammate's or the game's, of this player's own
     for (size_t i = 0; i < reports.size(); ++i) {
         if (i >= KeptReports) {
@@ -366,7 +373,7 @@ void Tidy(const fs::path& logs) {
             continue;
         }
         const bool own = Load(reports[i] / "state.txt").find(std::string{"asked for by "} + OwnPress) != std::string::npos;
-        const KeptFiles kept = KeepsBigFiles(own, newer[own]++);
+        const KeptFiles kept = KeepsBigFiles(own, newer[own]++, room);
         for (const char* name : {"draws.bin", "draws-2.bin", "draws-3.bin", "gpu.bin", "gpu-2.bin", "gpu-3.bin"}) {
             if (!kept.draws) {
                 fs::remove(reports[i] / name, ec);
@@ -568,7 +575,7 @@ void Write(std::string why, uint32_t id, int64_t pressed) {
     state += Within([folder] { return World(folder); }, "world: no answer\n");
     Save(folder / "state.txt", state);
     const auto begin = Clock::now();
-    const uint64_t memory = room > (8ull << 30) ? SaveMemory(folder / "memory.bin") : 0;
+    const uint64_t memory = room > RoomForMemory ? SaveMemory(folder / "memory.bin") : 0;
     std::printf("Bug report (%s): %llu MiB of memory in %.1f s, in %s\n", why.c_str(), (unsigned long long)(memory >> 20),
                 std::chrono::duration<double>(Clock::now() - begin).count(), folder.string().c_str());
     std::fflush(stdout);

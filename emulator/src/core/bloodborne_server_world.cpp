@@ -14,6 +14,7 @@
 // acks) every StreamTickMs; the game's thread only queues messages and takes what came (the kill
 // step). No hook on the game's per-frame network update (phase 2: a hook there stalled joins).
 
+#include "core/bloodborne_cutscene_wait.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_trade.h"
 
@@ -1837,6 +1838,7 @@ bool CutsceneSkipPressed() {
 }
 
 CutsceneVote::Pad CutsceneVotePad(bool options) {
+    NoteCutsceneOptions(options);
     const s64 now_ms = SteadyMilliseconds();
     const int step = remo_step.load(std::memory_order_relaxed);
     const bool playing =
@@ -1902,7 +1904,7 @@ bool CutsceneVoteView(u32& want, u32& watchers) {
     return shown != 0;
 }
 
-void PS4_SYSV_ABI NoteRemoStep(u64 step, const GuestRegisterSnapshot*) {
+void PS4_SYSV_ABI NoteRemoStep(u64 step, const GuestRegisterSnapshot* registers) {
     static constexpr std::array<const char*, 7> Steps{
         "Init", "RegistWait", "Prologue", "PrologueWait", "Update", "Epilog", "EpilogWait"};
     const int now_step = static_cast<int>(step);
@@ -1911,6 +1913,11 @@ void PS4_SYSV_ABI NoteRemoStep(u64 step, const GuestRegisterSnapshot*) {
         remo_step.store(now_step, std::memory_order_relaxed);
         LOG_INFO(Debug, "Co-op cutscene: the cutscene player's step is {}",
                  Steps[step % Steps.size()]);
+    }
+    if (now_step == CutsceneSkip::PrologueStep) {
+        WatchCutsceneLoad(registers->rdi);
+    } else {
+        ForgetCutsceneLoad();
     }
 }
 

@@ -1033,6 +1033,7 @@ void TakeWorldBeforeMapItems() {
 void SetGuestPickupsBeforeMapItems() {
     TakeWorldBeforeMapItems();
     KeepDollAlive(true); // whichever of those wrote her dead
+    KeepBradorInHisCell();
 }
 
 FlagStore ReadFlagStore() {
