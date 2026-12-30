@@ -107,7 +107,9 @@ static void test_restart_keeps_only_the_standard_handles(const char *self) {
 
 /* What the game's cloth does with a direction whose squared length is next to zero (6.6e-40): not when it
  * is zero, else one over its root. The PC's own mode answers infinity. */
+static uint16_t guest_x87;
 static void *ABI guest_float(void *mode) {
+    __asm__ volatile("fnstcw %0" : "=m"(guest_x87));
     volatile float squared = 6.6e-40f;
     const __m128 length = _mm_set1_ps(squared);
     const __m128 zero = _mm_cmple_ps(length, _mm_setzero_ps());
@@ -120,8 +122,8 @@ static void test_threads_calculate_as_on_the_ps4(void) {
     uint32_t mode = 0;
     CHECK(GET(ThreadCreate, "6UgtwV+0zb4#p#J")(&thread, NULL, guest_float, &mode, "Float") == 0);
     CHECK(GET(ThreadJoin, "onNY9Byn-W8#p#J")(thread, &result) == 0);
-    printf("guest thread's floating point mode %x\n", mode);
-    CHECK(mode == 0x9fc0 && (uintptr_t)result == 1);
+    printf("guest thread's floating point mode %x, x87 %x\n", mode, guest_x87);
+    CHECK(mode == 0x9fc0 && (uintptr_t)result == 1 && guest_x87 == 0x37f);
     CHECK(runtime_guest_float_mode(NULL) == 0x9fc0 && runtime_guest_float_mode("1") == 0x9fc0);
     CHECK(runtime_guest_float_mode("0") == 0x1f80);
     puts("guest threads calculate as on the PS4: ok");

@@ -416,10 +416,12 @@ static void set_host_priority(int guest_prio) {
 #endif
 }
 /* The PS4 starts every thread with MXCSR 0x9fc0: numbers next to zero (below 1.2e-38, "denormals") count
- * as zero (DAZ) and are never made (FTZ). A PC starts with 0x1f80, where they are kept, and the game's
- * own check falls through: Havok's cloth asks "is the length zero?" (no: 6.6e-40) and then takes vrsqrtps,
- * which does count it as zero and answers infinity. From there on the whole piece of cloth was "not a
- * number" and gone: the skirts of Cainhurst's ghosts (2026-12-30). BB_GUEST_FLOAT=0 leaves the PC's. */
+ * as zero (DAZ) and are never made (FTZ). Read on consoles: shadPS4#3568, and openprospero's
+ * docs/research/t1-mxcsr.md. (Their x87 control word, 0x37f, is what this toolchain's threads have anyway.)
+ * A PC starts with 0x1f80, which keeps such numbers, and the game's own check falls through: Havok's cloth
+ * asks "is the length zero?" (no: 6.6e-40) and then takes vrsqrtps, which does count it as zero and answers
+ * infinity. From there on the whole piece of cloth was "not a number" and gone: the skirts of Cainhurst's
+ * ghosts (2026-12-30). BB_GUEST_FLOAT=0 leaves the PC's. */
 uint32_t runtime_guest_float_mode(const char *env) { return env && env[0]=='0' ? 0x1f80 : 0x9fc0; }
 void runtime_set_guest_float_mode(void) { _mm_setcsr(runtime_guest_float_mode(getenv("BB_GUEST_FLOAT"))); }
 static void *host_start(void *p) {
