@@ -197,7 +197,7 @@ that takes hours to show, is over by the time the player reacts or is gone after
 D-pad down with L3+R3 held, and "Report a bug" in the port's menu. The game asks for one itself,
 once, when 500 draws a second have no tables for three seconds or the GPU-visible GX heap is full, and each time it
 freezes: no tick of the game's thread and no frame for 15 seconds. Nothing is sent anywhere: the
-launcher's Support bundle takes the newest three along. `BB_GLITCH_REPORT=0` turns it all off.
+launcher's Support bundle takes the newest ten along. `BB_GLITCH_REPORT=0` turns it all off.
 
 Two switches in the port's menu, both off until the player turns them on:
 

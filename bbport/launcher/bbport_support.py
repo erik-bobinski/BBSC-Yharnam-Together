@@ -23,7 +23,7 @@ import bbport_coop
 # The newest few of each kind: a trace can reach 50 MB (TraceFileCap) and a dump a few MB.
 KEPT_TRACES = 3
 KEPT_DUMPS = 3
-KEPT_BUG_REPORTS = 3
+KEPT_BUG_REPORTS = 10  # a session can have many; about 6 MB each
 # What the zip leaves out of user\log: what we sent already is noted, not news.
 SKIPPED_LOG_NAMES = {bbport_coop.REPORTS_SENT}
 SECRET_KEYS = ('password',)
