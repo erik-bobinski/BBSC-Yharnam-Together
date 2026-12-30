@@ -11,9 +11,9 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Instant};
 
+use crate::fit::Fit;
 use crate::theme::{self, fade, hex};
 
-pub const WIDTH: f32 = 300.;
 /// The picture (launcher/art/side-skyline.png) and where things are in it.
 const PICTURE: (f32, f32) = (640., 1054.);
 const LANTERN: (f32, f32) = (96., 866.);
@@ -106,6 +106,8 @@ pub struct Night {
     last: Instant,
     step: f32,
     height: f32,
+    /// The side column's.
+    width: f32,
 }
 
 fn glow(window: &mut Window, x: f32, y: f32, radius: f32, blur: f32, colour: Hsla) {
@@ -139,6 +141,7 @@ impl Night {
             last: now,
             step: 0.,
             height: 780.,
+            width: Fit::new(window.viewport_size()).side(),
         };
         night.wisps = (0..WISPS).map(|_| night.rise(true)).collect();
         night
@@ -146,18 +149,18 @@ impl Night {
 
     /// A place in the picture, in the column's coordinates.
     fn place(&self, x: f32, y: f32) -> (f32, f32) {
-        let scale = WIDTH / PICTURE.0;
+        let scale = self.width / PICTURE.0;
         (x * scale, self.height - (PICTURE.1 - y) * scale)
     }
 
     fn rise(&mut self, first: bool) -> Wisp {
-        let lantern = self.place(LANTERN.0, LANTERN.1);
+        let (lantern, width) = (self.place(LANTERN.0, LANTERN.1), self.width);
         let dice = &mut self.dice;
         let from_lantern = dice.roll(0., 1.) < 0.35;
         let (x, y) = if from_lantern {
             (lantern.0 + dice.roll(-7., 7.), lantern.1 + dice.roll(-8., 10.))
         } else {
-            (dice.roll(-8., WIDTH + 8.), self.height - dice.roll(4., 180.))
+            (dice.roll(-8., width + 8.), self.height - dice.roll(4., 180.))
         };
         let life = dice.roll(5., 11.);
         Wisp {
@@ -215,6 +218,14 @@ impl Render for Night {
         #[cfg(feature = "pictures")]
         frames::count("night", Instant::now());
         let (height, now) = (f32::from(window.viewport_size().height), Instant::now());
+        let width = Fit::new(window.viewport_size()).side();
+        if (width - self.width).abs() > 0.5 {
+            let wider = width / self.width;
+            self.width = width;
+            for wisp in &mut self.wisps {
+                wisp.trail.iter_mut().for_each(|place| place.0 *= wider);
+            }
+        }
         if (height - self.height).abs() > 0.5 {
             let moved = height - self.height;
             self.height = height;
@@ -232,22 +243,22 @@ impl Render for Night {
 
         let time = self.start.elapsed().as_secs_f32();
         let (lantern, moon) = (self.place(LANTERN.0, LANTERN.1), self.place(MOON.0, MOON.1));
-        let moon_radius = MOON.2 * WIDTH / PICTURE.0;
+        let moon_radius = MOON.2 * width / PICTURE.0;
         let wisps = self.wisps.clone();
-        let art_height = PICTURE.1 * WIDTH / PICTURE.0;
+        let art_height = PICTURE.1 * width / PICTURE.0;
         div()
             .absolute()
             .left_0()
             .top_0()
             .bottom_0()
-            .w(px(WIDTH))
+            .w(px(width))
             .overflow_hidden()
             .bg(hex(0x0d0b18))
             .child(
-                img(self.picture.clone()).absolute().left_0().bottom_0().w(px(WIDTH)).h(px(art_height)),
+                img(self.picture.clone()).absolute().left_0().bottom_0().w(px(width)).h(px(art_height)),
             )
             // The picture's sky goes over into the dark behind the name and the menu.
-            .child(div().absolute().left_0().right_0().bottom(px(art_height - 210.)).h(px(212.)).bg(linear_gradient(
+            .child(div().absolute().left_0().right_0().bottom(px(art_height * (1. - 210. / 494.))).h(px(art_height * 212. / 494.)).bg(linear_gradient(
                 180.,
                 linear_color_stop(hex(0x0d0b18), 0.),
                 linear_color_stop(fade(hex(0x0d0b18), 0.), 1.),
@@ -273,7 +284,7 @@ impl Render for Night {
                         // Fog: wide soft banks that drift at their own pace.
                         for i in 0..6 {
                             let n = i as f32;
-                            let span = WIDTH + 320.;
+                            let span = width + 320.;
                             let x = (n * 137. + time * (5. + n * 1.7)) % span - 160.;
                             let y = top + height - 36. - (n * 31.) % 120. + 5. * (time * 0.3 + n).sin();
                             let bank = Bounds::new(point(px(x - 95.), px(y - 11.)), size(px(190.), px(22.)));
@@ -390,7 +401,7 @@ impl Render for Echoes {
             window.request_animation_frame();
         }
         let height = f32::from(window.viewport_size().height);
-        let scale = WIDTH / PICTURE.0;
+        let scale = Fit::new(window.viewport_size()).side() / PICTURE.0;
         let from = (LANTERN.0 * scale, height - (PICTURE.1 - LANTERN.1) * scale);
         let centre: Point<Pixels> = play.center();
         let to = (f32::from(centre.x), f32::from(centre.y));
