@@ -243,8 +243,9 @@ Two switches in the port's menu, both off until the player turns them on:
   the draws with bad data, frame by frame. The newest three of this player's own reports keep these,
   and the newest one that a teammate or the game itself asked for.
 - `memory.bin`: the game's memory without its texture and model heaps (its main heap is in there since
-  1.6.10: the characters, the cutscenes, the files being loaded), for the newest two of the
-  player's own reports and the newest other one, and with 8 GB of free disk space or more. The newest 20 reports are kept.
+  1.6.10: the characters, the cutscenes, the files being loaded), for the newest six of the
+  player's own reports and the newest other one. With 15 GB of free disk space or less only the newest two
+  of their own keep it, with 8 GB or less none is written. The newest 20 reports are kept.
 
 ## Rig
 

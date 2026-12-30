@@ -39,10 +39,13 @@ int main() {
     {
         // The big files: a player's own reports are not pushed out by the ones a teammate asked for.
         using BbGlitch::KeepsBigFiles;
-        Check(KeepsBigFiles(true, 0).memory && KeepsBigFiles(true, 1).memory && !KeepsBigFiles(true, 2).memory,
-              "the memory of the player's newest two");
-        Check(KeepsBigFiles(true, 2).draws && !KeepsBigFiles(true, 3).draws, "the draws of the player's newest three");
-        Check(KeepsBigFiles(false, 0).draws && !KeepsBigFiles(false, 1).draws && !KeepsBigFiles(false, 1).memory,
+        constexpr uint64_t GB = 1ull << 30;
+        Check(KeepsBigFiles(true, 5, 16 * GB).memory && !KeepsBigFiles(true, 6, 16 * GB).memory,
+              "the memory of the player's newest six");
+        Check(KeepsBigFiles(true, 1, 15 * GB).memory && !KeepsBigFiles(true, 2, 15 * GB).memory && KeepsBigFiles(true, 1, 0).memory,
+              "of the newest two when the disk is nearly full");
+        Check(KeepsBigFiles(true, 2, 0).draws && !KeepsBigFiles(true, 3, 99 * GB).draws, "the draws of the player's newest three");
+        Check(KeepsBigFiles(false, 0, 0).draws && !KeepsBigFiles(false, 1, 99 * GB).draws && !KeepsBigFiles(false, 1, 99 * GB).memory,
               "the newest one of the others'");
     }
     using BbNullTables::Counts;

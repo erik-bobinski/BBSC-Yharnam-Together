@@ -60,11 +60,16 @@ private:
 
 /// Which of its big files a report keeps, with `newer` reports of its kind after it: the player's
 /// own presses longer than the ones a teammate or the game itself asked for, which pushed them out.
+/// The memory, about 1 GB each, of six: one session can have that many bugs, and the first one's was
+/// gone after two more. Of two only when the disk has little `room` (bytes) left.
 struct KeptFiles {
     bool draws = false, memory = false;
 };
-constexpr KeptFiles KeepsBigFiles(bool own_press, size_t newer) {
-    return own_press ? KeptFiles{newer < 3, newer < 2} : KeptFiles{newer < 1, newer < 1};
+constexpr uint64_t RoomForMemory = 8ull << 30;      ///< less: no report's memory is written
+constexpr uint64_t RoomForMoreMemory = 15ull << 30; ///< less: only the newest two keep theirs
+constexpr KeptFiles KeepsBigFiles(bool own_press, size_t newer, uint64_t room) {
+    return own_press ? KeptFiles{newer < 3, newer < (room > RoomForMoreMemory ? 6u : 2u)}
+                     : KeptFiles{newer < 1, newer < 1};
 }
 /// How a report says that this player asked for it: "the player (F9)", "(menu)", "(controller)".
 constexpr char OwnPress[] = "the player";

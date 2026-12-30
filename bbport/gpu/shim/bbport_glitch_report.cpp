@@ -364,6 +364,8 @@ void Tidy(const fs::path& logs) {
         }
     }
     std::ranges::sort(reports, std::greater{});
+    const auto space = fs::space(logs, ec);
+    const uint64_t room = ec ? 0 : space.available;
     size_t newer[2] = {}; // of a teammate's or the game's, of this player's own
     for (size_t i = 0; i < reports.size(); ++i) {
         if (i >= KeptReports) {
@@ -371,7 +373,7 @@ void Tidy(const fs::path& logs) {
             continue;
         }
         const bool own = Load(reports[i] / "state.txt").find(std::string{"asked for by "} + OwnPress) != std::string::npos;
-        const KeptFiles kept = KeepsBigFiles(own, newer[own]++);
+        const KeptFiles kept = KeepsBigFiles(own, newer[own]++, room);
         for (const char* name : {"draws.bin", "draws-2.bin", "draws-3.bin", "gpu.bin", "gpu-2.bin", "gpu-3.bin"}) {
             if (!kept.draws) {
                 fs::remove(reports[i] / name, ec);
@@ -573,7 +575,7 @@ void Write(std::string why, uint32_t id, int64_t pressed) {
     state += Within([folder] { return World(folder); }, "world: no answer\n");
     Save(folder / "state.txt", state);
     const auto begin = Clock::now();
-    const uint64_t memory = room > (8ull << 30) ? SaveMemory(folder / "memory.bin") : 0;
+    const uint64_t memory = room > RoomForMemory ? SaveMemory(folder / "memory.bin") : 0;
     std::printf("Bug report (%s): %llu MiB of memory in %.1f s, in %s\n", why.c_str(), (unsigned long long)(memory >> 20),
                 std::chrono::duration<double>(Clock::now() - begin).count(), folder.string().c_str());
     std::fflush(stdout);
