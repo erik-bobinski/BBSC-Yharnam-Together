@@ -844,6 +844,7 @@ int main(int argc, char **argv) {
     runtime_set_thread_name("GameMain"); /* the game's main loop, the co-op tick's thread */
     entered_game=1;
     struct { uint64_t argc; const char *argv[2]; } params = {1, {"/app0/eboot.bin", NULL}};
+    runtime_set_guest_float_mode();
 #ifdef _WIN32
     typedef void (ABI *Entry)(void *, void (ABI *)(void));
     ((Entry)(image + entry))(&params, guest_exit);
