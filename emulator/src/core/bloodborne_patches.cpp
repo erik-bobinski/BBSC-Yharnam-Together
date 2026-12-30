@@ -11,7 +11,11 @@
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_send_pace.h"
 #include "core/bloodborne_remote_turn.h"
+#include "core/bloodborne_footing.h"
+#include "core/bloodborne_hidden_bodies.h"
+#include "core/bloodborne_parry.h"
 #include "core/bloodborne_step_up.h"
+#include "core/bloodborne_story_pose.h"
 #include "core/bloodborne_render_wait.h"
 #include "core/bloodborne_sound_log.h"
 #include "core/bloodborne_team.h"
@@ -2018,6 +2022,10 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallSoundSteps(base, image_size);
     InstallRemoteTurn(base, image_size);
     InstallStepUp(base, image_size);
+    InstallParry(base, image_size);
+    InstallFooting(base, image_size);
+    InstallHiddenBodies(base, image_size);
+    InstallStoryPoses(base, image_size);
     InstallRenderWait(base, image_size);
     InstallLoadWatch(base, image_size);
     InstallSharedDreamRolls(base, image_size);

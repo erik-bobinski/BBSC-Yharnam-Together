@@ -265,7 +265,8 @@ puts it on every second for anyone in a party session wearing the rune, the host
 2026-10-22; `ImpurityBonusChange`, `ImpurityBonusForHost`). The other oath runes (Radiance
 2107001/2, Corruption 2108001/2, Hunter 2110001/2, Beast's Embrace 2128001-5, Milkweed 2129001-3)
 carry their effects in the gem rows and need no type. Cursed chalice dungeons (m29 12907420) pick
-4736 instead of 4735 for a League phantom (the same type-1 check) to cancel the 2%; corruption
+4736 instead of 4735 for a League phantom (the same type-1 check) to cancel the 2% (since 2026-12-30
+both cut as much as the host's 4730, half the HP: `CurseGuestsLikeTheHost`); corruption
 trophies (9360, 9480, m29 12900260) take type 0 or 1. Rig: impurity-rune.
 
 Open: the death-flag events (Valtr's helm, Simon's bowblade) wait on 1003:101 checks not decoded

@@ -990,6 +990,16 @@ if (ARCHITECTURE STREQUAL "x86_64")
              src/core/bloodborne_sound_log.h
              src/core/bloodborne_remote_turn.cpp
              src/core/bloodborne_remote_turn.h
+             src/core/bloodborne_cutscene_wait.cpp
+             src/core/bloodborne_cutscene_wait.h
+             src/core/bloodborne_footing.cpp
+             src/core/bloodborne_hidden_bodies.cpp
+             src/core/bloodborne_story_pose.cpp
+             src/core/bloodborne_parry.cpp
+             src/core/bloodborne_footing.h
+             src/core/bloodborne_hidden_bodies.h
+             src/core/bloodborne_story_pose.h
+             src/core/bloodborne_parry.h
              src/core/bloodborne_step_up.cpp
              src/core/bloodborne_step_up.h
              src/core/bloodborne_render_wait.cpp

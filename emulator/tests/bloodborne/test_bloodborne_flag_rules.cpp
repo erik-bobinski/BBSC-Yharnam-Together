@@ -721,6 +721,15 @@ TEST(BloodborneFlagRules, TheDollsDeathIsNoWorldProgress) {
     EXPECT_TRUE(CaptureWorldFlags(1000, dead_block).on.empty());
 }
 
+// A playtest's world, 2026-12-29: 1730 on, 13501204 and 73500412 off, and no prompt at his cell.
+TEST(BloodborneFlagRules, BradorIsNotDeadInACellNobodyOpened) {
+    EXPECT_TRUE(BradorBackInHisCell(true, true, false, false));
+    EXPECT_FALSE(BradorBackInHisCell(true, false, false, false)) << "alive";
+    EXPECT_FALSE(BradorBackInHisCell(true, true, true, false)) << "killed in his open cell";
+    EXPECT_FALSE(BradorBackInHisCell(true, true, false, true));
+    EXPECT_FALSE(BradorBackInHisCell(false, true, false, false)) << "not in a team: the game's own";
+}
+
 TEST(BloodborneFlagRules, TheDollIsDeadOnlyWhenSheWasKilled) {
     const auto state = [](bool dead, bool alive, bool met, bool last_nights) {
         return DollStateToSet(true, {dead, alive, met, last_nights}, false);

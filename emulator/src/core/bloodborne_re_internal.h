@@ -424,6 +424,8 @@ std::optional<s32> DollHp();
 // Takes a death of the Doll back that was none here (DollStateToSet); `map_loads`: from the load's
 // hook.
 void KeepDollAlive(bool map_loads);
+// Brador back in his cell where he was killed through its closed door (BradorBackInHisCell).
+void KeepBradorInHisCell();
 
 // The other players' characters in this world (WorldChrMan +0x30 count, +0x38 entries of 0x38
 // bytes; the local player is one of them), with HP (+0x128 of their data) and position.

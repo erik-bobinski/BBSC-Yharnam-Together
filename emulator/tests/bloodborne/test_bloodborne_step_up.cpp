@@ -52,4 +52,14 @@ TEST(BloodborneStepUp, AHighStepTakesNoLonger) {
     EXPECT_LE(frames, 3);
 }
 
+TEST(BloodborneStepUp, ACopyRisesOnlyToWhereItsOwnGameHasIt) {
+    for (const float frames : {30.0f, 60.0f, 90.0f}) {
+        EXPECT_FLOAT_EQ(CopyStepKept(0.3f, 0.0f, 1.0f / frames), 0.0f) << "it stands there";
+        EXPECT_FLOAT_EQ(CopyStepKept(0.3f, -1.5f, 1.0f / frames), 0.0f) << "already too high";
+        EXPECT_FLOAT_EQ(CopyStepKept(0.3f, 0.05f, 1.0f / frames), 0.05f);
+        EXPECT_FLOAT_EQ(CopyStepKept(0.3f, 4.0f, 1.0f / frames), StepKept(0.3f, 1.0f / frames));
+        EXPECT_FLOAT_EQ(CopyStepKept(0.15f, 0.0f, 1.0f / frames), 0.15f) << "stairs";
+    }
+}
+
 } // namespace Core::Bloodborne

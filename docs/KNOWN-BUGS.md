@@ -25,10 +25,9 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 4 | [Two hunters slide together](#4-two-hunters-slide-together) | sometimes | no |
 | 5 | [Small difference in boss echoes](#5-small-difference-in-boss-echoes) | not tried, seen once | no |
 | 6 | [Freeze right after loading in, tests only](#6-freeze-right-after-loading-in-tests-only) | 2 of 15 drawn test starts | not seen in real play |
-| 7 | [A door throws a teammate up for a moment](#7-a-door-throws-a-teammate-up-for-a-moment) | not tried yet, seen once | no, it only looks odd |
-| 8 | [Found by reading the code, not tested](#8-found-by-reading-the-code-not-tested) | - | - |
-| 9 | [A character's clothes hang stiff](#9-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
-| 10 | [Fire sounds odd](#10-fire-sounds-odd) | not tried yet | a little |
+| 7 | [Found by reading the code, not tested](#7-found-by-reading-the-code-not-tested) | - | - |
+| 8 | [A character's clothes hang stiff](#8-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
+| 9 | [Fire sounds odd](#9-fire-sounds-odd) | not tried yet | a little |
 
 ## 1. Green beams across the screen
 
@@ -108,23 +107,7 @@ at 90 FPS that night. The driver never let go of one of the processes: it could 
 restarts. So test at 30 FPS without a picture where that is enough.
 **Evidence:** `EVIDENCE/evidence/issues/world-freeze`.
 
-## 7. A door throws a teammate up for a moment
-
-2026-12-26, build `80cbfc5c` (1.6.0-test.8), Research Hall (m35_00, door o351002_0002 near -336 1557 -801). The host
-opened a door that swings towards the one who opens it. The guest saw the host jump to the top of the door and drop back.
-
-**Measured, both players' `moves.txt`:** in the guest's game the host's copy went up to 2.8 m too high and was back
-after about 0.6 s. In the host's own game the host stood on the floor all the time. In the guest's pictures the copy is on top of
-the opening door's edge.
-**Likely:** the moving door's collision pushes the copy up. The player who opens it is not pushed in their own game. It is
-not known whether the original game's co-op does this too.
-**Reproduce:** the host opens that door while the guest watches; compare the two heights in `moves.txt`.
-**Maybe gone:** the cause of a boss on its arena's ceiling is fixed in 1.6.9 (`bloodborne_step_up.h`: above 30 FPS a body
-stuck in something was lifted 0.3 m every frame). A copy in a moving door is such a body. Not tested with this door.
-**Fix idea, if not:** no collision between a teammate's copy and the door while the copy plays the door's animation.
-**Evidence:** `EVIDENCE/evidence/issues/clocktower-jump` (`sheet.jpg`).
-
-## 8. Found by reading the code, not tested
+## 7. Found by reading the code, not tested
 
 - **The check on joining misses most mods.** It compares the event files, the game program and the
   gameplay settings. Other changed files (maps, `gameparam`, scripts) go unnoticed.
@@ -132,7 +115,7 @@ stuck in something was lifted 0.3 m every frame). A copy in a moving door is suc
   carries them all out in one place. The ones the game's own scripts need are marked `FlagSetByOwnEvent`. Only matters
   with mods that change event scripts.
 
-## 9. A character's clothes hang stiff
+## 8. A character's clothes hang stiff
 
 2026-12-27, on one of two PCs only, in Lady Maria's cutscene and in the fight after it: her clothes had no cloth physics. What
 showed were two straight strips across the room, her hair ribbon: 513 of its 541 corners have no bone weight, because the physics
@@ -147,7 +130,7 @@ distance (40 m), both hunters stood next to her; a full memory heap; the CPU's m
 Next: note in the log which of the three files was missing (`+0xE8`, `+0x108`, `+0x88` of the character's file entry).
 Evidence: `EVIDENCE/friend-maria-1227`, pictures `EVIDENCE/glyph/ev/proof.png` and `ribbon.png`.
 
-## 10. Fire sounds odd
+## 9. Fire sounds odd
 
 2026-12-27, two bug reports: a teammate's burning weapon (Fire Paper) and hits with it (`s000000500` four times in the same
 instant, `s000000800` up to 10 in a tenth of a second), and Laurence's fight (`z006000002` with `s921000000`, up to 7 at once).
@@ -167,6 +150,9 @@ The cause is found and fixed, but these came up too rarely to see them gone in p
 | Crash on a trip after hours of play | the game closed after about 4 hours, on arrival | the blocks in the console's `GX heaps` line grow all the time (11,000 at the start, 100,000 at the crash). In a test of the same places all 453 visibility queries were answered, 0 of 126 before | `EVIDENCE/evidence/crash-1226-2244` |
 | Shapes torn into streaks, lines or flickering sheets (more of it fixed in 1.6.8) | small shapes stretched across the picture, strong flashing | `tools/re/glitch_draws.py REPORT` prints "indices past"; `shapes.txt` in a report names the model. The GPU kept an old model's bytes inside a new one: where a new word equalled the old one (`twin_runs.h`, marks in guest memory), and where the game wrote next to a copy in progress (`PrepareCopyTarget`). `BB_GPU_WRITE_TWINS=0` turns the comparison off | `EVIDENCE/evidence/issues/streaks`, `EVIDENCE/glyph/shape-check-dev.patch` (counters and a check of the GPU's bytes, for the next such bug) |
 | Crash after a wipe in a chalice dungeon | the guest's game closed 13 s after both died | the log has the line about an oversized command: it came up and was survived | `EVIDENCE/friend-crash-1225` |
+| A cutscene stays black for one player (fixed in 1.6.10) | no picture and no sound, the game runs on at full speed behind it, while the teammate sees the cutscene (2026-12-29, Orphan of Kos; the host, after a member had quit to the title and come back twice) | a cutscene waits until every character around is ready. A hunter's body is once its own update has found its gear loaded, and that does not run for a body this game hides: the member's old body, hidden while its gear loaded, was never ready again (`bloodborne_hidden_bodies`). Recreated with a hidden body marked as still loading: black for good before, the cutscene plays after. `BB_COOP_HIDDEN_BODIES=0` turns it off. Any other hang ends by itself after 30 seconds (`bloodborne_cutscene_wait`); the log then says what was missing (`Co-op cutscene`), also when nothing was | `EVIDENCE/play-1229b` (`black30.sh`, `quit30.sh`, `ready.py`) |
+| Simon stands though he is dead (fixed in 1.6.10) | after a wipe he lay on the floor of the Lighthouse Hut in the host's game and stood idle in the guest's, no talk prompt, one could walk through him (2026-12-29) | each game lays him down by itself as the loading screen ends (event 13600950, animation 103157). A few hundredths of a second later the copy in the guest's game went back to idle, for good: most likely the host's word from before he lay down there. 3 of 12 wipes. A held pose that falls back to idle in its first 2 seconds is now asked for again (`bloodborne_story_pose`, log: `stood up again from`); `BB_COOP_STORY_POSES=0` turns it off. Read what the body plays (modules +0x18, entry at +0xC4), not what was asked of it | `EVIDENCE/play-1229b` (`wipe31.sh`, `trip31.sh`, `simonwatch.py`) |
+| The graphics device lost while loading in, tests only | the game closes; `Device lost during submit` in the console, `nvlddmkm` 153 in the Windows log | 2026-12-30, 2 of about 40 drawn test starts, two games on one PC: the console names `HLE copy shader` as the next work and a write to address 0 | `EVIDENCE`-drive, `bbsc-evidence/device-lost-1230` |
 | Crash or freeze before the title screen | 8 of 366 test starts | the stack ends in `IrqController` | `EVIDENCE/evidence/issues/startup-crash` |
 
 ## By design

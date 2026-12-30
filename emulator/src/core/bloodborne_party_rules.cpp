@@ -196,6 +196,23 @@ void KeepGuestFullHp() {
     WriteValue(param + *row, SpEffectMaxHpRateOffset, 1.0f);
     LOG_INFO(Debug, "Bloodborne party guests keep full HP (SpEffect {} max HP rate {} -> 1)",
              PhantomHpEffect, before);
+    // Up to the end of the last row of the three.
+    u64 end = 0;
+    for (const s32 effect : {CursedHostHpEffect, CursedGuestHpEffects[0], CursedGuestHpEffects[1]}) {
+        const auto cursed =
+            FindParamRow({reinterpret_cast<const u8*>(param), table_size}, effect);
+        end = std::max(end, cursed.value_or(0) + SpEffectMaxHpRateOffset + sizeof(float));
+    }
+    const std::size_t cursed =
+        HasMemoryAccess(param, end, MemoryProt::CpuWrite)
+            ? CurseGuestsLikeTheHost({reinterpret_cast<u8*>(param), end})
+            : 0;
+    if (cursed == CursedGuestHpEffects.size()) {
+        LOG_INFO(Debug, "Bloodborne party guests lose as much HP in a cursed dungeon as the host");
+    } else {
+        LOG_ERROR(Debug, "Bloodborne party: {} of {} cursed HP rates changed for guests", cursed,
+                  CursedGuestHpEffects.size());
+    }
 }
 
 // SHADPS4_BLOODBORNE_NO_PHANTOM_GLOW=1 (the launcher's switch): see RemovePhantomGlow. Only this

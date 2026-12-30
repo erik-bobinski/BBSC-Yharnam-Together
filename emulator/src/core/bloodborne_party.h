@@ -1220,6 +1220,21 @@ struct DollStateFlags {
     bool last_nights = false; // DollLastNightsFlag
 };
 std::optional<s32> DollStateToSet(bool party_configured, const DollStateFlags& flags, bool killed);
+// Brador (3500901, m35_00): 1735 in his cell, 1730 dead. He can only be killed inside his cell, and
+// its door's prompt is there only while he lives (his talk t350505 keeps the button's own "not now"
+// flag 73500414 on otherwise). Up to 1.5 a guest could see him awake through the closed door, and
+// a hit through it killed him: a world with him dead and the door never opened (13501204 its
+// object act's done flag, 73500412 his) has no way to his cell, his invasions and what they give
+// (a playtest 2026-12-29). The game cannot make such a world, so in a party he is in his cell
+// again.
+constexpr s32 BradorDeadFlag = 1730;
+constexpr s32 BradorInCellFlag = 1735;
+constexpr s32 BradorDoorOpenFlag = 13501204;
+constexpr s32 BradorCellEnteredFlag = 73500412;
+constexpr bool BradorBackInHisCell(bool party_configured, bool dead, bool door_open,
+                                   bool cell_entered) {
+    return party_configured && dead && !door_open && !cell_entered;
+}
 // The Hunter's Dream rolls dice as it loads (event command 2003:17, one flag of a range on): where
 // the Doll stands (m21_00 12100110: 12100500-12100509, three of ten are special: asleep, at the
 // former hunter's grave, at the player's), what she does there and where Gehrman is. Each game
@@ -2548,6 +2563,13 @@ std::vector<MultiplayerWall> MultiplayerWalls();
 // 0.7 at +0x10). A party guest keeps its full HP.
 constexpr s32 PhantomHpEffect = 9006;
 constexpr u64 SpEffectMaxHpRateOffset = 0x10;
+// A cursed chalice dungeon halves its host's max HP (4730). A summoned guest gets 4735 (0.7143), a
+// League one 4736 (0.7003), which make the same half together with 9006's 0.7 (and the League's
+// 1.02). Without 9006's cut a party guest kept 71% where its host had 50 (2026-12-29), so both rows
+// take the host's rate, for the same dungeon for everyone. Returns the rows changed.
+constexpr s32 CursedHostHpEffect = 4730;
+constexpr std::array<s32, 2> CursedGuestHpEffects{4735, 4736};
+std::size_t CurseGuestsLikeTheHost(std::span<u8> sp_effect_param);
 // Kaniel 2026-10-25: the phantom's glow, off on request (one player's own look). SpEffect 9006 has
 // stateInfo 272 and useSpEffectEffect, so the game plays SpEffectVfxParam row 272: its midstSfxId
 // (+0x00, effect 211) looped on dummy poly 203. Nothing but that look reads the row, so the
@@ -3869,6 +3891,15 @@ NoDeadCheck NoDeadCheckAt(NoDeadCheck check, s32 hp);
 // What IsNoDead answers for the local player (true keeps it at 1 HP): `armed` when a lethal hit
 // would put it down now, `down` while it is down, `answer` the game's own.
 bool KeepsPlayerAlive(NoDeadCheck check, bool armed, bool down, bool answer);
+// The same for another member's body here (`teammate`, not an invader's): its own game says when it
+// has no HP left, this one's count only guesses. A hunter down at 1 HP next to a Winter Lantern
+// (2026-12-29) went to 0 on the other's screen with every burst of frenzy and back to 1 with the
+// next word from its game, and its beast form ended and burst out anew each time.
+bool KeepsTeammateAlive(NoDeadCheck check, bool teammate, bool answer);
+// Whether a player's body here is such a teammate's: no invader's, and alive (`hp`, as its own game
+// last sent it). One its game says is dead stays dead: kept up, every hit on it stood it at 1 HP
+// until the next word from its game (2026-12-30, given up beside a Winter Lantern).
+bool IsLivingTeammate(bool invader, s32 hp);
 
 // A party member's state on the vitals board: not playing party death, standing, down, or dead
 // for real until it wakes at its lamp. Kaniel 2026-10-25: or out of the fight, spectating its
