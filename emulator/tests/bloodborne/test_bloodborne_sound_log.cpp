@@ -93,6 +93,27 @@ TEST(BloodborneSoundLog, AMenuSoundIsHeardOnceWithinAPs4Frame) {
     EXPECT_FALSE(once.Silences("s000000800", 2'000'000)) << "the world's: from two places";
 }
 
+// 2026-12-30: a sword that drags over the ground, as a bug report lists its starts at 90 FPS.
+TEST(BloodborneSoundLog, AScrapeSoundsAsOftenAsOnThePs4) {
+    ContactSoundOnce once;
+    EXPECT_FALSE(once.Silences("z000000001", 1'000'000));
+    EXPECT_TRUE(once.Silences("z000000001", 1'010'000)) << "the next frame";
+    EXPECT_FALSE(once.Silences("z000000003", 1'022'000)) << "another ground";
+    EXPECT_TRUE(once.Silences("z000000001", 1'022'000));
+    EXPECT_TRUE(once.Silences("z000000003", 1'031'000));
+    EXPECT_FALSE(once.Silences("z000000001", 1'043'000)) << "the PS4's next frame";
+    EXPECT_FALSE(once.Silences("z000000001", 1'043'500)) << "two at once, as on the PS4";
+    EXPECT_TRUE(once.Silences("z000000001", 1'054'000));
+    // At 30 FPS nothing changes.
+    for (s64 frame = 0; frame < 5; ++frame) {
+        EXPECT_FALSE(once.Silences("z000000005", 2'000'000 + frame * 33'400));
+    }
+    EXPECT_FALSE(once.Silences("z006000002", 3'000'000));
+    EXPECT_FALSE(once.Silences("z006000002", 3'010'000)) << "sparks: each its own";
+    EXPECT_FALSE(once.Silences("c000001036", 3'000'000));
+    EXPECT_FALSE(once.Silences("c000001036", 3'010'000));
+}
+
 // 2026-12-27: the wind of two chalice rooms, 12 ms apart in one and 20 ms in the other, sounded
 // doubled for as long as the players stood there.
 TEST(BloodborneSoundLog, LoopsWithinAPs4FrameBeginTogether) {

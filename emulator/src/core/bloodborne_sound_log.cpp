@@ -73,8 +73,10 @@ u64 sound_mute = 0; // 0: not this game's, every sound is heard
 u64 sound_start = 0;
 u64 sound_stop = 0; // 0: loops begin when the game starts them
 MenuSoundOnce menu_sounds;
+ContactSoundOnce contact_sounds;
+bool contact_sounds_once = true;
 LoopsTogether loops;
-std::unordered_set<u64> muted; // the events MenuSoundOnce silenced: the game uses them again
+std::unordered_set<u64> muted; // the events silenced so: the game uses them again
 
 using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
 
@@ -143,7 +145,8 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
         const s64 now_us = std::chrono::duration_cast<std::chrono::microseconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
                                .count();
-        if (menu_sounds.Silences(sound.name, now_us)) {
+        if (menu_sounds.Silences(sound.name, now_us) ||
+            (contact_sounds_once && contact_sounds.Silences(sound.name, now_us))) {
             sound.silent = set_mute(sound.event, true) == 0;
             muted.insert(sound.event);
         } else if (muted.erase(sound.event) > 0) {
@@ -232,6 +235,10 @@ void InstallSoundLog(u64 base, u64 image_size) {
         std::ranges::equal(SoundMute, std::span{reinterpret_cast<const u8*>(base + SoundMuteOffset),
                                                 SoundMute.size()})) {
         sound_mute = base + SoundMuteOffset;
+    }
+    if (const char* setting = std::getenv("BB_CONTACT_SOUND_ONCE"); // 0: as the game starts them
+        setting != nullptr && *setting == '0') {
+        contact_sounds_once = false;
     }
     sound_start = base + SoundStartOffset;
     if (const char* setting = std::getenv("BB_LOOPS_TOGETHER"); // 0: as the game starts them
