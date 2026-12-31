@@ -1692,7 +1692,13 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
             team_world_default_sent = false;
             // The team screen names this save's character, not the last one played (never a
             // stale name in the world's hunters list either).
-            lobby_name = fresh ? std::string{} : ReadCharacterName(static_cast<int>(slot));
+            // A new character comes here from its creation: the game holds the name just typed. No
+            // name leaves the one of the sign-in standing, an older character's (2026-12-30: a new
+            // "erm" stood there as "syan", a friend's as "Hunter").
+            lobby_name = fresh ? OwnCharacterName() : ReadCharacterName(static_cast<int>(slot));
+            if (!lobby_name.empty()) {
+                WriteCharacterName(-1, lobby_name); // the next sign-in's, also when it is no new name
+            }
             lobby_name_read_ms = 0;
             title_load_ms = SteadyMilliseconds();
             lobby_hello_due = true;
