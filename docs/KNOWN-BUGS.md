@@ -28,6 +28,9 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 7 | [Found by reading the code, not tested](#7-found-by-reading-the-code-not-tested) | - | - |
 | 8 | [A character's clothes hang stiff](#8-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
 | 9 | [Fire sounds odd](#9-fire-sounds-odd) | not tried yet | a little |
+| 10 | [The character creator stops showing changes](#10-the-character-creator-stops-showing-changes) | not tried yet | yes, one creates blind |
+| 11 | [Flowers stutter in Gehrman's cutscene](#11-flowers-stutter-in-gehrmans-cutscene) | not tried yet | a little |
+| 12 | [A teammate's steps keep the sound of the last ground](#12-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
 
 ## 1. Green beams across the screen
 
@@ -137,7 +140,8 @@ instant, `s000000800` up to 10 in a tenth of a second), and Laurence's fight (`z
 **Known:** these are many single sparks and drops, each with its own sound as it lands. It is not one sound started twice by
 mistake, as the menu sounds and the wind of chalice rooms were (both fixed in 1.6.7), and the recordings hold no clear copy.
 Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits were not compared (the rig's hunter has no weapon).
-**Not known:** whether the original game sounds the same.
+**Not known:** whether the original game sounds the same, and whether it is better since 1.6.11: sparks a few milliseconds apart now
+come together or a PS4 frame apart, as all sounds do.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
 ## 10. The character creator stops showing changes
@@ -168,8 +172,8 @@ falls: the fall starts a step sound every 33 ms, for one's own hunter 9 of 9 tim
 the last real ground, a burst of 5 to 14 steps ("glitchy"). 13 reports of 2026-12-29 and 30, also from 1.6.9, so not the sound changes of 1.6.10.
 **Not known:** where the game takes a copy's ground from, and whether the original game sounds the same with a summoned hunter.
 Next: two games, a guest on a ladder after water; find who writes the ground of a hunter that another game runs. No fix before that.
-Not this bug: two hunters running in water in step. Their splashes start 11 to 23 ms apart and the same recording twice that close
-sounds hollow (the report's recording holds a copy 21 ms later where two began 22 ms apart).
+Not this bug: two hunters running in water in step sounded hollow, their splashes 11 to 23 ms apart. Fixed in 1.6.11 with every other
+pair of that kind (`SoundsOnTheStep`).
 **Evidence:** `EVIDENCE`-drive, `bbsc-evidence/evening3-1230/215016`.
 
 ## Fixed, watch for them
