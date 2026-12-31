@@ -123,6 +123,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"step up", false},
     {"parry", false},
     {"footing", false},
+    {"copy steps", false},
     {"hidden bodies", false},
     {"story poses", false},
     {"render wait", false},
@@ -578,6 +579,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     // A character comes from another member's game to this one, and the script's "is it falling".
     {"came to this game", "footing", CoopSiteKind::Hook, 0x018E6608, "48 8B 07 48 8B 40 38"},
     {"is falling", "footing", CoopSiteKind::Hook, 0x01A156C4, "80 B9 38 02 00 00 00"},
+    {"on a ladder", "copy steps", CoopSiteKind::Hook, 0x018BEF83, "48 8B 40 58 48 8B 40 28"},
+    {"on the ground", "copy steps", CoopSiteKind::Hook, 0x018BF236, "80 B9 12 02 00 00 00"},
     {"a hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D70,
      "48 8B 47 30 83 78 18 06"},
     {"a far hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D90,

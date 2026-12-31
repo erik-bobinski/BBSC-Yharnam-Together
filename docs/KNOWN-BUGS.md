@@ -28,7 +28,6 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 7 | [Found by reading the code, not tested](#7-found-by-reading-the-code-not-tested) | - | - |
 | 8 | [A character's clothes hang stiff](#8-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
 | 9 | [Fire sounds odd](#9-fire-sounds-odd) | not tried yet | a little |
-| 10 | [A teammate's steps keep the sound of the last ground](#10-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
 
 ## 1. Green beams across the screen
 
@@ -141,19 +140,6 @@ Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits 
 **Not known:** whether the original game sounds the same, and whether it is better since 1.6.11: sparks a few milliseconds apart now
 come together or a PS4 frame apart, as all sounds do.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
-
-## 10. A teammate's steps keep the sound of the last ground
-
-2026-12-30, 1.6.10, three players: teammates climbing a ladder out of the sewer's water sounded as if they walked in water, until they
-stood on stone. The last three digits of a step sound are the ground (009 rungs, 021 water, 000 none).
-**Known:** in the climber's own game the steps are 009; in the others' games none of them were, only 021. The same shows when somebody
-falls: the fall starts a step sound every 33 ms, for one's own hunter 9 of 9 times with ground 000, for a teammate 14 of 14 times with
-the last real ground, a burst of 5 to 14 steps ("glitchy"). 13 reports of 2026-12-29 and 30, also from 1.6.9, so not the sound changes of 1.6.10.
-**Not known:** where the game takes a copy's ground from, and whether the original game sounds the same with a summoned hunter.
-Next: two games, a guest on a ladder after water; find who writes the ground of a hunter that another game runs. No fix before that.
-Not this bug: two hunters running in water in step sounded hollow, their splashes 11 to 23 ms apart. Fixed in 1.6.11 with every other
-pair of that kind (`SoundsOnTheStep`).
-**Evidence:** `EVIDENCE`-drive, `bbsc-evidence/evening3-1230/215016`.
 
 ## Fixed, watch for them
 

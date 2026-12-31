@@ -13,6 +13,7 @@
 #include "core/bloodborne_face_builders.h"
 #include "core/bloodborne_remote_turn.h"
 #include "core/bloodborne_steady_wind.h"
+#include "core/bloodborne_copy_steps.h"
 #include "core/bloodborne_footing.h"
 #include "core/bloodborne_hidden_bodies.h"
 #include "core/bloodborne_parry.h"
@@ -2043,6 +2044,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallStepUp(base, image_size);
     InstallParry(base, image_size);
     InstallFooting(base, image_size);
+    InstallCopySteps(base, image_size);
     InstallHiddenBodies(base, image_size);
     InstallStoryPoses(base, image_size);
     InstallRenderWait(base, image_size);
