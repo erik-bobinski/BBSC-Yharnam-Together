@@ -856,7 +856,7 @@ extern std::atomic<bool> phantom_keys_forgotten;
 // Sets the kept world changes in the guest's world: how many took. The ones that took are done
 // unless `keep` (a trip's load: the game puts its own saved world back after it, so the trip's
 // arrival sets them again).
-size_t SetGuestWorldChanges(bool keep = false);
+size_t SetGuestWorldChanges(KeptChangesUse::When when);
 
 std::optional<s32> CountSetFlags();
 
