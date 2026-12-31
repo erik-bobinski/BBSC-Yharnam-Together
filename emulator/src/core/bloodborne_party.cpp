@@ -2836,6 +2836,27 @@ std::vector<CharacterHits> HitsLikeTheHost(std::span<const CharacterShown> host,
     return changes;
 }
 
+std::vector<u32> InvadersToUncover::Due(std::span<const CharacterShown> host,
+                                        std::span<const u32> covered, s64 now_ms) {
+    std::map<u32, s64> invading;
+    std::vector<u32> due;
+    for (const CharacterShown& at : host) {
+        if (at.distant || at.hidden || at.disabled || at.dead || at.hits_off ||
+            std::ranges::find(covered, at.handle) == covered.end()) {
+            continue;
+        }
+        const auto before = since.find(at.handle);
+        const s64 first = before != since.end() ? before->second : now_ms;
+        if (now_ms - first >= HoldMs) {
+            due.push_back(at.handle);
+        } else {
+            invading.emplace(at.handle, first);
+        }
+    }
+    since = std::move(invading);
+    return due;
+}
+
 bool WatchesKills(bool sharing, bool trip_active, bool loading) {
     return sharing && !trip_active && !loading;
 }

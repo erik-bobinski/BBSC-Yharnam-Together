@@ -3171,6 +3171,39 @@ void UndoGuestChangesOnMapChange(u32 map, std::span<const u64> characters) {
 // stay loaded and drawn with the byte set, so they are switched off here (and those the host
 // switched off: the copy of Iosefka by her door), and back on once the host shows them again (see
 // SwitchedLikeTheHost). Never the players.
+// See InvadersToUncover: `characters` are this guest's copies. BB_COOP_INVADERS=0: as the game has it.
+void UncoverInvaders(u32 map, std::span<const u64> characters,
+                     std::span<const CharacterShown> host) {
+    static const bool on = [] {
+        const char* setting = std::getenv("BB_COOP_INVADERS");
+        return !setting || std::string_view{setting} != "0";
+    }();
+    static s64 looked_ms = 0;
+    const s64 now_ms = SteadyMilliseconds();
+    if (!on || !InvaderWaitsWithHitsOff(map) || now_ms - looked_ms < 250) {
+        return;
+    }
+    looked_ms = now_ms;
+    std::vector<u32> covered;
+    for (const u64 character : characters) {
+        if (HasPlayerEffect(character, WaitingInvaderEffect)) {
+            covered.push_back(ReadValue<u32>(character, 0x08));
+        }
+    }
+    static InvadersToUncover invaders;
+    for (const u32 handle : invaders.Due(host, covered, now_ms)) {
+        const auto at = std::ranges::find_if(characters, [&](u64 character) {
+            return ReadValue<u32>(character, 0x08) == handle;
+        });
+        if (EndPlayerEffect(*at, WaitingInvaderEffect)) {
+            LOG_INFO(Debug,
+                     "Bloodborne party: {:#x} invades in the host's game and was still waiting in "
+                     "this one: effect {} taken off",
+                     handle, WaitingInvaderEffect);
+        }
+    }
+}
+
 void SwitchCharactersLikeTheHost(u32 map, std::span<const u64> characters,
                                  std::span<const CharacterShown> host,
                                  const std::unordered_set<u32>& kill_hidden) {
@@ -3254,6 +3287,7 @@ void SwitchCharactersLikeTheHost(u32 map, std::span<const u64> characters,
                  "(off, +on):{}",
                  map, hit_which);
     }
+    UncoverInvaders(map, pointers, host);
 }
 
 // See StoryRemovals: what this game's story removed on its last visit of the map is switched off

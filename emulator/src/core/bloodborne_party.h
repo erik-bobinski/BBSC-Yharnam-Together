@@ -2178,6 +2178,29 @@ struct CharacterHits {
 std::vector<CharacterHits> HitsLikeTheHost(std::span<const CharacterShown> host,
                                            std::span<const CharacterHits> mine,
                                            const std::unordered_set<u32>& kill_hidden);
+// Brador waits to invade under effect 5560 (a wisp of red smoke, no lock-on, his AI holds still) and
+// with his hits off; as he invades, the script takes both away, in its own game only. Each game runs
+// that script for its own player. 2026-12-30: he invaded a guest alone in the Hamlet, the host came
+// 55 s later, its game had him wait again and sent the effect to everyone, then he invaded the host.
+// The guest's script was past that point, so its copy stayed smoke: the guest could not see him, and
+// whenever the guest's game ran him he stood still. In these maps the effect never goes without the
+// hits off (in Yahar'gul it does: 12804000 hides enemies that can be hit).
+constexpr s32 WaitingInvaderEffect = 5560;
+constexpr bool InvaderWaitsWithHitsOff(u32 map) {
+    return map == 0x23000000 || map == 0x24000000; // the Nightmare and the Fishing Hamlet
+}
+// The copies under the effect (`covered`) to take it from: the host has had them on near it, alive
+// and with their hits on for HoldMs. Not at once: as the host arrives, its first board comes before
+// its script switched the hits off.
+class InvadersToUncover {
+public:
+    static constexpr s64 HoldMs = 2'500;
+    std::vector<u32> Due(std::span<const CharacterShown> host, std::span<const u32> covered,
+                         s64 now_ms);
+
+private:
+    std::map<u32, s64> since;
+};
 // On this member's map change: back on, every character it switched off (`switched_off`) that is
 // still loaded and off (`mine`). Characters by a map border stay loaded across it.
 std::vector<CharacterSwitch> UndoneOnMapChange(const std::unordered_set<u32>& switched_off,

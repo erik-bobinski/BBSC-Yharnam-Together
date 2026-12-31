@@ -2528,6 +2528,26 @@ TEST(BloodborneHiddenCharacters, AGuestTurnsHitsOnAsTheHostHasThem) {
     EXPECT_EQ(HitsLikeTheHost({}, guest, {}), std::vector<CharacterHits>{});
 }
 
+// 2026-12-30, the Fishing Hamlet: Brador fought the host and was red smoke on the guest's screen.
+TEST(BloodborneHiddenCharacters, AnInvaderInTheHostsGameComesOutOfHisSmoke) {
+    const u32 brador = 0x10040001;
+    const std::vector<u32> covered{brador};
+    const auto host = [&](bool hits_off) {
+        return std::vector<CharacterShown>{{brador, false, false, false, false, hits_off}};
+    };
+    const std::vector<u32> none;
+    InvadersToUncover invaders;
+    EXPECT_EQ(invaders.Due(host(false), covered, 0), none) << "the host's first board, on arrival";
+    EXPECT_EQ(invaders.Due(host(true), covered, 1'000), none) << "then its script has him wait";
+    EXPECT_EQ(invaders.Due(host(true), covered, 60'000), none) << "for as long as it takes";
+    EXPECT_EQ(invaders.Due(host(false), covered, 60'250), none) << "he invades";
+    EXPECT_EQ(invaders.Due(host(false), covered, 60'250 + InvadersToUncover::HoldMs - 1), none);
+    EXPECT_EQ(invaders.Due(host(false), covered, 60'250 + InvadersToUncover::HoldMs), covered);
+    EXPECT_EQ(invaders.Due(host(false), {}, 63'000), none) << "it is off";
+    EXPECT_TRUE(InvaderWaitsWithHitsOff(0x24000000));
+    EXPECT_FALSE(InvaderWaitsWithHitsOff(0x1C000000)) << "Yahar'gul hides enemies that can be hit";
+}
+
 TEST(BloodborneHiddenCharacters, AGuestLeavesCharactersFarFromTheHostAsTheyAre) {
     const std::vector<CharacterShown> host{
         {0x1000801b, false, true, true}, // switched off far from the host: the woods' border
