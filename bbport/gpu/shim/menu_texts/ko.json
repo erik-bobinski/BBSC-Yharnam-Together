@@ -584,5 +584,9 @@
  "In a team": "팀 참가 중",
  "Section": "구역",
  "Saves your progress and closes the game": "진행 상황을 저장하고 게임을 종료합니다",
- "Closes the game": "게임을 종료합니다"
+ "Closes the game": "게임을 종료합니다",
+ "Boss HP": "보스의 HP",
+ "Same as enemies": "적과 같음",
+ "your team now:": "지금 팀:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "보스만의 HP 배율: 본편, DLC, 성배 던전의 모든 보스에 적용되며 다른 적에는 적용되지 않습니다."
 }

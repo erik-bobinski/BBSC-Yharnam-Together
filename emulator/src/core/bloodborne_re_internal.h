@@ -532,6 +532,7 @@ constexpr u64 SetMapObjectEnabledOffset = 0x015A6CA0;
 void TickLampRest();
 
 bool EnemiesAreHarder();
+u64 NpcParamRowOf(u64 character);
 void KeepBossHpInStep();
 
 // Diagnostics for a guest alone on a map (the host elsewhere): its enemies lagged and took no

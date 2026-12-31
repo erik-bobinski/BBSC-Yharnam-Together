@@ -240,7 +240,8 @@ std::optional<TeamChoices> ParseTeamChoices(std::string_view text);
 TeamChoices ChoicesForNewTeam(const TeamChoices& team, const TeamChoices& kept);
 // The team's strength from its rules' three numbers (TeamRules enemy_hp/damage/poise): all 0 is
 // none (the standard); a 0 among others is that one's standard value.
-std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise);
+std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise,
+                                          float boss_hp = 0.0f);
 // Kaniel 2026-11-05: the enemy strength this game uses: in a team the team's (`rules.enemies`, the
 // standard when none): Auto (enemy_scaling) by the hunters on this map, Fixed at all times; out of
 // a team Auto by the hunters and Fixed the player's own launcher setting (`own`, none: vanilla).

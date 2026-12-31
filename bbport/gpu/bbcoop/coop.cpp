@@ -712,6 +712,7 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
         lobby->rule_hp = strength.hp;
         lobby->rule_damage = strength.damage;
         lobby->rule_poise = strength.poise;
+        lobby->rule_boss_hp = strength.boss_hp;
     }
     if (state->has_team()) {
         const bbcoop::Team& team = state->team();

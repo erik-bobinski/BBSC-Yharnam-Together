@@ -584,5 +584,9 @@
  "In a team": "Numa equipa",
  "Section": "Secção",
  "Saves your progress and closes the game": "Guarda o teu progresso e fecha o jogo",
- "Closes the game": "Fecha o jogo"
+ "Closes the game": "Fecha o jogo",
+ "Boss HP": "PV dos chefes",
+ "Same as enemies": "Como os inimigos",
+ "your team now:": "a vossa equipa agora:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "PV próprios dos chefes, multiplicados pelos do jogo: todos os chefes do jogo, do DLC e das masmorras do cálice, e nenhum outro inimigo."
 }

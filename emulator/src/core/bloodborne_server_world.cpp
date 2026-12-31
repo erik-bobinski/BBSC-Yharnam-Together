@@ -285,6 +285,7 @@ std::atomic<bool> in_team{false};
 std::atomic<float> team_enemy_hp{0.0f};
 std::atomic<float> team_enemy_damage{0.0f};
 std::atomic<float> team_enemy_poise{0.0f};
+std::atomic<float> team_boss_hp{0.0f}; // the bosses' own HP rate, 0: as every enemy's
 // The team's rot for this player, as the server last had it (a game that came back takes it).
 std::mutex kept_rot_mutex;
 std::optional<std::vector<u32>> kept_rot;
@@ -328,18 +329,21 @@ void NoteTeamRules(const bbcoop::LobbyState& state, const std::string& me) {
                           .travel_vote = r.travel_vote(),
                           .enemy_scaling = r.enemy_scaling(),
                           .boss_tempo = BossTempoOf(r.boss_tempo()),
-                          .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise()),
+                          .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise(),
+                                                  r.boss_hp()),
                           .friendly_fire = r.friendly_fire()};
     const u8 bits = RulesBits(rules);
     const bool was_in = in_team.exchange(team);
     const bool strength_changed = team_enemy_hp.exchange(r.enemy_hp()) != r.enemy_hp() |
                                   team_enemy_damage.exchange(r.enemy_damage()) != r.enemy_damage() |
-                                  team_enemy_poise.exchange(r.enemy_poise()) != r.enemy_poise();
+                                  team_enemy_poise.exchange(r.enemy_poise()) != r.enemy_poise() |
+                                  team_boss_hp.exchange(r.boss_hp()) != r.boss_hp();
     if (team && (team_rules_bits.exchange(bits) != bits || strength_changed || !was_in)) {
         LOG_NOTICE(Debug, "Co-op host rules: the team's rules are {}; enemies {} {}",
                    HostRulesText(rules), rules.enemy_scaling ? "auto" : "fixed",
-                   rules.enemies ? fmt::format("{:g},{:g},{:g}", rules.enemies->hp,
-                                               rules.enemies->damage, rules.enemies->poise)
+                   rules.enemies ? fmt::format("{:g},{:g},{:g} (bosses' HP {:g})", rules.enemies->hp,
+                                               rules.enemies->damage, rules.enemies->poise,
+                                               rules.enemies->BossHp())
                                  : std::string{"standard"});
     }
     // Kaniel 2026-11-11: a team this player just made (alone in it, not started) takes the joining,
@@ -465,6 +469,7 @@ bbcoop::TeamRules TeamRulesOf(const HostRules& rules) {
         r.set_enemy_hp(rules.enemies->hp);
         r.set_enemy_damage(rules.enemies->damage);
         r.set_enemy_poise(rules.enemies->poise);
+        r.set_boss_hp(rules.enemies->boss_hp);
     }
     return r;
 }
@@ -2740,7 +2745,8 @@ HostRules ActiveHostRules() {
     }
     HostRules rules = RulesOf(team_rules_bits.load());
     rules.enemies =
-        TeamStrength(team_enemy_hp.load(), team_enemy_damage.load(), team_enemy_poise.load());
+        TeamStrength(team_enemy_hp.load(), team_enemy_damage.load(), team_enemy_poise.load(),
+                     team_boss_hp.load());
     return rules;
 }
 
@@ -3646,7 +3652,8 @@ bool RunTeamTitleVerb(const AutoplayCommand& command, bool begun, double elapsed
                  .travel_vote = r.travel_vote(),
                  .enemy_scaling = r.enemy_scaling(),
                  .boss_tempo = BossTempoOf(r.boss_tempo()),
-                 .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise()),
+                 .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise(),
+                                         r.boss_hp()),
                  .friendly_fire = r.friendly_fire()});
         };
         done =

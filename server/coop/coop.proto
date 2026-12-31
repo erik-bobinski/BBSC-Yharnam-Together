@@ -781,6 +781,8 @@ message TeamRules {
     // Kaniel 2026-11-11: friendly fire, for a harder hunt: the teammates' strikes land on each
     // other at all times (no duel: a teammate's lethal hit is a death as an enemy's is).
     bool friendly_fire = 9;
+    // The bosses' own HP multiplier, as enemy_hp is everyone else's; 0: the same as enemy_hp.
+    float boss_hp = 10;
 }
 
 enum BossTempo {

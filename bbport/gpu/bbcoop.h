@@ -379,8 +379,9 @@ typedef struct bbcoop_lobby {
     /* Kaniel 2026-11-11: friendly fire (the teammates' strikes land on each other). */
     int rule_friendly_fire;
     /* Kaniel 2026-11-05: the enemies' strength, the team's: HP, damage and poise multipliers (a
-     * full team's with rule_scale, Auto; everyone's without, Fixed). */
-    float rule_hp, rule_damage, rule_poise;
+     * full team's with rule_scale, Auto; everyone's without, Fixed). rule_boss_hp: the bosses'
+     * own HP, 0 as every enemy's. */
+    float rule_hp, rule_damage, rule_poise, rule_boss_hp;
     /* Kaniel 2026-10-25: the team's death mode, the leader's pick (BBCOOP_DEATH_*). */
     int death_mode;
     /* Amanises 2026-10-25: friends (online first), the friend requests waiting for an answer, the

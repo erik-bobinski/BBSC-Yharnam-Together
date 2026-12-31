@@ -968,16 +968,29 @@ bool SwitchHere(u64 character, bool disabled) {
     return true;
 }
 
-// The character's NpcParam npcType ([vtable +0x168 (character) +8] is its row, see
-// GiveMemberKillDrop), if it reads.
-std::optional<u8> NpcTypeOf(u64 character) {
+} // namespace
+
+namespace Coop {
+
+// The address of the character's NpcParam row ([vtable +0x168 (character) +8], see
+// GiveMemberKillDrop), 0 when it does not read.
+u64 NpcParamRowOf(u64 character) {
     const u64 vtable = ReadValue<u64>(character, 0);
     const u64 npc_of = vtable >= 0x10000 ? ReadValue<u64>(vtable, 0x168) : 0;
     if (npc_of < 0x10000) {
-        return std::nullopt;
+        return 0;
     }
     const u64 holder = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(npc_of)(character);
-    const u64 npc = holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
+    return holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
+}
+
+} // namespace Coop
+
+namespace {
+
+// Its npcType, if the row reads.
+std::optional<u8> NpcTypeOf(u64 character) {
+    const u64 npc = Coop::NpcParamRowOf(character);
     if (npc < 0x10000 || !HasMemoryAccess(npc, NpcTypeOffset + 1, MemoryProt::CpuRead)) {
         return std::nullopt;
     }

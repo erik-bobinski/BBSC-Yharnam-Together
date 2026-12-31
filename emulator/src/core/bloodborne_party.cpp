@@ -20,6 +20,7 @@
 
 #include <fmt/format.h>
 
+#include "core/bloodborne_boss_rows.h"
 #include "core/bloodborne_flags.h"
 #include "core/bloodborne_lamp_points.h"
 #include "core/bloodborne_party.h"
@@ -3661,7 +3662,8 @@ u16 HarderEnemyAttack(u16 attack, float rate) {
 
 namespace {
 
-// Calls `scale` with each distinct row's data that holds `row_end` bytes; returns how many.
+// Calls `scale` with each distinct row's data that holds `row_end` bytes (and its id, if it takes
+// one); returns how many.
 template <typename Scale>
 std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_end,
                             Scale&& scale) {
@@ -3684,7 +3686,15 @@ std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_
             continue;
         }
         seen.push_back(data);
-        if (scale(param.data() + data)) {
+        bool did;
+        if constexpr (std::is_invocable_v<Scale, u8*, s32>) {
+            s32 id = 0;
+            std::memcpy(&id, param.data() + 0x40 + row * 24, sizeof(id));
+            did = scale(param.data() + data, id);
+        } else {
+            did = scale(param.data() + data);
+        }
+        if (did) {
             ++changed;
         }
     }
@@ -3693,17 +3703,79 @@ std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_
 
 } // namespace
 
-std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder) {
-    return ForEachParamRow(param, "NPC_PARAM_ST", NpcPoiseOffset + 2, [&](u8* row) {
+std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder, bool chalice) {
+    return ForEachParamRow(param, "NPC_PARAM_ST", NpcPoiseOffset + 2, [&](u8* row, s32 id) {
         u32 hp = 0;
         s16 poise = 0;
         std::memcpy(&hp, row + NpcHpOffset, sizeof(hp));
         std::memcpy(&poise, row + NpcPoiseOffset, sizeof(poise));
-        const u32 new_hp = HarderEnemyHp(hp, harder.hp);
+        const u32 new_hp = HarderEnemyHp(hp, IsBossRow(id, chalice) ? harder.BossHp() : harder.hp);
         const s16 new_poise = HarderEnemyPoise(poise, hp, harder.poise);
         std::memcpy(row + NpcHpOffset, &new_hp, sizeof(new_hp));
         std::memcpy(row + NpcPoiseOffset, &new_poise, sizeof(new_poise));
         return new_hp != hp || new_poise != poise;
+    });
+}
+
+LoadedNpcRows::LoadedNpcRows(u64 address, std::span<const u8> table, std::span<const u8> own)
+    : address_{address}, own_{own.size() == table.size() ? own : table} {
+    u16 count = 0;
+    if (table.size() < 0x40) {
+        return;
+    }
+    std::memcpy(&count, table.data() + 0x0A, sizeof(count));
+    if (table.size() < 0x40 + std::size_t{count} * 24) {
+        return;
+    }
+    rows_.reserve(count);
+    for (std::size_t row = 0; row < count; ++row) {
+        s32 id = 0;
+        u64 data = 0;
+        std::memcpy(&id, table.data() + 0x40 + row * 24, sizeof(id));
+        std::memcpy(&data, table.data() + 0x40 + row * 24 + 8, sizeof(data));
+        rows_.emplace_back(data, id);
+    }
+    std::ranges::sort(rows_);
+}
+
+std::optional<LoadedNpcRows::Row> LoadedNpcRows::At(u64 row_address) const {
+    if (row_address < address_) {
+        return std::nullopt;
+    }
+    const u64 offset = row_address - address_;
+    const auto row = std::ranges::lower_bound(rows_, offset, {}, &std::pair<u64, s32>::first);
+    if (row == rows_.end() || row->first != offset || offset > own_.size() ||
+        own_.size() - offset < NpcHpOffset + 4) {
+        return std::nullopt;
+    }
+    u32 hp = 0;
+    std::memcpy(&hp, own_.data() + offset + NpcHpOffset, sizeof(hp));
+    return Row{row->second, hp};
+}
+
+std::pair<float, float> LoadedHpRates(u32 own_hp, s32 base, float old_rate, float new_rate) {
+    const u32 before = HarderEnemyHp(own_hp, old_rate);
+    if (own_hp > 1 && base > 0 && static_cast<u32>(base) == before) {
+        return {static_cast<float>(before), static_cast<float>(HarderEnemyHp(own_hp, new_rate))};
+    }
+    return {old_rate, new_rate};
+}
+
+float HumanBossHp::RateOf(u32 handle, u64 character, s32 base) const {
+    const auto copy = copies_.find(handle);
+    return copy != copies_.end() && copy->second.character == character &&
+                   copy->second.base == base
+               ? copy->second.rate
+               : 1.0f;
+}
+
+void HumanBossHp::Wrote(u32 handle, u64 character, s32 base, float rate) {
+    copies_[handle] = Copy{character, base, rate};
+}
+
+void HumanBossHp::Keep(std::span<const u32> handles) {
+    std::erase_if(copies_, [&](const auto& copy) {
+        return std::ranges::find(handles, copy.first) == handles.end();
     });
 }
 

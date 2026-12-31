@@ -584,5 +584,9 @@
  "In a team": "チーム参加中",
  "Section": "セクション",
  "Saves your progress and closes the game": "進行状況をセーブしてゲームを終了します",
- "Closes the game": "ゲームを終了します"
+ "Closes the game": "ゲームを終了します",
+ "Boss HP": "ボスのHP",
+ "Same as enemies": "敵と同じ",
+ "your team now:": "今のチーム:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "ボスだけのHP倍率。本編、DLC、聖杯ダンジョンのすべてのボスに適用され、ほかの敵には影響しません。"
 }

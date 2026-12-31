@@ -584,5 +584,9 @@
  "In a team": "อยู่ในทีม",
  "Section": "ส่วน",
  "Saves your progress and closes the game": "บันทึกความคืบหน้าและปิดเกม",
- "Closes the game": "ปิดเกม"
+ "Closes the game": "ปิดเกม",
+ "Boss HP": "HP บอส",
+ "Same as enemies": "เท่ากับศัตรู",
+ "your team now:": "ทีมตอนนี้:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "HP เฉพาะของบอส คูณจากของเกม: บอสทุกตัวในเกม DLC และดันเจี้ยนจอก ไม่รวมศัตรูอื่น"
 }

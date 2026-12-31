@@ -584,5 +584,9 @@
  "In a team": "Tiimissä",
  "Section": "Osio",
  "Saves your progress and closes the game": "Tallentaa edistymisesi ja sulkee pelin",
- "Closes the game": "Sulkee pelin"
+ "Closes the game": "Sulkee pelin",
+ "Boss HP": "Pomojen HP",
+ "Same as enemies": "Sama kuin vihollisilla",
+ "your team now:": "tiiminne nyt:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Pomojen omat HP kertaa pelin: kaikki pelin, DLC:n ja maljaluolastojen pomot, ei muita vihollisia."
 }

@@ -4,6 +4,7 @@
 // Party rules: no fog walls, harder enemies, levels, solid NPCs, shared loot. Split from
 // bloodborne_re.cpp; the shared declarations are in bloodborne_re_internal.h.
 
+#include "core/bloodborne_boss_rows.h"
 #include "core/bloodborne_crash_dump.h"
 #include "core/bloodborne_party.h"
 #include "core/bloodborne_re.h"
@@ -340,13 +341,18 @@ bool SameRate(const std::optional<HarderEnemies>& a, const std::optional<HarderE
     if (!a || !b) {
         return a.has_value() == b.has_value();
     }
-    return a->hp == b->hp && a->damage == b->damage && a->poise == b->poise;
+    return a->hp == b->hp && a->damage == b->damage && a->poise == b->poise &&
+           a->BossHp() == b->BossHp();
 }
 
 std::string RateText(const std::optional<HarderEnemies>& rate) {
-    return rate ? fmt::format("x{:.2f} HP, x{:.2f} damage, x{:.2f} poise", rate->hp, rate->damage,
-                              rate->poise)
-                : std::string{"the normal game"};
+    if (!rate) {
+        return "the normal game";
+    }
+    return fmt::format("x{:.2f} HP{}, x{:.2f} damage, x{:.2f} poise", rate->hp,
+                       rate->BossHp() != rate->hp ? fmt::format(" (bosses x{:.2f})", rate->BossHp())
+                                                  : std::string{},
+                       rate->damage, rate->poise);
 }
 
 // One loaded table as the game had it (its own values) and the rate it holds now. Kaniel
@@ -356,6 +362,7 @@ struct ScaledParam {
     std::vector<u8> own;
     std::optional<ParamMarker> marker; // as last written
     std::optional<HarderEnemies> rate;
+    bool chalice = false; // scaled for a chalice map (CommonRow)
     float turn = 1.0f;
     bool Scaled() const {
         return rate.has_value() || turn != 1.0f;
@@ -363,11 +370,12 @@ struct ScaledParam {
 };
 
 // Puts `wanted` and `turn` into `table` (from its own values); whether it changed anything.
+// `chalice`: for a chalice map, where one boss row is an ordinary enemy's.
 // `scale` gets the table and the rate (none: only the turn speed changes).
 template <typename Scale>
 bool ScaleParam(ScaledParam& kept, u64 address, std::span<u8> table,
                 std::optional<ParamMarker> marker, const std::optional<HarderEnemies>& wanted,
-                float turn, Scale&& scale) {
+                float turn, bool chalice, Scale&& scale) {
     const bool fresh = address != kept.table || marker != kept.marker;
     if (fresh) {
         // A new table (or one loaded again): its values are the game's own.
@@ -379,7 +387,8 @@ bool ScaleParam(ScaledParam& kept, u64 address, std::span<u8> table,
         kept.own.assign(table.begin(), table.end());
         kept.rate.reset();
         kept.turn = 1.0f;
-    } else if (SameRate(kept.rate, wanted) && kept.turn == turn) {
+    } else if (SameRate(kept.rate, wanted) && kept.turn == turn &&
+               (kept.chalice == chalice || !wanted || wanted->BossHp() == wanted->hp)) {
         return false;
     }
     if (kept.own.size() != table.size() && !kept.Scaled()) {
@@ -393,20 +402,22 @@ bool ScaleParam(ScaledParam& kept, u64 address, std::span<u8> table,
     }
     kept.rate = wanted;
     kept.turn = turn;
+    kept.chalice = chalice;
     return true;
 }
 
 } // namespace
 
-// See RescaleLoadedHp: every enemy copy loaded now (not the players) takes the new HP rate.
-// Bug audit 24: every game then makes the same max for an enemy, whenever its copy loaded.
-std::size_t RescaleLoadedEnemies(float old_rate, float new_rate) {
+namespace {
+
+// Every character copy loaded now (not the players) with its NpcParam row's address.
+template <typename Each>
+void ForEachLoadedEnemy(Each&& each) {
     const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
-    if (world < 0x10000 || old_rate == new_rate) {
-        return 0;
+    if (world < 0x10000) {
+        return;
     }
     const u64 player = GetLocalPlayer();
-    std::size_t rescaled = 0;
     ForEachWorldCharacter(world, [&](u64 character) {
         const u32 handle = ReadValue<u32>(character, 0x08);
         // Players: 0x10044000 and up (the rig's census); their HP is no NpcParam's.
@@ -419,22 +430,79 @@ std::size_t RescaleLoadedEnemies(float old_rate, float new_rate) {
             !HasMemoryAccess(data + 0xF8, EnemyMaxHpAgainAt + 4 - 0xF8, MemoryProt::CpuWrite)) {
             return;
         }
-        const auto hp =
-            RescaleLoadedHp(ReadValue<s32>(data, EnemyBaseHpAt), ReadValue<s32>(data, 0xFC),
-                            ReadValue<s32>(data, EnemyMaxHpAgainAt), ReadValue<s32>(data, 0xF8),
-                            old_rate, new_rate);
-        if (!hp) {
+        each(character, handle, data, NpcParamRowOf(character));
+    });
+}
+
+// The copy at `data` from one HP rate to the other; its new base, none when nothing changes.
+std::optional<s32> RescaleCopy(u64 data, float old_rate, float new_rate) {
+    const auto hp =
+        RescaleLoadedHp(ReadValue<s32>(data, EnemyBaseHpAt), ReadValue<s32>(data, 0xFC),
+                        ReadValue<s32>(data, EnemyMaxHpAgainAt), ReadValue<s32>(data, 0xF8),
+                        old_rate, new_rate);
+    if (!hp) {
+        return std::nullopt;
+    }
+    WriteValue(data, EnemyBaseHpAt, hp->base);
+    WriteValue(data, 0xFC, hp->max);
+    if (hp->max_again > 0) {
+        WriteValue(data, EnemyMaxHpAgainAt, hp->max_again);
+    }
+    WriteValue(data, 0xF8, hp->hp);
+    return hp->base;
+}
+
+} // namespace
+
+// See RescaleLoadedHp: every enemy copy loaded now takes the new HP rate. Bug audit 24: every game
+// then makes the same max for an enemy, whenever its copy loaded. Not the ones whose row has no HP
+// (the human enemies: Brador, the hostile hunters): the table's rate is not in theirs, and taking
+// it out of them or putting it in made two players' numbers differ (rig 2026-12-31: Brador's max
+// 2782 on the host, 1853 on the guest, 1855 in the game).
+std::size_t RescaleLoadedEnemies(const LoadedNpcRows& rows,
+                                 const std::function<float(s32)>& old_rate,
+                                 const std::function<float(s32)>& new_rate) {
+    std::size_t rescaled = 0;
+    ForEachLoadedEnemy([&](u64, u32, u64 data, u64 npc) {
+        const auto row = rows.At(npc);
+        if (row && row->own_hp <= 1) {
             return;
         }
-        WriteValue(data, EnemyBaseHpAt, hp->base);
-        WriteValue(data, 0xFC, hp->max);
-        if (hp->max_again > 0) {
-            WriteValue(data, EnemyMaxHpAgainAt, hp->max_again);
+        const s32 id = row ? row->id : 0;
+        const auto [before, after] =
+            LoadedHpRates(row ? row->own_hp : 0, ReadValue<s32>(data, EnemyBaseHpAt), old_rate(id),
+                          new_rate(id));
+        if (RescaleCopy(data, before, after)) {
+            ++rescaled;
         }
-        WriteValue(data, 0xF8, hp->hp);
-        ++rescaled;
     });
     return rescaled;
+}
+
+// The human bosses (HumanBossRows) take the bosses' rate copy by copy, since the table has no HP of
+// theirs. A copy the world made again has the game's own HP once more.
+void ScaleHumanBosses(const LoadedNpcRows& rows, float rate) {
+    static HumanBossHp kept;
+    std::vector<u32> here;
+    ForEachLoadedEnemy([&](u64 character, u32 handle, u64 data, u64 npc) {
+        const auto row = rows.At(npc);
+        if (!row || !IsHumanBossRow(row->id) || ReadValue<s32>(data, 0xFC) <= 0) {
+            return;
+        }
+        here.push_back(handle);
+        const s32 base = ReadValue<s32>(data, EnemyBaseHpAt);
+        const float old = kept.RateOf(handle, character, base);
+        if (old == rate) {
+            return;
+        }
+        const s32 was = ReadValue<s32>(data, 0xFC);
+        if (const auto now = RescaleCopy(data, old, rate)) {
+            kept.Wrote(handle, character, *now, rate);
+            LOG_INFO(Debug, "Bloodborne harder enemies: boss {:#x} (NpcParam {}) max HP {} -> {}",
+                     handle, row->id, was, ReadValue<s32>(data, 0xFC));
+        }
+    });
+    kept.Keep(here);
 }
 
 void MakeEnemiesHarder() {
@@ -448,6 +516,8 @@ void MakeEnemiesHarder() {
         EnemiesWanted(rules, InTeamNow(), hunters, harder_enemies);
     // Kaniel 2026-10-28: the boss tempo rule's turn speed for the boss rows.
     const float turn = ActiveBossTempoTuning().turn;
+    const u32 map = PlayingMap();
+    const bool chalice = InChalice(map);
     static ScaledParam npc_kept;
     static ScaledParam attack_kept;
     static std::optional<std::vector<std::pair<s32, float>>> boss_bonus_own;
@@ -459,14 +529,16 @@ void MakeEnemiesHarder() {
     static std::chrono::steady_clock::time_point last{};
     static std::optional<HarderEnemies> last_wanted;
     static float last_turn = 1.0f;
+    static bool last_chalice = false;
     const auto now = std::chrono::steady_clock::now();
     if (now - last < std::chrono::seconds{1} && SameRate(wanted, last_wanted) &&
-        turn == last_turn) {
+        turn == last_turn && chalice == last_chalice) {
         return;
     }
     last = now;
     const TickStepTimer step{"MakeEnemiesHarder"};
     last_turn = turn;
+    last_chalice = chalice;
     if (!SameRate(wanted, last_wanted) && rules.enemy_scaling) {
         LOG_INFO(Debug, "Bloodborne enemy scaling: {} hunter(s) on this map: {}", hunters,
                  RateText(wanted));
@@ -488,27 +560,39 @@ void MakeEnemiesHarder() {
         std::size_t rows = 0;
         std::size_t turned = 0;
         // What this step changes: the harder rate (or its table) and the boss turn speed.
-        const bool rate_changes = !SameRate(npc_kept.rate, wanted) || npc_kept.table != npc;
+        const bool rate_changes = !SameRate(npc_kept.rate, wanted) || npc_kept.table != npc ||
+                                  npc_kept.chalice != chalice;
         const bool turn_changes = npc_kept.turn != turn || (npc_kept.table != npc && turn != 1.0f);
-        // The HP rate the copies loaded until now were made with (a fresh table is the game's).
-        const float old_hp_rate = npc_kept.table == npc && npc_kept.rate ? npc_kept.rate->hp : 1.0f;
-        if (ScaleParam(npc_kept, npc, *table, marker, wanted, turn,
+        // The HP rates the copies loaded until now were made with (a fresh table is the game's).
+        const auto hp_rates = [](const std::optional<HarderEnemies>& rate, bool on_chalice) {
+            return [rate, on_chalice](s32 row) {
+                return !rate                        ? 1.0f
+                       : IsBossRow(row, on_chalice) ? rate->BossHp()
+                                                    : rate->hp;
+            };
+        };
+        const auto old_rates = hp_rates(
+            npc_kept.table == npc ? npc_kept.rate : std::nullopt, npc_kept.chalice);
+        if (ScaleParam(npc_kept, npc, *table, marker, wanted, turn, chalice,
                        [&](std::span<u8> param, const std::optional<HarderEnemies>& rate) {
-                           rows = rate ? MakeNpcParamHarder(param, *rate) : 0;
+                           rows = rate ? MakeNpcParamHarder(param, *rate, chalice) : 0;
                            turned = ScaleBossTurnSpeed(param, turn);
                        })) {
             npc_kept.marker = HarderEnemiesMarker(*table, NpcHpOffset, NpcPoiseOffset);
             if (rate_changes) {
-                const float new_hp_rate = wanted ? wanted->hp : 1.0f;
+                const auto new_rates = hp_rates(wanted, chalice);
                 const std::size_t rescaled =
-                    in_world ? RescaleLoadedEnemies(old_hp_rate, new_hp_rate) : 0;
-                LOG_INFO(
-                    Debug,
-                    "Bloodborne harder enemies: {} NpcParam rows, {} (Father Gascoigne HP "
-                    "{}, poise {}); {} enemies already on this map rescaled x{:.2f} -> x{:.2f}",
-                    rows, RateText(wanted), npc_kept.marker ? (*npc_kept.marker)[0] : -1,
-                    npc_kept.marker ? (*npc_kept.marker)[1] : -1, rescaled, old_hp_rate,
-                    new_hp_rate);
+                    in_world ? RescaleLoadedEnemies(LoadedNpcRows{npc, *table, npc_kept.own},
+                                                    old_rates, new_rates)
+                             : 0;
+                LOG_INFO(Debug,
+                         "Bloodborne harder enemies: {} NpcParam rows, {} (Father Gascoigne HP "
+                         "{}, poise {}); {} enemies already on this map rescaled x{:.2f} -> "
+                         "x{:.2f}, bosses x{:.2f} -> x{:.2f}",
+                         rows, RateText(wanted), npc_kept.marker ? (*npc_kept.marker)[0] : -1,
+                         npc_kept.marker ? (*npc_kept.marker)[1] : -1, rescaled, old_rates(0),
+                         new_rates(0), old_rates(NpcAttackMarkerRow),
+                         new_rates(NpcAttackMarkerRow));
             }
             if (turn_changes) {
                 float gascoigne = 0.0f;
@@ -523,11 +607,15 @@ void MakeEnemiesHarder() {
                          in_world ? "; the bosses already on this map turn as before" : "");
             }
         }
+        if (in_world && HasHumanBosses(map)) {
+            ScaleHumanBosses(LoadedNpcRows{npc, *table, npc_kept.own},
+                             wanted ? wanted->BossHp() : 1.0f);
+        }
     }
     if (const auto table = attacks != 0 ? WritableParam(attacks, AtkRowSize) : std::nullopt) {
         const auto marker = HarderEnemiesMarker(*table, AtkPhysOffset, 0);
         std::size_t rows = 0;
-        if (ScaleParam(attack_kept, attacks, *table, marker, wanted, 1.0f,
+        if (ScaleParam(attack_kept, attacks, *table, marker, wanted, 1.0f, false,
                        [&](std::span<u8> param, const std::optional<HarderEnemies>& rate) {
                            rows = rate ? MakeNpcAttacksHarder(param, rate->damage) : 0;
                        })) {
@@ -552,7 +640,7 @@ void MakeEnemiesHarder() {
                     LOG_INFO(Debug,
                              "Bloodborne harder enemies: the co-op boss HP bonus (SpEffect "
                              "7500-7503) is off in {} rows; bosses get x{:.2f} HP only",
-                             rows, wanted->hp);
+                             rows, wanted->BossHp());
                 }
             } else if (boss_bonus_own) {
                 SetCoopBossHpRates(*table, *boss_bonus_own);

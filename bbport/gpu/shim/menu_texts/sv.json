@@ -584,5 +584,9 @@
  "In a team": "I ett lag",
  "Section": "Avsnitt",
  "Saves your progress and closes the game": "Sparar dina framsteg och stänger spelet",
- "Closes the game": "Stänger spelet"
+ "Closes the game": "Stänger spelet",
+ "Boss HP": "Bossarnas HP",
+ "Same as enemies": "Som fienderna",
+ "your team now:": "ert lag nu:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Bossarnas egna HP gånger spelets: alla bossar i spelet, DLC:n och kalkhålorna, och inga andra fiender."
 }

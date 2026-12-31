@@ -584,5 +584,9 @@
  "In a team": "På et hold",
  "Section": "Afsnit",
  "Saves your progress and closes the game": "Gemmer dine fremskridt og lukker spillet",
- "Closes the game": "Lukker spillet"
+ "Closes the game": "Lukker spillet",
+ "Boss HP": "Bossernes HP",
+ "Same as enemies": "Som fjenderne",
+ "your team now:": "jeres hold nu:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Bossernes egne HP gange spillets: alle bosser i spillet, DLC’en og kalkfangehullerne, og ingen andre fjender."
 }

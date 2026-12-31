@@ -584,5 +584,9 @@
  "In a team": "已在队伍中",
  "Section": "区块",
  "Saves your progress and closes the game": "保存进度并关闭游戏",
- "Closes the game": "关闭游戏"
+ "Closes the game": "关闭游戏",
+ "Boss HP": "首领HP",
+ "Same as enemies": "与敌人相同",
+ "your team now:": "你们队伍目前：",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "首领单独的HP倍率：游戏本篇、DLC和圣杯迷宫的所有首领，不影响其他敌人。"
 }

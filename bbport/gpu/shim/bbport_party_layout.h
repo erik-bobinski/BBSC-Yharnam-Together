@@ -35,7 +35,7 @@ inline float TeamScreenScale(float scale, float display_w) {
     return std::min(scale, display_w / (TeamWindowWidth + TeamWindowMargin));
 }
 
-/// Kaniel 2026-11-11: the team settings page (bbport_overlay.cpp DrawSettings) has twelve rows
+/// Kaniel 2026-11-11: the team settings page (bbport_overlay.cpp DrawSettings) has thirteen rows
 /// while the enemy strength is Custom, nine otherwise (friendly fire is the last). At 720p (the
 /// overlay's scale stops at 0.75,
 /// so the page is 960 units high, not 1080) those rows of the usual height put the focused row's

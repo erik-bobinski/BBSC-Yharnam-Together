@@ -584,5 +584,9 @@
  "In a team": "In einem Team",
  "Section": "Bereich",
  "Saves your progress and closes the game": "Speichert deinen Fortschritt und schließt das Spiel",
- "Closes the game": "Schließt das Spiel"
+ "Closes the game": "Schließt das Spiel",
+ "Boss HP": "Boss-HP",
+ "Same as enemies": "Wie die Gegner",
+ "your team now:": "euer Team jetzt:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Eigene LP der Bosse, mal die des Spiels: jeder Boss des Spiels, des DLCs und der Kelchverliese, und kein anderer Gegner."
 }

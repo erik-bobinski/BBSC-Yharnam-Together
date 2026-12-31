@@ -90,7 +90,7 @@ back.
 
 The team rules (enemy strength, Rot, travel together, boss tempo, friendly fire) are the team's: its leader sets
 them on the game's team screen. A team starts with `TeamDefaultRules` (any server), `;`-separated:
-`enemies=auto|fixed`, `hp=`, `damage=`, `poise=` (1 to 10; absent: the standard 3, 1.5, 3), `rot`,
+`enemies=auto|fixed`, `hp=`, `damage=`, `poise=` (1 to 10; absent: the standard 3, 1.5, 3), `bosshp=` (the bosses' own HP; absent: as `hp`), `rot`,
 `travel`, `vote`, `tempo=0|1|2`, `friendlyfire`. Empty (the default) is Auto enemies and nothing else; a setting it
 does not understand is logged and the default kept. Example: `TeamDefaultRules=enemies=auto; hp=2.5`.
 A leader whose launcher has its own rules (a local server's Co-op steps) starts with those instead.

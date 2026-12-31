@@ -2875,6 +2875,10 @@ struct HarderEnemies {
     float hp = 1.0f;
     float damage = 1.0f;
     float poise = 1.0f;
+    float boss_hp = 0.0f; // the bosses' own HP rate (IsBossRow); 0: `hp`, as every enemy's
+    float BossHp() const {
+        return boss_hp != 0.0f ? boss_hp : hp;
+    }
     bool operator==(const HarderEnemies&) const = default;
 };
 std::optional<HarderEnemies> ParseHarderEnemies(std::string_view setting);
@@ -2892,8 +2896,48 @@ s16 HarderEnemyPoise(s16 poise, u32 hp, float rate);
 u16 HarderEnemyAttack(u16 attack, float rate);
 // The rows changed (each row's data once, rows outside the table skipped); 0 for another table
 // (for attacks, also for AtkParam_Pc).
-std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder);
+// The bosses' rows take their own HP rate; `chalice`: on a chalice map (see CommonRow).
+std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder,
+                               bool chalice = false);
 std::size_t MakeNpcAttacksHarder(std::span<u8> param, float damage);
+// The loaded NpcParam (at `address`, `table` as it is now) by a row's address: which row a
+// character has, and the HP the game's own table gives it (`own`, empty: `table` is the game's).
+class LoadedNpcRows {
+public:
+    struct Row {
+        s32 id;
+        u32 own_hp;
+    };
+    LoadedNpcRows(u64 address, std::span<const u8> table, std::span<const u8> own);
+    std::optional<Row> At(u64 row_address) const;
+
+private:
+    u64 address_;
+    std::span<const u8> own_;
+    std::vector<std::pair<u64, s32>> rows_; // each row's data offset and id, by offset
+};
+// The HP before and after a new rate, for RescaleLoadedHp: the very numbers the table holds with
+// each (`own_hp` the row's own), when the copy's `base` is the old one. A copy made before the new
+// rate then has the HP of one made after it; scaled by the rates alone it was cut to a whole number
+// each time and lost up to 4 % as hunters came and went (rig 2026-12-31: 344 HP here, 359 there).
+std::pair<float, float> LoadedHpRates(u32 own_hp, s32 base, float old_rate, float new_rate);
+// The HP rate in each human boss's copy (their rows have no HP the table could scale): what this
+// game wrote, told apart from a copy the world made again (another character, or the game's HP).
+class HumanBossHp {
+public:
+    // The rate the copy has now: 1 unless it is the one written, still with the base written.
+    float RateOf(u32 handle, u64 character, s32 base) const;
+    void Wrote(u32 handle, u64 character, s32 base, float rate);
+    void Keep(std::span<const u32> handles); // forgets every other one (gone from the world)
+
+private:
+    struct Copy {
+        u64 character;
+        s32 base;
+        float rate;
+    };
+    std::map<u32, Copy> copies_;
+};
 // Bug audit 24 (Redichoti 2026-10-30; rig hp-lossy-link 2026-11-10): the scaling changes the
 // tables only, so copies loaded before a second hunter came kept their old stats (the host's
 // 484/484 against the guest's 484/726 for one enemy), and the game's own HP sync (the owner's HP as
