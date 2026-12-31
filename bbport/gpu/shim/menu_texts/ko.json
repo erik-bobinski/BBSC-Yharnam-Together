@@ -484,7 +484,7 @@
  "Ask to join": "참가 요청",
  " of ": " / ",
  "Team settings": "팀 설정",
- "In a team its leader chooses these for everyone.": "팀에서는 리더가 모두를 위해 정합니다.",
+ "You're not in a co-op team. The game's normal settings are used.": "협력 팀에 속해 있지 않습니다. 게임의 기본 설정이 적용됩니다.",
  "Your choice is the whole team's.": "당신의 선택이 팀 전체에 적용됩니다.",
  "The leader chooses these for the team.": "리더가 팀을 위해 정합니다.",
  "Joining": "참가",

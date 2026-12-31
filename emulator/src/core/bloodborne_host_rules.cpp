@@ -58,6 +58,10 @@ HostRules ParseHostRules(std::string_view setting) {
     return rules;
 }
 
+HostRules RulesOutOfATeam(const char* dev_setting) {
+    return dev_setting != nullptr ? ParseHostRules(dev_setting) : HostRules{};
+}
+
 std::string HostRulesText(const HostRules& rules) {
     std::string text;
     const auto add = [&](bool on, std::string_view word) {

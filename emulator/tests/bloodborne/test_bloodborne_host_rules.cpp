@@ -271,6 +271,16 @@ TEST(BloodborneEnemyScaling, TheTeamsStrengthOverEachPlayersOwn) {
     EXPECT_FALSE(EnemiesWanted(rules, false, 1, std::nullopt).has_value());
 }
 
+// 2026-12-31: alone, a player still met the boss tempo of the team they had led the evening before.
+TEST(BloodborneHostRules, OutOfATeamTheGameIsAsItIs) {
+    const HostRules alone = RulesOutOfATeam(nullptr);
+    EXPECT_EQ(alone, HostRules{});
+    EXPECT_EQ(alone.boss_tempo, BossTempo::Vanilla);
+    EXPECT_FALSE(alone.rot);
+    EXPECT_FALSE(EnemiesWanted(alone, false, 1, std::nullopt).has_value()) << "no strength either";
+    EXPECT_EQ(RulesOutOfATeam("rot,aggressive"), ParseHostRules("rot,aggressive")) << "the rig's";
+}
+
 TEST(BloodborneEnemyScaling, TheTeamsStrengthFromItsRules) {
     EXPECT_FALSE(TeamStrength(0.0f, 0.0f, 0.0f).has_value()) << "none: the standard";
     const auto set = TeamStrength(2.0f, 0.0f, 4.0f);

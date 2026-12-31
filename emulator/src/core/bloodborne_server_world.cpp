@@ -393,8 +393,8 @@ void NoteTeamRules(const bbcoop::LobbyState& state, const std::string& me) {
 }
 
 // Kaniel 2026-11-11: the launcher sets no party rules any more: the team screen is the one place
-// for them. This player's own rules (the team it makes starts with them, and it plays by them out
-// of a team): the ones it set on the team screen, kept in the user folder for the next start
+// for them. This player's own rules (the team it makes starts with them; out of a team they do
+// nothing, RulesOutOfATeam): the ones it set on the team screen, kept in the user folder for the next start
 // (OwnRulesAtStart: the dev settings' go over the kept ones); none until it sets any (the team it
 // makes takes the server's default).
 std::mutex own_rules_mutex;
@@ -2732,19 +2732,11 @@ std::string CharacterNameOf(std::string_view member) {
     return {};
 }
 
-HostRules OwnHostRules() {
-    std::scoped_lock lock{own_rules_mutex};
-    return OwnRulesLocked().value_or(HostRules{});
-}
-
-bool HasOwnHostRules() {
-    std::scoped_lock lock{own_rules_mutex};
-    return OwnRulesLocked().has_value();
-}
-
 HostRules ActiveHostRules() {
     if (!in_team.load()) {
-        return OwnHostRules();
+        static const HostRules alone =
+            RulesOutOfATeam(std::getenv("SHADPS4_BLOODBORNE_HOST_RULES"));
+        return alone;
     }
     HostRules rules = RulesOf(team_rules_bits.load());
     rules.enemies =

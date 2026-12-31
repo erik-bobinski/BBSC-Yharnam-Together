@@ -484,7 +484,7 @@
  "Ask to join": "Pyydä liittyä",
  " of ": " / ",
  "Team settings": "Ryhmän asetukset",
- "In a team its leader chooses these for everyone.": "Ryhmässä johtaja valitsee nämä kaikille.",
+ "You're not in a co-op team. The game's normal settings are used.": "Et ole co-op-tiimissä. Pelin tavalliset asetukset ovat käytössä.",
  "Your choice is the whole team's.": "Valintasi koskee koko ryhmää.",
  "The leader chooses these for the team.": "Johtaja valitsee nämä ryhmälle.",
  "Joining": "Liittyminen",

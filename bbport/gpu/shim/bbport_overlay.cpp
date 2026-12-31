@@ -4109,6 +4109,9 @@ bool SettingsButton(ImDrawList* draw, ImVec2 at, float side) {
 /// value (pressed, or Right), -1 the one before (Left, as in the game's own options), 0 not.
 int SettingRow(ImDrawList* draw, const char* id, const char* name, const char* value, ImVec2 at, ImVec2 size,
                bool enabled) {
+    if (!lobby.in_team) {
+        value = "-"; // they are a team's: nothing here counts for a player alone
+    }
     // The focus goes onto a row its player cannot change too: what it means shows under the rows.
     using BbMenuFocus::Dir;
     bool focused = false;
@@ -4121,7 +4124,8 @@ int SettingRow(ImDrawList* draw, const char* id, const char* name, const char* v
     }
     if (by != 0 && !enabled) {
         Refuse(lobby.in_team ? T("The leader chooses these for the team.", "Их выбирает лидер команды.")
-                             : T("In a team its leader chooses these for everyone.", "В команде их выбирает лидер для всех."));
+                             : T("You're not in a co-op team. The game's normal settings are used.",
+                                 "Вы не в кооперативной команде. Действуют обычные настройки игры."));
         by = 0;
     } else if (by != 0 && link_lost) {
         Ask(0, ""); // says why not
@@ -4171,8 +4175,8 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     const float under = HeaderOrnament(draw, mid, win.y + S(80.0f), 0.9f);
     const bool leads = lobby.signed_in && lobby.in_team && lobby.leader;
     ImGui::PushFont(MenuArt::Font(), 20.0f);
-    const char* who = !lobby.in_team ? T("In a team its leader chooses these for everyone.",
-                                         "В команде их выбирает лидер для всех.")
+    const char* who = !lobby.in_team ? T("You're not in a co-op team. The game's normal settings are used.",
+                                         "Вы не в кооперативной команде. Действуют обычные настройки игры.")
                       : leads        ? T("Your choice is the whole team's.", "Ваш выбор действует на всю команду.")
                                      : T("The leader chooses these for the team.", "Их выбирает лидер команды.");
     ts = ImGui::CalcTextSize(who);

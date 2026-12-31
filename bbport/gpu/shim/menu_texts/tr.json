@@ -484,7 +484,7 @@
  "Ask to join": "Katılmak iste",
  " of ": " / ",
  "Team settings": "Takım ayarları",
- "In a team its leader chooses these for everyone.": "Bir takımda bunları herkes için lider seçer.",
+ "You're not in a co-op team. The game's normal settings are used.": "Bir co-op takımında değilsiniz. Oyunun normal ayarları geçerlidir.",
  "Your choice is the whole team's.": "Seçimin tüm takım için geçerli.",
  "The leader chooses these for the team.": "Bunları takım için lider seçer.",
  "Joining": "Katılım",

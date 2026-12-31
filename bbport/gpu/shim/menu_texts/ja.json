@@ -484,7 +484,7 @@
  "Ask to join": "参加を申し込む",
  " of ": " / ",
  "Team settings": "チーム設定",
- "In a team its leader chooses these for everyone.": "チームではリーダーが全員のために選びます。",
+ "You're not in a co-op team. The game's normal settings are used.": "協力チームに参加していません。ゲームの通常の設定が使われます。",
  "Your choice is the whole team's.": "あなたの選択がチーム全体に適用されます。",
  "The leader chooses these for the team.": "リーダーがチームのために選びます。",
  "Joining": "参加",

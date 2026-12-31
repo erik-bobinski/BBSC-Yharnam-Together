@@ -58,6 +58,12 @@ HostRules ParseHostRules(std::string_view setting);
 // The same words back ("off" for none), for the log and the build's line.
 std::string HostRulesText(const HostRules& rules);
 
+// The rules of a player in no team: none, the game as it is. The ones it last set for a team are
+// kept for its next team only. 2026-12-31: a player alone met bosses with the Aggressive tempo of
+// the team they had led the evening before, and the menu let them change nothing. `dev_setting`
+// (SHADPS4_BLOODBORNE_HOST_RULES, the rig's; the launcher takes it out) still counts.
+HostRules RulesOutOfATeam(const char* dev_setting);
+
 // The Rot rule's penalties (bbcoop::RotKind's numbers).
 enum class RotKind : u8 {
     None = 0,
