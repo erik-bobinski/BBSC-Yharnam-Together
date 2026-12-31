@@ -117,6 +117,8 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"sound steps", false},
     {"sounds on the step", false},
     {"remote turn", false},
+    {"steady wind", false},
+    {"short menu sleep", false},
     {"step up", false},
     {"parry", false},
     {"footing", false},
@@ -272,6 +274,10 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     // one the game had freed (New Game, Kaniel 2026-10-13, eboot+0x1F591B0).
     {"movie player free delay", "movie player delete delay", CoopSiteKind::Patch, 0x01F60837,
      "B9 05 00 00 00", "B9 3C 00 00 00"},
+
+    // Without a world (the title, the credits) the game sleeps 20 ms in every frame: 4 ms.
+    {"menu frame sleep", "short menu sleep", CoopSiteKind::Patch, 0x01FCE3F5, "BF 20 4E 00 00",
+     "BF A0 0F 00 00"},
 
     // The send pace of the unlocked frame rate online (bloodborne_send_pace.h): where the game
     // loads or decrements its frame-counted send counters (CS ChrSync player state +0xC8, its
@@ -553,6 +559,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 56 53 41 89 F6 48 89 FB"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
+    // Wind that does not hang on the length of the frame.
+    {"steady wind", "steady wind", CoopSiteKind::Hook, 0x02314A3E, "C5 79 6F 8D 70 FE FF FF"},
     // A character's move for the frame, before it is set down on the ground.
     {"step up", "step up", CoopSiteKind::Hook, 0x01A4C4ED, "49 8B 85 18 02 00 00 48 8B 40 38"},
     // An effect from another member put on a character, and one given here before it is sent.

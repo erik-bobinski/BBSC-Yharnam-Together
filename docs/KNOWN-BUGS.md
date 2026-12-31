@@ -29,8 +29,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 8 | [A character's clothes hang stiff](#8-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
 | 9 | [Fire sounds odd](#9-fire-sounds-odd) | not tried yet | a little |
 | 10 | [The character creator stops showing changes](#10-the-character-creator-stops-showing-changes) | not tried yet | yes, one creates blind |
-| 11 | [Flowers stutter in Gehrman's cutscene](#11-flowers-stutter-in-gehrmans-cutscene) | not tried yet | a little |
-| 12 | [A teammate's steps keep the sound of the last ground](#12-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
+| 11 | [A teammate's steps keep the sound of the last ground](#11-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
 
 ## 1. Green beams across the screen
 
@@ -156,14 +155,7 @@ keeps the old ones. So a new face is made, and only the large one is not brought
 old ones on the graphics card.
 **Evidence:** `EVIDENCE/evidence/charcreate-1230` (with its memory and graphics data).
 
-## 11. Flowers stutter in Gehrman's cutscene
-
-2026-12-30, "Dear oh dear, what was it?", two players at 89 FPS: the flowers sway in jerks while the camera moves evenly; worse with
-FSR 4 than with DLSS. *Guess*: the upscalers get no motion for the swaying. Next: the Dream's garden without an upscaler, with
-DLSS and with FSR 4.
-**Evidence:** `EVIDENCE/evidence/evening-1230/flowers` (a 30 FPS recording: too coarse to measure it).
-
-## 12. A teammate's steps keep the sound of the last ground
+## 11. A teammate's steps keep the sound of the last ground
 
 2026-12-30, 1.6.10, three players: teammates climbing a ladder out of the sewer's water sounded as if they walked in water, until they
 stood on stone. The last three digits of a step sound are the ground (009 rungs, 021 water, 000 none).

@@ -11,6 +11,7 @@
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_send_pace.h"
 #include "core/bloodborne_remote_turn.h"
+#include "core/bloodborne_steady_wind.h"
 #include "core/bloodborne_footing.h"
 #include "core/bloodborne_hidden_bodies.h"
 #include "core/bloodborne_parry.h"
@@ -1403,6 +1404,20 @@ void InstallMoviePlayerDeleteDelay(u64 base, u64 image_size) {
     coop_features.On("movie player delete delay");
 }
 
+// With no world loaded (the title, the credits) the game's frame ends in a usleep of 20 ms. A PS4
+// frame of 33 ms has room for it; here it held the game at 48 FPS, whatever the frame rate, and the
+// credits, which move 30 times a second, stood still for one frame, then for two (2026-12-31).
+// 4 ms keeps it from running away without a frame limit. BB_SHORT_MENU_SLEEP=0: the game's own.
+void InstallShortMenuSleep(u64 base, u64 image_size) {
+    const char* setting = std::getenv("BB_SHORT_MENU_SLEEP");
+    if ((setting != nullptr && *setting == '0') ||
+        !CoopSitesMatch(base, image_size, "short menu sleep", "the credits run at 48 FPS")) {
+        return;
+    }
+    WriteCoopPatches(base, "short menu sleep");
+    coop_features.On("short menu sleep");
+}
+
 // The send pace (bloodborne_send_pace.h): with the opt-in unlocked frame rate online the game's
 // frame-counted packets go no more often than in the 60 FPS mode. Each hook runs on the game's
 // frame, before the game reads or tests its counter, and holds a send back by changing it.
@@ -1988,6 +2003,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallGuestsHitNpcs(base, image_size);
     InstallOwnPlayerNumbers(base, image_size);
     InstallMoviePlayerDeleteDelay(base, image_size);
+    InstallShortMenuSleep(base, image_size);
     InstallSendPace(base, image_size);
     InstallShortSummonSlotHold(base, image_size);
     InstallBossDeathTracer(base, image_size);
@@ -2021,6 +2037,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallSoundLog(base, image_size);
     InstallSoundSteps(base, image_size);
     InstallRemoteTurn(base, image_size);
+    InstallSteadyWind(base, image_size);
     InstallStepUp(base, image_size);
     InstallParry(base, image_size);
     InstallFooting(base, image_size);
