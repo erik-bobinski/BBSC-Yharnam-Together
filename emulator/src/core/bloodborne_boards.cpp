@@ -652,6 +652,18 @@ std::string OwnCharacterName() {
     });
 }
 
+std::string SavedCharacterName(u32 slot) {
+    const u64 data = ReadValue<u64>(image_base + GameDataManPointerOffset, 0);
+    const u64 list = data >= 0x10000 && HasMemoryAccess(data + SaveListAt, 8, MemoryProt::CpuRead)
+                         ? ReadValue<u64>(data, SaveListAt)
+                         : 0;
+    if (list < 0x10000 || !HasMemoryAccess(list, SaveListSize, MemoryProt::CpuRead)) {
+        return {};
+    }
+    return SaveSlotName(
+        std::span<const u8, SaveListSize>{reinterpret_cast<const u8*>(list), SaveListSize}, slot);
+}
+
 // This character's portrait: the status page's last capture (kept on disk by its face), else the
 // one kept for its face; to every room peer at once when it changed or a peer came, and again now
 // and then (PortraitSender).

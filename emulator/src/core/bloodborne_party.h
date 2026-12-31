@@ -4114,6 +4114,14 @@ std::string GameHudString(std::span<const u8, GameHudStringSize> raw,
 constexpr u64 PlayerGameNameHolderAt = 0x5D0;
 std::string GameStringUtf8(std::span<const u8, GameHudStringSize> raw,
                            const std::function<std::vector<char16_t>(u64, size_t)>& read);
+// The game's own list of saves, filled at the title ([GameDataMan+0x58], read by its load menu at
+// 0x0167062A): a byte for each of the ten slots, 1 when there is a save, and in each entry first
+// the character's name, 16 characters and an end. "" for a slot without a save.
+constexpr u64 SaveListAt = 0x58;
+constexpr size_t SaveSlots = 10, SaveSlotUsedAt = 0x10, SaveSlotNameAt = 0x20;
+constexpr size_t SaveSlotSize = 0x220, SaveSlotNameChars = 16;
+constexpr size_t SaveListSize = SaveSlotNameAt + SaveSlots * SaveSlotSize;
+std::string SaveSlotName(std::span<const u8, SaveListSize> list, u32 slot);
 // Phase 11: the name line of the nameplate over `name` (the game's, an online id): the member's
 // character name as html text, when the panel knows one; else the game's own stays.
 std::optional<std::string> NameplateNameLine(const struct PartyPanel& panel, std::string_view name);

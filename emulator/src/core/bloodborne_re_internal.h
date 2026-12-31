@@ -951,6 +951,8 @@ std::string LocalOnlineId();
 // Phase 11: this game's character's name (PlayerGameData +0x5D0, what the game sends the others),
 // "" before a save is loaded or when it does not read. Players see only characters' names.
 std::string OwnCharacterName();
+// The name of the character in a save slot, from the game's own list of saves, "" when it has none.
+std::string SavedCharacterName(u32 slot);
 void SendDirectKills(std::span<const u32> kills, bool changed);
 // The world log's runtime (bloodborne_world_log.cpp, docs/WORLD_SYNC.md Stage C).
 // SHADPS4_BLOODBORNE_WORLD_LOG (this game's hello says so: WorldLogFeature).

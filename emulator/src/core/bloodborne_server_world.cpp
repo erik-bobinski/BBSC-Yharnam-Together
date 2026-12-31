@@ -1699,8 +1699,12 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
             // stale name in the world's hunters list either).
             // A new character comes here from its creation: the game holds the name just typed. No
             // name leaves the one of the sign-in standing, an older character's (2026-12-30: a new
-            // "erm" stood there as "syan", a friend's as "Hunter").
-            lobby_name = fresh ? OwnCharacterName() : ReadCharacterName(static_cast<int>(slot));
+            // hunter stood there under the last one's name, a friend's as "Hunter"). A save this
+            // build has not played yet has its name in the game's own list of saves only.
+            lobby_name = fresh ? OwnCharacterName() : SavedCharacterName(slot);
+            if (lobby_name.empty() && !fresh) {
+                lobby_name = ReadCharacterName(static_cast<int>(slot));
+            }
             if (!lobby_name.empty()) {
                 WriteCharacterName(-1, lobby_name); // the next sign-in's, also when it is no new name
             }

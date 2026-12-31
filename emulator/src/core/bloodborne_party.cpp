@@ -6099,6 +6099,18 @@ std::string GameStringUtf8(std::span<const u8, GameHudStringSize> raw,
     return Utf8OfUtf16({chars.data(), static_cast<size_t>(end - chars.begin())});
 }
 
+std::string SaveSlotName(std::span<const u8, SaveListSize> list, u32 slot) {
+    if (slot >= SaveSlots || list[SaveSlotUsedAt + slot] == 0) {
+        return {};
+    }
+    std::array<char16_t, SaveSlotNameChars + 1> chars{};
+    std::memcpy(chars.data(), list.data() + SaveSlotNameAt + slot * SaveSlotSize, sizeof(chars));
+    const auto end = std::ranges::find(chars, u'\0');
+    return end == chars.end()
+               ? std::string{}
+               : Utf8OfUtf16({chars.data(), static_cast<size_t>(end - chars.begin())});
+}
+
 std::string HtmlText(std::string_view text) {
     std::string out;
     for (const char c : text) {
