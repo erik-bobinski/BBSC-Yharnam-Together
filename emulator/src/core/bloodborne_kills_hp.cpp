@@ -259,6 +259,23 @@ constexpr u64 ScriptEffectOffset = 0x017BCAC8;
 constexpr std::array<u8, 12> ScriptEffect{0x45, 0x31, 0xC9, 0x44, 0x89, 0xFE,
                                           0x48, 0x89, 0xC7, 0x48, 0x89, 0xC2};
 
+// Whether effect `effect` takes or gives HP, by the loaded SpEffectParam.
+bool EffectChangesHp(s32 effect) {
+    const u64 param = FindLoadedParam("SP_EFFECT_PARAM_ST");
+    if (param == 0 || !HasMemoryAccess(param, 0x40, MemoryProt::CpuRead)) {
+        return false;
+    }
+    const u64 table_size = 0x40 + u64{ReadValue<u16>(param, 0x0A)} * 24;
+    if (!HasMemoryAccess(param, table_size, MemoryProt::CpuRead)) {
+        return false;
+    }
+    const auto row = FindParamRow({reinterpret_cast<const u8*>(param), table_size}, effect);
+    return row &&
+           HasMemoryAccess(param + *row, SpEffectChangeHpPointOffset + 4, MemoryProt::CpuRead) &&
+           (ReadValue<float>(param + *row, SpEffectChangeHpRateOffset) != 0.0f ||
+            ReadValue<s32>(param + *row, SpEffectChangeHpPointOffset) != 0);
+}
+
 void PS4_SYSV_ABI GiveScriptEffectHere(u64, GuestRegisterSnapshot* registers) {
     if (!IsPartyGuestRole() || !InPartySession()) {
         return;
@@ -268,7 +285,8 @@ void PS4_SYSV_ABI GiveScriptEffectHere(u64, GuestRegisterSnapshot* registers) {
     const u64 word =
         character >= 0x10000 && world >= 0x10000 ? OwnershipWordAddress(world, character) : 0;
     if (!KeepsScriptEffectHere(true, true,
-                               word != 0 ? std::optional{ReadValue<s16>(word, 0)} : std::nullopt)) {
+                               word != 0 ? std::optional{ReadValue<s16>(word, 0)} : std::nullopt,
+                               EffectChangesHp(static_cast<s32>(registers->r15)))) {
         return;
     }
     registers->r8 = 1;

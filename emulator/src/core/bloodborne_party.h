@@ -2416,8 +2416,12 @@ constexpr s64 StuckDeathMs = 3'000;
 // tells the others once. A guest that loaded the area later never got it: Brador waits with effect
 // 5560 (only a wisp of smoke, and his AI holds still), and in the guest's game he stood there and
 // attacked, while the scripts' "hits off" kept both players from hurting him (2026-12-26). The same
-// script runs in every member's game, so each one gives the effect to its own copy.
-bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership);
+// script runs in every member's game, so each one gives the effect to its own copy. Not one that
+// takes or gives HP (`changes_hp`): the HP is one for all, from the game that runs the enemy.
+// 2026-12-30: the clinic's first beast starts with 60 % of its HP taken (effect 5617); each guest's
+// game took them once more, and it lay dead before anyone came.
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership,
+                           bool changes_hp);
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms);
 
@@ -2590,6 +2594,8 @@ std::vector<MultiplayerWall> MultiplayerWalls();
 // 0.7 at +0x10). A party guest keeps its full HP.
 constexpr s32 PhantomHpEffect = 9006;
 constexpr u64 SpEffectMaxHpRateOffset = 0x10;
+constexpr u64 SpEffectChangeHpRateOffset = 0x9C;  // f32, % of the max HP taken (below 0: given)
+constexpr u64 SpEffectChangeHpPointOffset = 0xA0; // s32
 // A cursed chalice dungeon halves its host's max HP (4730). A summoned guest gets 4735 (0.7143), a
 // League one 4736 (0.7003), which make the same half together with 9006's 0.7 (and the League's
 // 1.02). Without 9006's cut a party guest kept 71% where its host had 50 (2026-12-29), so both rows

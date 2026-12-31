@@ -1489,12 +1489,15 @@ TEST(BloodbornePartyDeath, AGuestNeverBringsBackItsOwnKillTheHostHasNotSeenYet) 
 // 2026-12-26: Brador (0x1003c008) waits with effect 5560, given once by a script as the area loads.
 // The guest's game refused it, the host's had sent it before the guest was there.
 TEST(BloodbornePartyDeath, AGuestGivesAScriptsEffectToItsCopyOfAnothersEnemy) {
-    EXPECT_TRUE(KeepsScriptEffectHere(true, true, s16{-32768}));
-    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{0}))
+    EXPECT_TRUE(KeepsScriptEffectHere(true, true, s16{-32768}, false));
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{-32768}, true))
+        << "the clinic's beast lost 60 % of its HP once for each player (2026-12-30)";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{0}, false))
         << "this game runs it: as the game does";
-    EXPECT_FALSE(KeepsScriptEffectHere(true, true, std::nullopt)) << "a player, no enemy";
-    EXPECT_FALSE(KeepsScriptEffectHere(false, true, s16{-32768})) << "the host's goes to everyone";
-    EXPECT_FALSE(KeepsScriptEffectHere(true, false, s16{-32768})) << "co-op with strangers";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, std::nullopt, false)) << "a player, no enemy";
+    EXPECT_FALSE(KeepsScriptEffectHere(false, true, s16{-32768}, false))
+        << "the host's goes to everyone";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, false, s16{-32768}, false)) << "co-op with strangers";
 }
 
 // Rig shadows-look 2026-11-04: both games killed the 2nd Shadow (0x10024060) at once. The host

@@ -2894,7 +2894,11 @@ std::optional<s64> OwnDamage::ZeroHitMs(u32 handle) const {
     return hit != zero_hit_ms.end() ? std::optional{hit->second} : std::nullopt;
 }
 
-bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership) {
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership,
+                           bool changes_hp) {
+    if (changes_hp) {
+        return false;
+    }
     return party_guest && in_party_session && ownership && *ownership < 0;
 }
 
