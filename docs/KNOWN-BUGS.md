@@ -140,6 +140,25 @@ Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits 
 **Not known:** whether the original game sounds the same.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
+## 10. The character creator stops showing changes
+
+2026-12-30, 1.6.10, a new character: after a while of trying shapes, the face on the right no longer followed the menu (brows,
+and the other settings tried after that). In the report's pictures the choice moves over the brow shapes for 30 seconds and
+the brows stay the same; turning the head still works.
+**Known:** 89 FPS, all heaps had room (GX 133 of 280 MiB free, main heap 574 of 780), no error in the log.
+The choices are kept: the small picture that "Save to Favourites" makes shows them (red eyes), while the large face beside it
+keeps the old ones. So a new face is made, and only the large one is not brought up to date.
+**Not known:** after how many changes it stops, and whether the game no longer gives the large face its new textures or we keep the
+old ones on the graphics card.
+**Evidence:** `EVIDENCE/evidence/charcreate-1230` (with its memory and graphics data).
+
+## 11. Flowers stutter in Gehrman's cutscene
+
+2026-12-30, "Dear oh dear, what was it?", two players at 89 FPS: the flowers sway in jerks while the camera moves evenly; worse with
+FSR 4 than with DLSS. *Guess*: the upscalers get no motion for the swaying. Next: the Dream's garden without an upscaler, with
+DLSS and with FSR 4.
+**Evidence:** `EVIDENCE/evidence/evening-1230/flowers` (a 30 FPS recording: too coarse to measure it).
+
 ## Fixed, watch for them
 
 The cause is found and fixed, but these came up too rarely to see them gone in play. If one comes back, move it up again.
