@@ -1146,6 +1146,13 @@ struct LampLight {
     bool operator==(const LampLight&) const = default;
 };
 std::optional<LampLight> LampOfLightRequest(s32 flag);
+// Every flag of the player's own progress (PerPlayer, kept for its own world): a gift received, a
+// weapon once owned, a gesture learned. Without the lamps' "light it": a request, not progress.
+std::vector<s32> OwnMarkFlags();
+// Those of `before` that read otherwise now, with what they were; `now` is empty for a flag the
+// game does not hold at the moment.
+std::vector<std::pair<s32, bool>> OwnMarksToPutBack(
+    const std::map<s32, bool>& before, const std::function<std::optional<bool>(s32)>& now);
 // Kaniel's playtest 2026-10-20: krolebord lit the Witch's Abode lamp while she lived; his event
 // 7100 ran, lit nothing and ended, and the lamp never lit after her kill. A light request is
 // refused while its lamp's character is off in this game (`lamp_character_off`, none: no such

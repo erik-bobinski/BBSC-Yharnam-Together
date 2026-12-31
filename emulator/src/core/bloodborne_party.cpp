@@ -1610,6 +1610,40 @@ std::optional<LampLight> LampOfLightRequest(s32 flag) {
                      .active_flag = 10007810 + map * 10000 + lamp * 20};
 }
 
+std::vector<s32> OwnMarkFlags() {
+    constexpr FlagRule Own{FlagOwner::PerPlayer, FlagCarriesHome};
+    std::vector<s32> flags;
+    for (const FlagRange& row : FlagTable) {
+        if (row.rule.owner != Own.owner || !row.rule.Has(Own.behaviour)) {
+            continue;
+        }
+        // Row by row, and in a row with a period from one stretch to the next.
+        const s32 period = row.period != 0 ? row.period : row.last - row.first + 1;
+        const s32 low = row.period != 0 ? row.low : 0;
+        const s32 high = row.period != 0 ? row.high : period - 1;
+        const s32 start = row.period != 0 ? row.first - row.first % period : row.first;
+        for (s32 base = start; base <= row.last; base += period) {
+            for (s32 flag = base + low; flag <= base + high; ++flag) {
+                if (row.Contains(flag) && RowFor(flag) == &row && !LampOfLightRequest(flag)) {
+                    flags.push_back(flag);
+                }
+            }
+        }
+    }
+    return flags;
+}
+
+std::vector<std::pair<s32, bool>> OwnMarksToPutBack(
+    const std::map<s32, bool>& before, const std::function<std::optional<bool>(s32)>& now) {
+    std::vector<std::pair<s32, bool>> back;
+    for (const auto& [flag, on] : before) {
+        if (const auto is = now(flag); is && *is != on) {
+            back.emplace_back(flag, on);
+        }
+    }
+    return back;
+}
+
 bool RefusesLampLight(s32 flag, std::optional<bool> lamp_character_off) {
     return LampOfLightRequest(flag).has_value() && lamp_character_off.value_or(false);
 }
