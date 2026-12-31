@@ -1018,6 +1018,9 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign);
 // joins the team's session (`ready`: the controller's go, where it would ring the bell).
 // False when not in team mode (the bell and signs then).
 bool TickTeamJoin(bool ready);
+// This game ended the session it hosts, its world going away: the server hears it at once
+// (TeamJoin::EndsNow). The game's thread.
+void SayTeamSessionEnded();
 // The placement a guest's join keeps (its own spot), as a claim's header hands it.
 void ReceiveSeamlessPlacement(const SummonPlacementDescriptor& placement);
 // At the game's start: signs in to the server's lobby once the game has its online id.

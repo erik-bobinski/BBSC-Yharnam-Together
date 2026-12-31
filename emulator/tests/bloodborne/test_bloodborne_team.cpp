@@ -682,6 +682,21 @@ TEST(TeamJoin, TheHostSaysItsSessionOnceAndThatItClosed) {
     EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
 }
 
+// 2026-12-30, into the next playthrough: the guest's world was up 10 s before the host's, and its
+// game tried to join the session that had ended with the ending.
+TEST(TeamJoin, ASessionThatEndsWithTheHostsWorldIsSaidAtOnce) {
+    TeamJoin join;
+    EXPECT_FALSE(join.EndsNow()) << "none was open";
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
+    EXPECT_TRUE(join.EndsNow());
+    EXPECT_FALSE(join.EndsNow()) << "once";
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::None)
+        << "the game takes a moment to stop hosting: not open again";
+    EXPECT_EQ(join.Tick(HostFrame(0, false)), TeamJoin::Action::None) << "said already";
+    EXPECT_EQ(join.Tick(HostFrame(0, true)), TeamJoin::Action::CreateSession);
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
+}
+
 TEST(TeamJoin, AGuestJoinsTheHostsSessionWhenReadyAndAlone) {
     TeamJoin join;
     EXPECT_EQ(join.Tick(GuestFrame(0, true, false)), TeamJoin::Action::None);

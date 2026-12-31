@@ -2789,6 +2789,9 @@ void EndSessionOnWorldTeardown() {
         reinterpret_cast<StopRequest>(image_base + MultiPlayStopRequestOffset)(multi_play);
     LOG_INFO(Debug, "Bloodborne {} left its world; ended the session result={}",
              matching_state == MatchingStateHosting ? "host" : "guest", result);
+    if (matching_state == MatchingStateHosting) {
+        SayTeamSessionEnded();
+    }
 }
 
 } // namespace Coop

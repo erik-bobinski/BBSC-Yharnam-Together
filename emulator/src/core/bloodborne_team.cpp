@@ -993,12 +993,13 @@ TeamJoin::Action TeamJoin::Tick(const Frame& frame) {
                                                                                : Action::None;
     }
     if (frame.matching_state == MatchingStateHosting) {
-        if (published) {
+        if (published || ending) {
             return Action::None; // the server keeps it for the guests still out
         }
         published = true;
         return Action::Publish;
     }
+    ending = false;
     if (published) {
         published = false;
         return Action::PublishClosed;

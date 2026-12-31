@@ -400,9 +400,22 @@ public:
         s64 now_ms = 0;
     };
     Action Tick(const Frame& frame);
+    // The host's game ends its session as its world goes away: whether that is to be said now. Tick
+    // says it only once the player stands in a world again, and until then the guests' games try to
+    // join a session that is gone. 2026-12-30: after the ending the host's next playthrough loaded
+    // 10 s behind the guest's, whose game tried 25 times and told of a lost connection.
+    bool EndsNow() {
+        if (!published) {
+            return false;
+        }
+        published = false;
+        ending = true;
+        return true;
+    }
 
 private:
     bool published = false;         // the host said its open session
+    bool ending = false;            // said as ended, while the game still counts as hosting
     std::optional<s64> alone_since; // a guest alone in its session since
 };
 

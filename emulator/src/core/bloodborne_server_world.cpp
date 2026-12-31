@@ -2498,6 +2498,24 @@ size_t TeamJoinMembers() {
     return TeamSessionMembers(members, in_session);
 }
 
+// This host's session to the server: its join data, or none once it ended.
+static void SayTeamSession(std::string join) {
+    bbcoop::Envelope envelope;
+    envelope.mutable_team_session()->set_join(std::move(join));
+    envelope.mutable_team_session()->set_kind(TeamSessionKind);
+    envelope.mutable_team_session()->set_sign(TeamSessionSign);
+    envelope.mutable_team_session()->set_session(team_sessions_opened);
+    Queue(std::move(envelope));
+}
+
+void SayTeamSessionEnded() {
+    if (team_join.EndsNow()) {
+        SayTeamSession({});
+        LOG_INFO(Debug, "Co-op team join: this host's session {} ended with its world",
+                 team_sessions_opened);
+    }
+}
+
 bool TickTeamJoin(bool ready) {
     if (!team_switch) {
         return false;
@@ -2573,14 +2591,6 @@ bool TickTeamJoin(bool ready) {
                     party_death_run.downed.Current() == Vital::Off,
         .now_ms = SteadyMilliseconds(),
     };
-    const auto say = [](std::string join, u64 number) {
-        bbcoop::Envelope envelope;
-        envelope.mutable_team_session()->set_join(std::move(join));
-        envelope.mutable_team_session()->set_kind(TeamSessionKind);
-        envelope.mutable_team_session()->set_sign(TeamSessionSign);
-        envelope.mutable_team_session()->set_session(number);
-        Queue(std::move(envelope));
-    };
     switch (team_join.Tick(frame)) {
     case TeamJoin::Action::None:
         break;
@@ -2590,7 +2600,7 @@ bool TickTeamJoin(bool ready) {
     case TeamJoin::Action::Publish:
         if (const auto join = TeamSessionJoinData()) {
             ++team_sessions_opened;
-            say(std::string{join->begin(), join->end()}, team_sessions_opened);
+            SayTeamSession(std::string{join->begin(), join->end()});
             LOG_INFO(Debug, "Co-op team join: this host's session {} to the server ({} bytes)",
                      team_sessions_opened, join->size());
         } else {
@@ -2598,7 +2608,7 @@ bool TickTeamJoin(bool ready) {
         }
         break;
     case TeamJoin::Action::PublishClosed:
-        say({}, team_sessions_opened);
+        SayTeamSession({});
         LOG_INFO(Debug, "Co-op team join: this host's session {} closed", team_sessions_opened);
         break;
     case TeamJoin::Action::TakeHost:
