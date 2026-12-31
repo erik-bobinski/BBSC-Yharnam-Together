@@ -994,6 +994,27 @@ def load_json(path, default):
         return default
 
 
+# The launcher's own folders, by their setting. In settings.json they are '': beside this launcher.
+OWN_FOLDERS = {'mods_dir': 'mods', 'patches_dir': 'patches', 'user_dir': 'user'}
+
+
+def folder_setting(key, value):
+    """A chosen folder as settings.json keeps it. The launcher's own is never kept by its full path: a portable
+    folder that was copied went on reading the first one's patches (2026-12-31), and one that was moved found none.
+    Mods and patches from a folder that is gone, on a drive that is there, come from the launcher's own again; the
+    saves' folder is never guessed."""
+    text = str(value or '').strip()
+    if key not in OWN_FOLDERS or not text:
+        return value
+    same = lambda path: os.path.normcase(os.path.abspath(path))
+    if same(text) == same(DATA_DIR / OWN_FOLDERS[key]):
+        return ''
+    path = Path(text)
+    if key != 'user_dir' and path.is_absolute() and Path(path.anchor).exists() and not path.exists():
+        return ''
+    return value
+
+
 def load_app_settings():
     """settings.json over the defaults. A frame cap that is not one FRAME_CAPS offers is Auto: the Play page's Browse
     button wrote the chosen game folder into it (AdrianCsT c4bc36a), and every start then failed. That folder becomes
@@ -1004,6 +1025,8 @@ def load_app_settings():
         if (Path(cap) / 'eboot.bin').is_file() and not (Path(settings['game_dir'] or '.') / 'eboot.bin').is_file():
             settings['game_dir'] = cap
         settings['frame_cap'] = ''
+    for key in OWN_FOLDERS:
+        settings[key] = folder_setting(key, settings.get(key, ''))
     return settings
 
 
@@ -4705,7 +4728,7 @@ class Launcher:
                 self.ini[key] = ('1' if value else '0') if key in INI_FLAGS else \
                     f'{float(value):.2f}' if key in INI_FLOATS else str(value)
             else:
-                self.app[key] = value
+                self.app[key] = folder_setting(key, value)
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG_FILE.write_text(json.dumps(self.app, indent=2, ensure_ascii=False), encoding='utf-8')
         values = ini_values(self.ini)

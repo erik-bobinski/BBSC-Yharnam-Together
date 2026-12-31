@@ -57,6 +57,34 @@ class LoadAppSettingsTests(unittest.TestCase):
             with self.subTest(cap=cap):
                 self.assertEqual(self.load({'frame_cap': cap})['frame_cap'], cap)
 
+    def folders(self, **saved):
+        """What the launcher in <tmp>/copy makes of the folders in its settings.json."""
+        with mock.patch.object(launcher, 'DATA_DIR', self.dir / 'copy'):
+            settings = self.load(saved)
+        return {key: settings[key] for key in saved}
+
+    def test_its_own_folders_are_not_kept_by_their_full_path(self):
+        own = {key: str(self.dir / 'copy' / name) for key, name in launcher.OWN_FOLDERS.items()}
+        self.assertEqual(self.folders(**own), dict.fromkeys(own, ''))
+        self.assertEqual(self.folders(**dict.fromkeys(own, '')), dict.fromkeys(own, ''))
+
+    def test_a_folder_the_player_chose_is_kept(self):
+        for name in ('mods', 'patches', 'saves'):
+            (self.dir / 'mine' / name).mkdir(parents=True)
+        chosen = {'mods_dir': str(self.dir / 'mine' / 'mods'), 'patches_dir': str(self.dir / 'mine' / 'patches'),
+                  'user_dir': str(self.dir / 'mine' / 'saves')}
+        self.assertEqual(self.folders(**chosen), chosen)
+
+    def test_after_a_move_the_old_folders_are_forgotten_but_never_the_saves(self):
+        old = {key: str(self.dir / 'before' / name) for key, name in launcher.OWN_FOLDERS.items()}
+        self.assertEqual(self.folders(**old), {'mods_dir': '', 'patches_dir': '', 'user_dir': old['user_dir']})
+
+    @unittest.skipUnless(sys.platform == 'win32', 'drive letters')
+    def test_a_folder_on_a_drive_that_is_not_there_is_kept(self):
+        free = next(letter for letter in 'QRSTUVWXYZ' if not Path(letter + ':\\').exists())
+        chosen = {'mods_dir': free + ':\\mods'}
+        self.assertEqual(self.folders(**chosen), chosen)
+
 
 @unittest.skipUnless(sys.platform == 'win32', 'the Windows launcher')
 class PlayPageBrowseTests(unittest.TestCase):

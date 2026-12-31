@@ -582,6 +582,18 @@ class ExternalPatchTests(unittest.TestCase):
     def test_built_in_file_is_not_external(self):
         self.assertEqual(external_patches(XML.parent), [])
 
+    def test_the_built_in_file_of_another_copy_is_not_external(self):
+        # A copied portable folder read the first one's patches: 15 presets that are on by default
+        # went in, a 21:9 picture among them.
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / XML.name).write_bytes(XML.read_bytes())
+            self.assertTrue(external_patches(folder))  # a player's own copy of the file: their choice
+            (folder / 'coop-sites.json').write_text('{}')
+            (folder / 'extra.xml').write_text(EXTERNAL)
+            self.assertEqual([key for key, _, _ in external_patches(folder)],
+                             ['extra.xml/On', 'extra.xml/Off', 'extra.xml/Mask'])
+
     def test_external_fps_patch_replaces_the_preset(self):
         # "60FPS (no deltatime)" writes at 60 FPS++'s addresses with other values: applied over
         # the preset, the two mixed (Supermedo 8042500). The preset goes whole; others stay.
