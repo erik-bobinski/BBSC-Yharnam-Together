@@ -28,8 +28,7 @@ read one with `tools/re/glitch_state.py REPORT` and `tools/re/glitch_draws.py RE
 | 7 | [Found by reading the code, not tested](#7-found-by-reading-the-code-not-tested) | - | - |
 | 8 | [A character's clothes hang stiff](#8-a-characters-clothes-hang-stiff) | only by making it fail | no, it only looks odd |
 | 9 | [Fire sounds odd](#9-fire-sounds-odd) | not tried yet | a little |
-| 10 | [The character creator stops showing changes](#10-the-character-creator-stops-showing-changes) | not tried yet | yes, one creates blind |
-| 11 | [A teammate's steps keep the sound of the last ground](#11-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
+| 10 | [A teammate's steps keep the sound of the last ground](#10-a-teammates-steps-keep-the-sound-of-the-last-ground) | in 14 of 14 falls | a little |
 
 ## 1. Green beams across the screen
 
@@ -143,19 +142,7 @@ Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits 
 come together or a PS4 frame apart, as all sounds do.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
-## 10. The character creator stops showing changes
-
-2026-12-30, 1.6.10, a new character: after a while of trying shapes, the face on the right no longer followed the menu (brows,
-and the other settings tried after that). In the report's pictures the choice moves over the brow shapes for 30 seconds and
-the brows stay the same; turning the head still works.
-**Known:** 89 FPS, all heaps had room (GX 133 of 280 MiB free, main heap 574 of 780), no error in the log.
-The choices are kept: the small picture that "Save to Favourites" makes shows them (red eyes), while the large face beside it
-keeps the old ones. So a new face is made, and only the large one is not brought up to date.
-**Not known:** after how many changes it stops, and whether the game no longer gives the large face its new textures or we keep the
-old ones on the graphics card.
-**Evidence:** `EVIDENCE/evidence/charcreate-1230` (with its memory and graphics data).
-
-## 11. A teammate's steps keep the sound of the last ground
+## 10. A teammate's steps keep the sound of the last ground
 
 2026-12-30, 1.6.10, three players: teammates climbing a ladder out of the sewer's water sounded as if they walked in water, until they
 stood on stone. The last three digits of a step sound are the ground (009 rungs, 021 water, 000 none).

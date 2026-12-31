@@ -118,6 +118,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"sounds on the step", false},
     {"remote turn", false},
     {"steady wind", false},
+    {"face builders", false},
     {"short menu sleep", false},
     {"step up", false},
     {"parry", false},
@@ -559,6 +560,13 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 56 53 41 89 F6 48 89 FB"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
+    // The thread that builds faces takes new builders into its lists: shapes, then textures.
+    {"face shapes move", "face builders", CoopSiteKind::Hook, 0x0184BB3E,
+     "49 8B B4 24 90 00 00 00"},
+    {"face shapes moved", "face builders", CoopSiteKind::Hook, 0x0184BBCE, "48 8B 7D D0 48 8B 07"},
+    {"face textures move", "face builders", CoopSiteKind::Hook, 0x0184BC51, "49 8B 74 24 70"},
+    {"face textures moved", "face builders", CoopSiteKind::Hook, 0x0184BCCB,
+     "48 8B 7D D0 48 8B 07"},
     // Wind that does not hang on the length of the frame.
     {"steady wind", "steady wind", CoopSiteKind::Hook, 0x02314A3E, "C5 79 6F 8D 70 FE FF FF"},
     // A character's move for the frame, before it is set down on the ground.

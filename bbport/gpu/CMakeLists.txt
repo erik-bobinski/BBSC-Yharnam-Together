@@ -257,6 +257,7 @@ set(BBCOOP_SOURCES ${BBCOOP_SOURCES}
     ${BB_EMULATOR_SRC}/core/bloodborne_spectate.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_camera.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_sound_log.cpp
+    ${BB_EMULATOR_SRC}/core/bloodborne_face_builders.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_remote_turn.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_steady_wind.cpp
     ${BB_EMULATOR_SRC}/core/bloodborne_cutscene_wait.cpp

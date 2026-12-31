@@ -10,6 +10,7 @@
 #include "core/bloodborne_re.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_send_pace.h"
+#include "core/bloodborne_face_builders.h"
 #include "core/bloodborne_remote_turn.h"
 #include "core/bloodborne_steady_wind.h"
 #include "core/bloodborne_footing.h"
@@ -2038,6 +2039,7 @@ void InstallCoopFeatures(u64 base, u64 image_size) {
     InstallSoundSteps(base, image_size);
     InstallRemoteTurn(base, image_size);
     InstallSteadyWind(base, image_size);
+    InstallFaceBuilders(base, image_size);
     InstallStepUp(base, image_size);
     InstallParry(base, image_size);
     InstallFooting(base, image_size);
