@@ -1134,6 +1134,7 @@ static void RebuildJoinTask(u64 manager, u64 member_id, s32 kind, const SavedJoi
     reinterpret_cast<Construct>(image_base + JoinTaskConstructOffset)(task, member_id, kind);
     // A member still joining when the trip began: back at its step, waiting for its data.
     const bool waiting = RebuiltTaskWaits(saved, kind);
+    const s32 waits_at = saved ? saved->step : CreateCharacterStep;
     if (saved) {
         WriteValue(task, 0xEC, saved->slot);
     }
@@ -1143,7 +1144,7 @@ static void RebuildJoinTask(u64 manager, u64 member_id, s32 kind, const SavedJoi
     reinterpret_cast<ListAdd>(image_base + JoinTaskListAddOffset)(manager + 8,
                                                                   reinterpret_cast<u64>(&holder));
     if (waiting) {
-        SetJoinTaskStep(task, saved->step);
+        SetJoinTaskStep(task, waits_at);
         joins_waiting_for_data[ReadValue<u64>(member_id, 0)] = MemberDataWait{};
     } else {
         SetJoinTaskStep(task, CreateCharacterStep);
@@ -1153,7 +1154,7 @@ static void RebuildJoinTask(u64 manager, u64 member_id, s32 kind, const SavedJoi
         "Bloodborne party trip: rebuilt the join task of a member kind={} task={:#x} "
         "slot known={} flags={:#x}{}",
         kind, task, saved != nullptr, ReadValue<u8>(task, 0xED),
-        waiting ? fmt::format(" (it was still joining at step {}: waits for its data)", saved->step)
+        waiting ? fmt::format(" (it was still joining at step {}: waits for its data)", waits_at)
                 : "");
 }
 
@@ -1200,7 +1201,7 @@ void RecreateRemotePlayers(std::span<const u64> only, bool build_missing) {
             if (ShouldRecreateAfterTrip(kind, step)) {
                 set_step(found, CreateCharacterStep);
                 LOG_INFO(Debug, "Bloodborne party trip: re-creating remote player kind={}", kind);
-            } else if (WaitsForMemberData(kind, step)) {
+            } else if (WaitsForMemberData(kind, step, ReadValue<u8>(found, 0xED))) {
                 joins_waiting_for_data.try_emplace(ReadValue<u64>(member, 0), MemberDataWait{});
                 LOG_INFO(Debug,
                          "Bloodborne party: a remote player kind={} still joining at step {}: its "

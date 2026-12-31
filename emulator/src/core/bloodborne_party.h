@@ -710,7 +710,10 @@ bool RebuildsFromSave(const SavedJoinTask& saved);
 // remote member's does; this game's own task (kind 2 or 3) has nobody to wait for, and it is
 // what creates the host's character on a guest (rig party-death 2026-11-02: a host that had
 // joined the team's new host was saved at step 3, its wipe's rebuild waited for its own data
-// and the players never saw each other).
+// and the players never saw each other). So does a guest with no save: it joined so shortly before
+// the trip that the game had made no task for it (2026-12-30, 11 s before the host's lamp). All of
+// its data came while there was no task to mark, step 4 waited for that mark for good, and the
+// host played beside a guest without a body.
 bool RebuiltTaskWaits(const SavedJoinTask* saved, s32 kind);
 // A guest that took the team's host role and opened its session can stand hosting with NetSync
 // at 0 (+0x84, 4 on any host), where the game sends none of ch 6 and drops it on receive: both
@@ -785,8 +788,9 @@ constexpr s32 InSessionStep = 6;
 bool ShouldRecreateAfterTrip(s32 kind, s32 step);
 // Kaniel's playtest 2026-10-16: krolebord joined in place and never saw Lisara: her task in his
 // game stayed at step 1 (waiting for her character data) and nothing asked for it. A remote
-// player's task still before CreateCharacterStep is one to ask the data for.
-bool WaitsForMemberData(s32 kind, s32 step);
+// player's task still before CreateCharacterStep is one to ask the data for, and so is one in that
+// step without the mark (`flags` bit 0) that the data is there.
+bool WaitsForMemberData(s32 kind, s32 step, u8 flags);
 s32 RemoteTaskKind(bool hosting);
 // SessionManager +0x118: set by the game's kick-all (0x0178D7F8, the ForceSummonSuccess handler);
 // while it is set the host kicks every joiner on arrival (0x01ED121E, reason 0xff000019) until the

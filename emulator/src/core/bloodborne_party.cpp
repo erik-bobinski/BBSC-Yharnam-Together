@@ -430,9 +430,10 @@ bool LampRestsEnabled(const char* setting) {
     return setting != nullptr && std::string_view{setting} == "1";
 }
 
-bool WaitsForMemberData(s32 kind, s32 step) {
+bool WaitsForMemberData(s32 kind, s32 step, u8 flags) {
+    const bool unmarked = step == CreateCharacterStep && (flags & 1) == 0;
     return (kind == RemoteHostTask || kind == RemoteGuestTask) && step >= 0 &&
-           step < CreateCharacterStep;
+           (step < CreateCharacterStep || unmarked);
 }
 
 bool ShouldRecreateAfterTrip(s32 kind, s32 step) {
@@ -738,8 +739,10 @@ bool RebuildsFromSave(const SavedJoinTask& saved) {
 }
 
 bool RebuiltTaskWaits(const SavedJoinTask* saved, s32 kind) {
-    return saved && !RebuildsFromSave(*saved) &&
-           (kind == RemoteHostTask || kind == RemoteGuestTask);
+    if (!saved) {
+        return kind == RemoteGuestTask;
+    }
+    return !RebuildsFromSave(*saved) && (kind == RemoteHostTask || kind == RemoteGuestTask);
 }
 
 bool TakenOverSyncStalled(bool took_over, s32 matching_state, s32 sync_state) {
