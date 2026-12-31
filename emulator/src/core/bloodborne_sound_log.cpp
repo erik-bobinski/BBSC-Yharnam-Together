@@ -46,11 +46,15 @@ constexpr u64 SoundMuteOffset = 0x00DE2460;
 constexpr std::array<u8, 13> SoundMute{0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53,
                                        0x41, 0x89, 0xF6, 0x48, 0x89, 0xFB};
 
-// EventI's own stop: (event, bool at once, bool tell the game). start uses it, untold, for an event
-// that is to begin again.
-constexpr u64 SoundStopOffset = 0x00DDCD90;
-constexpr std::array<u8, 12> SoundStop{0x55, 0x48, 0x89, 0xE5, 0x53, 0x50,
-                                       0x48, 0x89, 0xFB, 0x48, 0x8B, 0x8B};
+// EventI::setPaused (slot 23): (event, bool), the bit SoundHeld of its state.
+constexpr u64 SoundHoldOffset = 0x00DE22B0;
+constexpr std::array<u8, 15> SoundHold{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56,
+                                       0x41, 0x54, 0x53, 0x48, 0x83, 0xEC, 0x20};
+constexpr u32 SoundHeld = 0x2000;
+// In the game's sound manager's round (0x02800E30, once a frame on the game's thread, after the sound
+// update): every sound has had its turn. mov rdi, [rbx + 0x600].
+constexpr u64 SoundRoundEndOffset = 0x02801248;
+constexpr std::array<u8, 7> SoundRoundEnd{0x48, 0x8B, 0xBB, 0x00, 0x06, 0x00, 0x00};
 
 // FMOD_EVENT_INFO, of which the length is asked: -1 is a sound without an end.
 struct SoundInfoResult {
@@ -60,7 +64,6 @@ struct SoundInfoResult {
     s32 other[13]{};
 };
 static_assert(sizeof(SoundInfoResult) == 0x40);
-constexpr s32 Endless = -1;
 constexpr u64 SoundStateOffset = 0x98; // of an event
 constexpr u32 SoundPlaying = 0x1000;
 constexpr u64 SoundPlaceOffset = 0x12C; // three floats
@@ -74,12 +77,11 @@ std::deque<StartedSound> sounds;
 u64 sound_info = 0;
 u64 sound_type = 0;
 u64 sound_mute = 0; // 0: not this game's, every sound is heard
-u64 sound_start = 0;
-u64 sound_stop = 0; // 0: loops begin when the game starts them
 MenuSoundOnce menu_sounds;
 ContactSoundOnce contact_sounds;
 bool contact_sounds_once = true;
-LoopsTogether loops;
+SoundsOnTheStep on_the_step;
+u64 sound_hold = 0; // 0: a sound is heard as soon as the game lets it go
 std::unordered_set<u64> muted; // the events silenced so: the game uses them again
 
 using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
@@ -96,7 +98,7 @@ bool IsSound(u64 event) {
     if (definition == 0) {
         return true; // getInfo and start look for that themselves
     }
-    if (!HasMemoryAccess(definition, sizeof(u64), MemoryProt::CpuRead)) {
+    if (!HasMemoryAccess(definition, 0x30, MemoryProt::CpuRead)) {
         return false;
     }
     const u64 parent = ReadValue<u64>(definition, 0);
@@ -119,25 +121,7 @@ s32 SoundLength(u64 event) {
                : 0;
 }
 
-// The game's thread, inside its own start of another event. True: it plays from its beginning.
-bool BeginAgain(u64 event, const std::string& name) {
-    const char* now = nullptr;
-    if (!Plays(event) ||
-        reinterpret_cast<GetInfo>(sound_info)(event, nullptr, &now, nullptr) != 0 ||
-        now == nullptr || !HasMemoryAccess(reinterpret_cast<u64>(now), 1, MemoryProt::CpuRead) ||
-        std::string_view{now, strnlen(now, MostName)} != name) {
-        return false; // over by now, or its place in memory is another sound's
-    }
-    return reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool, bool)>(sound_stop)(event, true,
-                                                                              false) == 0 &&
-           reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64)>(sound_start)(event) == 0;
-}
-
 void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
-    static thread_local bool beginning_again = false;
-    if (beginning_again) {
-        return; // BeginAgain's own start
-    }
     StartedSound sound{.ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now().time_since_epoch())
                                  .count(),
@@ -160,9 +144,11 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
         const char* path = std::getenv("BB_SOUND_LOG");
         return path != nullptr && *path != '\0' ? std::fopen(path, "w") : nullptr;
     }();
-    const s32 length = gone || (sound_stop == 0 && file == nullptr) ? 0 : SoundLength(sound.event);
-    std::unique_lock lock{sounds_mutex};
-    std::vector<u64> again;
+    const s32 length = gone || file == nullptr ? 0 : SoundLength(sound.event);
+    std::scoped_lock lock{sounds_mutex};
+    if (sound_hold != 0 && !gone) {
+        on_the_step.Started(sound.event);
+    }
     if (sound_mute != 0 && !gone) {
         const auto set_mute = reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool)>(sound_mute);
         const s64 now_us = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -176,30 +162,16 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
             set_mute(sound.event, false);
         }
     }
-    if (sound_stop != 0 && length == Endless) {
-        again = loops.With(sound.name, sound.event,
-                           std::chrono::duration_cast<std::chrono::microseconds>(
-                               std::chrono::steady_clock::now().time_since_epoch())
-                               .count());
-    }
-    if (!again.empty()) {
-        lock.unlock(); // the game's sound code runs, and the bug report's thread may wait
-        beginning_again = true;
-        sound.again = std::ranges::count_if(
-            again, [&sound](u64 event) { return BeginAgain(event, sound.name); });
-        beginning_again = false;
-        lock.lock();
-    }
     if (file != nullptr) {
         std::array<float, 3> at{};
         if (!gone) {
             std::memcpy(at.data(), reinterpret_cast<const void*>(sound.event + SoundPlaceOffset),
                         sizeof(at));
         }
-        std::fprintf(file, "%lld %#llx %s%s length %d at %.2f %.2f %.2f again %zu\n",
+        std::fprintf(file, "%lld %#llx %s%s length %d at %.2f %.2f %.2f\n",
                      static_cast<long long>(sound.ms),
                      static_cast<unsigned long long>(sound.event), sound.name.c_str(),
-                     sound.silent ? " silent" : "", length, at[0], at[1], at[2], sound.again);
+                     sound.silent ? " silent" : "", length, at[0], at[1], at[2]);
         std::fflush(file);
     }
     sounds.push_back(std::move(sound));
@@ -215,11 +187,47 @@ constexpr std::array<u8, 17> SoundUpdate{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x4
                                          0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xEC, 0x18};
 SoundSteps sound_steps;
 
+s64 NowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 // True: no update this frame, and the game hears that it went well (0).
 bool PS4_SYSV_ABI SkipSoundUpdate(u64, const GuestRegisterSnapshot*) {
-    return !sound_steps.Runs(std::chrono::duration_cast<std::chrono::microseconds>(
-                                 std::chrono::steady_clock::now().time_since_epoch())
-                                 .count());
+    if (!sound_steps.Runs(NowUs())) {
+        return true;
+    }
+    std::scoped_lock lock{sounds_mutex};
+    on_the_step.Stepped();
+    return false;
+}
+
+thread_local bool letting_go = false;
+
+// True: the sound stays held for now, and the game hears that it went well (0).
+bool PS4_SYSV_ABI HoldToTheStep(u64, const GuestRegisterSnapshot* registers) {
+    if (letting_go) {
+        return false;
+    }
+    std::scoped_lock lock{sounds_mutex};
+    return on_the_step.Waits(registers->rdi, (registers->rsi & 0xFF) != 0, NowUs());
+}
+
+void PS4_SYSV_ABI LetSoundsGo(u64, const GuestRegisterSnapshot*) {
+    std::vector<u64> events;
+    {
+        std::scoped_lock lock{sounds_mutex};
+        events = on_the_step.LetGo(NowUs());
+    }
+    letting_go = true;
+    for (const u64 event : events) {
+        // Not one that the game stopped meanwhile, or whose memory it uses for something else.
+        if (Plays(event) && (ReadValue<u32>(event, SoundStateOffset) & SoundHeld) != 0) {
+            reinterpret_cast<s32 PS4_SYSV_ABI (*)(u64, bool)>(sound_hold)(event, false);
+        }
+    }
+    letting_go = false;
 }
 
 } // namespace
@@ -241,6 +249,31 @@ void InstallSoundSteps(u64 base, u64 image_size) {
         return;
     }
     coop_features.On("sound steps");
+    InstallSoundsOnTheStep(base, image_size);
+}
+
+void InstallSoundsOnTheStep(u64 base, u64 image_size) {
+    const char* setting = std::getenv("BB_SOUNDS_ON_STEP"); // 0: heard as soon as the game says so
+    if (setting != nullptr && *setting == '0') {
+        LOG_INFO(Debug, "Bloodborne sounds are heard at once (BB_SOUNDS_ON_STEP=0)");
+        return;
+    }
+    // The round's end first: without it nothing would let a waiting sound go.
+    const auto hook = [&]<size_t Size>(u64 offset, const std::array<u8, Size>& bytes, auto to) {
+        const bool done = offset + bytes.size() <= image_size &&
+                          InstallCoopHook(reinterpret_cast<void*>(base + offset), bytes, 0, to);
+        if (!done) {
+            LOG_ERROR(Debug, "Bloodborne sound hook at {:#x} unavailable; sounds started together "
+                             "may be hollow above 30 FPS", offset);
+            coop_features.Skipped("sounds on the step", SiteFailure(base, image_size, offset));
+        }
+        return done;
+    };
+    if (hook(SoundRoundEndOffset, SoundRoundEnd, GuestCodeHook{LetSoundsGo}) &&
+        hook(SoundHoldOffset, SoundHold, GuestFunctionOverride{HoldToTheStep})) {
+        sound_hold = base + SoundHoldOffset;
+        coop_features.On("sounds on the step");
+    }
 }
 
 void InstallSoundLog(u64 base, u64 image_size) {
@@ -263,14 +296,6 @@ void InstallSoundLog(u64 base, u64 image_size) {
     if (const char* setting = std::getenv("BB_CONTACT_SOUND_ONCE"); // 0: as the game starts them
         setting != nullptr && *setting == '0') {
         contact_sounds_once = false;
-    }
-    sound_start = base + SoundStartOffset;
-    if (const char* setting = std::getenv("BB_LOOPS_TOGETHER"); // 0: as the game starts them
-        (setting == nullptr || *setting != '0') &&
-        SoundStopOffset + SoundStop.size() <= image_size &&
-        std::ranges::equal(SoundStop, std::span{reinterpret_cast<const u8*>(base + SoundStopOffset),
-                                                SoundStop.size()})) {
-        sound_stop = base + SoundStopOffset;
     }
     if (!InstallCoopHook(reinterpret_cast<void*>(base + SoundStartOffset), SoundStart, 0,
                          NoteSoundStart)) {

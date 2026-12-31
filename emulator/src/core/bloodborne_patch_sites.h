@@ -115,6 +115,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"co-op camera", false},
     {"sound log", false},
     {"sound steps", false},
+    {"sounds on the step", false},
     {"remote turn", false},
     {"step up", false},
     {"parry", false},
@@ -541,12 +542,15 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 57 41 56 53 48 83 EC 28"},
     {"sound update", "sound steps", CoopSiteKind::Hook, 0x00D1E250,
      "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC 18"},
+    // A new sound waits for the sound step: EventI::setPaused, and the end of the sound manager's round.
+    {"sound hold", "sounds on the step", CoopSiteKind::Hook, 0x00DE22B0,
+     "55 48 89 E5 41 57 41 56 41 54 53 48 83 EC 20"},
+    {"sound round end", "sounds on the step", CoopSiteKind::Hook, 0x02801248,
+     "48 8B BB 00 06 00 00"},
     {"sound info", "sound log", CoopSiteKind::Call, 0x00DDBA30,
      "55 48 89 E5 41 57 41 56 41 55 41 54 53"},
     {"sound mute", "sound log", CoopSiteKind::Call, 0x00DE2460,
      "55 48 89 E5 41 56 53 41 89 F6 48 89 FB"},
-    {"sound stop", "sound log", CoopSiteKind::Call, 0x00DDCD90,
-     "55 48 89 E5 53 50 48 89 FB 48 8B 8B"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
     // A character's move for the frame, before it is set down on the ground.
