@@ -27,7 +27,9 @@ namespace Core::Bloodborne {
 
 namespace {
 
-// EventI::start (slot 2 of its vtable, 0x052D9500): push rbp; mov rbp, rsp; push r15; push r14;
+// EventI's vtable: what every event begins with.
+constexpr u64 SoundTypeOffset = 0x052D9500;
+// EventI::start (slot 2 of that table): push rbp; mov rbp, rsp; push r15; push r14;
 // push rbx; sub rsp, 0x28. The event is in rdi.
 constexpr u64 SoundStartOffset = 0x00DDCA00;
 constexpr std::array<u8, 13> SoundStart{0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41,
@@ -62,6 +64,7 @@ constexpr s32 Endless = -1;
 constexpr u64 SoundStateOffset = 0x98; // of an event
 constexpr u32 SoundPlaying = 0x1000;
 constexpr u64 SoundPlaceOffset = 0x12C; // three floats
+constexpr u64 SoundDefinitionOffset = 0xF8;
 
 constexpr size_t MostSounds = 4096; // a minute and more of a fight
 constexpr size_t MostName = 64;
@@ -69,6 +72,7 @@ constexpr size_t MostName = 64;
 std::mutex sounds_mutex;
 std::deque<StartedSound> sounds;
 u64 sound_info = 0;
+u64 sound_type = 0;
 u64 sound_mute = 0; // 0: not this game's, every sound is heard
 u64 sound_start = 0;
 u64 sound_stop = 0; // 0: loops begin when the game starts them
@@ -80,9 +84,28 @@ std::unordered_set<u64> muted; // the events silenced so: the game uses them aga
 
 using GetInfo = s32 PS4_SYSV_ABI (*)(u64, s32*, const char**, void*);
 
+// Whether an event kept from a moment ago is one still. As an area loads the game frees events and
+// uses their memory again: on 2026-12-30 a guest's game crashed in getInfo a second after a trip,
+// at an address of 0xFF bytes that also passed for "plays".
+bool IsSound(u64 event) {
+    if (!HasMemoryAccess(event, 0x1A0, MemoryProt::CpuRead) ||
+        ReadValue<u64>(event, 0) != sound_type) {
+        return false;
+    }
+    const u64 definition = ReadValue<u64>(event, SoundDefinitionOffset);
+    if (definition == 0) {
+        return true; // getInfo and start look for that themselves
+    }
+    if (!HasMemoryAccess(definition, sizeof(u64), MemoryProt::CpuRead)) {
+        return false;
+    }
+    const u64 parent = ReadValue<u64>(definition, 0);
+    return parent == 0 || HasMemoryAccess(parent, 0x100, MemoryProt::CpuRead);
+}
+
 bool Plays(u64 event) {
     u32 state = 0;
-    if (!HasMemoryAccess(event, 0x1A0, MemoryProt::CpuRead)) {
+    if (!IsSound(event)) {
         return false;
     }
     std::memcpy(&state, reinterpret_cast<const void*>(event + SoundStateOffset), sizeof(state));
@@ -124,7 +147,7 @@ void PS4_SYSV_ABI NoteSoundStart(u64, const GuestRegisterSnapshot* registers) {
     bool gone = true;
     // An event that is gone has no definition (+0xF8): start refuses it, so there is no name to
     // ask.
-    if (HasMemoryAccess(sound.event, 0x1A0, MemoryProt::CpuRead) &&
+    if (IsSound(sound.event) &&
         reinterpret_cast<GetInfo>(sound_info)(sound.event, &index, &name, nullptr) == 0 &&
         name != nullptr && HasMemoryAccess(reinterpret_cast<u64>(name), 1, MemoryProt::CpuRead)) {
         sound.name.assign(name, strnlen(name, MostName));
@@ -229,6 +252,7 @@ void InstallSoundLog(u64 base, u64 image_size) {
         return;
     }
     sound_info = base + SoundInfoOffset;
+    sound_type = base + SoundTypeOffset;
     if (const char* setting = std::getenv("BB_MENU_SOUND_ONCE"); // 0: as the game starts them
         (setting == nullptr || *setting != '0') &&
         SoundMuteOffset + SoundMute.size() <= image_size &&
