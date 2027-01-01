@@ -377,6 +377,57 @@ bool KeptChangeYieldsToTeam(s32 flag, std::optional<s64> kept_ms, s64 now_ms,
 // does everything without teams (the old party's shared progression).
 bool KeptChangeStaysWithTeam(s32 flag, bool team_mode, bool plays_in_team);
 
+// When a guest's kept session changes go into its world, and when each is done with. A guest whose
+// game had crashed came back without what it had done last: its own save loaded, got the 44 kept
+// changes and the list was emptied; ten seconds later the join's reload read the same save from the
+// disk again, without them (2026-12-30: the first free weapon and gun could be taken a second time).
+// So a save that plays in a team keeps what its own load set until the join's reload has it too.
+class KeptChangesUse {
+public:
+    enum class When {
+        Home,       // its own world, in no session
+        JoinReload, // a load in the session, not a trip's: the save's flags are back
+        TripLoad,   // a trip loads its own world; the arrival sets them once more
+        Arrival,
+    };
+    bool Sets(s32 flag, When when) const {
+        switch (when) {
+        case When::Home:
+            return !set_at_home.contains(flag);
+        case When::JoinReload:
+            return set_at_home.contains(flag);
+        default:
+            return true;
+        }
+    }
+    // `flag` is as the list has it now. True: done, it leaves the list.
+    bool Done(s32 flag, When when, bool plays_in_team) {
+        switch (when) {
+        case When::Home:
+            if (plays_in_team) {
+                set_at_home.insert(flag);
+            }
+            return !plays_in_team;
+        case When::TripLoad:
+            return false;
+        default:
+            set_at_home.erase(flag);
+            return true;
+        }
+    }
+    // The session changed it again: a new entry of the list.
+    void Changed(s32 flag) {
+        set_at_home.erase(flag);
+    }
+    // Its own world loads again and no join came between: the world has these since the last load.
+    std::set<s32> NoJoinCame() {
+        return std::exchange(set_at_home, {});
+    }
+
+private:
+    std::set<s32> set_at_home;
+};
+
 // Phase 6: the team join without signs or a bell (docs/native-netcode/session.md, "Team join").
 // The team's host opens its game session itself (NetSync CreateSession) once it stands in its
 // world, and sends the session's join data (the game's own: what a summon sends its guest) to the
@@ -400,9 +451,22 @@ public:
         s64 now_ms = 0;
     };
     Action Tick(const Frame& frame);
+    // The host's game ends its session as its world goes away: whether that is to be said now. Tick
+    // says it only once the player stands in a world again, and until then the guests' games try to
+    // join a session that is gone. 2026-12-30: after the ending the host's next playthrough loaded
+    // 10 s behind the guest's, whose game tried 25 times and told of a lost connection.
+    bool EndsNow() {
+        if (!published) {
+            return false;
+        }
+        published = false;
+        ending = true;
+        return true;
+    }
 
 private:
     bool published = false;         // the host said its open session
+    bool ending = false;            // said as ended, while the game still counts as hosting
     std::optional<s64> alone_since; // a guest alone in its session since
 };
 

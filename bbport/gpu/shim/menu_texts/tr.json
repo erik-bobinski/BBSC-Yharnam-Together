@@ -484,7 +484,7 @@
  "Ask to join": "Katılmak iste",
  " of ": " / ",
  "Team settings": "Takım ayarları",
- "In a team its leader chooses these for everyone.": "Bir takımda bunları herkes için lider seçer.",
+ "You're not in a co-op team. The game's normal settings are used.": "Bir co-op takımında değilsiniz. Oyunun normal ayarları geçerlidir.",
  "Your choice is the whole team's.": "Seçimin tüm takım için geçerli.",
  "The leader chooses these for the team.": "Bunları takım için lider seçer.",
  "Joining": "Katılım",
@@ -584,5 +584,9 @@
  "In a team": "Bir takımda",
  "Section": "Bölüm",
  "Saves your progress and closes the game": "İlerlemeni kaydeder ve oyunu kapatır",
- "Closes the game": "Oyunu kapatır"
+ "Closes the game": "Oyunu kapatır",
+ "Boss HP": "Boss HP'si",
+ "Same as enemies": "Düşmanlarla aynı",
+ "your team now:": "takımınız şu an:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Bossların kendi HP'si, oyununkinin katı: oyunun, DLC'nin ve kadeh zindanlarının tüm bossları, başka hiçbir düşman değil."
 }

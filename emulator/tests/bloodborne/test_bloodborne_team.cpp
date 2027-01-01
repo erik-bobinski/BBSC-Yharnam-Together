@@ -682,6 +682,21 @@ TEST(TeamJoin, TheHostSaysItsSessionOnceAndThatItClosed) {
     EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
 }
 
+// 2026-12-30, into the next playthrough: the guest's world was up 10 s before the host's, and its
+// game tried to join the session that had ended with the ending.
+TEST(TeamJoin, ASessionThatEndsWithTheHostsWorldIsSaidAtOnce) {
+    TeamJoin join;
+    EXPECT_FALSE(join.EndsNow()) << "none was open";
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
+    EXPECT_TRUE(join.EndsNow());
+    EXPECT_FALSE(join.EndsNow()) << "once";
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::None)
+        << "the game takes a moment to stop hosting: not open again";
+    EXPECT_EQ(join.Tick(HostFrame(0, false)), TeamJoin::Action::None) << "said already";
+    EXPECT_EQ(join.Tick(HostFrame(0, true)), TeamJoin::Action::CreateSession);
+    EXPECT_EQ(join.Tick(HostFrame(MatchingStateHosting, false)), TeamJoin::Action::Publish);
+}
+
 TEST(TeamJoin, AGuestJoinsTheHostsSessionWhenReadyAndAlone) {
     TeamJoin join;
     EXPECT_EQ(join.Tick(GuestFrame(0, true, false)), TeamJoin::Action::None);
@@ -1716,4 +1731,39 @@ TEST(TeamMenuSounds, OneAFrameAPressOverAMoveNoneLate) {
     sounds.Ask(MenuSound::Confirm, 5'000);
     sounds.Ask(MenuSound::Move, 5'000 + MenuSounds::LateMs + 1);
     EXPECT_EQ(sounds.Take(5'000 + MenuSounds::LateMs + 2), MenuSound::Move);
+}
+
+// 2026-12-30: a guest's game crashed right after it had taken its first weapon; back in the team it
+// could take a second one.
+TEST(BloodborneKeptChanges, WhatACrashedGuestDidLastOutlivesTheJoinsReload) {
+    using When = KeptChangesUse::When;
+    constexpr s32 Weapon = 12101020;
+    constexpr s32 Later = 12101021;
+    KeptChangesUse use;
+    // Its own save loads, in a team: set, and still in the list.
+    EXPECT_TRUE(use.Sets(Weapon, When::Home));
+    EXPECT_FALSE(use.Done(Weapon, When::Home, true));
+    EXPECT_FALSE(use.Sets(Weapon, When::Home)) << "the pass a few seconds after: once is enough";
+    // The join's reload reads the save again: the ones set at home, once more, then done.
+    EXPECT_TRUE(use.Sets(Weapon, When::JoinReload));
+    EXPECT_FALSE(use.Sets(Later, When::JoinReload)) << "kept in this session: no reload took it";
+    EXPECT_TRUE(use.Done(Weapon, When::JoinReload, true));
+    EXPECT_FALSE(use.Sets(Weapon, When::JoinReload)) << "a later load in the session: nothing";
+    // Trips as before: at the load kept, at the arrival done.
+    EXPECT_TRUE(use.Sets(Later, When::TripLoad));
+    EXPECT_FALSE(use.Done(Later, When::TripLoad, true));
+    EXPECT_TRUE(use.Sets(Later, When::Arrival));
+    EXPECT_TRUE(use.Done(Later, When::Arrival, true));
+}
+
+TEST(BloodborneKeptChanges, AtHomeWithoutAJoinTheyAreDoneAsBefore) {
+    using When = KeptChangesUse::When;
+    KeptChangesUse use;
+    EXPECT_TRUE(use.Done(1, When::Home, false)) << "a save that plays alone";
+    EXPECT_FALSE(use.Done(2, When::Home, true));
+    EXPECT_FALSE(use.Done(3, When::Home, true));
+    use.Changed(3); // the session did something else with it since
+    EXPECT_EQ(use.NoJoinCame(), std::set<s32>{2}) << "its own world loads again: it has flag 2";
+    EXPECT_TRUE(use.NoJoinCame().empty());
+    EXPECT_TRUE(use.Sets(2, When::Home));
 }

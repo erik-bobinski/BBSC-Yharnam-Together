@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <string_view>
@@ -8,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "core/bloodborne_boss_rows.h"
 #include "core/bloodborne_party.h"
 
 using namespace Core::Bloodborne;
@@ -183,6 +185,114 @@ TEST(BloodborneHarderEnemies, RefusesOtherTablesAndBrokenRows) {
     const u64 outside = npc.size();
     std::memcpy(npc.data() + 0x48, &outside, sizeof(outside));
     EXPECT_EQ(MakeNpcParamHarder(npc, HarderEnemies{3.0f, 1.5f, 3.0f}), 0u);
+}
+
+// The bosses' own HP rate: every boss row and no other enemy's (IsBossRow).
+TEST(BloodborneBossHp, OnlyBossRowsTakeIt) {
+    constexpr std::size_t RowSize = 0x184;
+    // An ordinary enemy, the Celestial Emissary (its row is an ordinary enemy's in a chalice),
+    // Gascoigne, a hanging Amygdala of Yahar'gul (npcType 1, but no boss), a chalice's third layer.
+    const auto table = [] {
+        auto param = MakeParam("NPC_PARAM_ST", RowSize, {100000, 250080, 271000, 514000, 210501006});
+        for (std::size_t row = 0; row < 5; ++row) {
+            Set<u32>(param, row, RowSize, NpcHpOffset, 1000);
+        }
+        return param;
+    };
+    const HarderEnemies harder{2.0f, 1.5f, 2.0f, 6.0f};
+    auto story = table();
+    EXPECT_EQ(MakeNpcParamHarder(story, harder), 5u);
+    EXPECT_EQ(Get<u32>(story, 0, RowSize, NpcHpOffset), 2000u);
+    EXPECT_EQ(Get<u32>(story, 1, RowSize, NpcHpOffset), 6000u);
+    EXPECT_EQ(Get<u32>(story, 2, RowSize, NpcHpOffset), 6000u);
+    EXPECT_EQ(Get<u32>(story, 3, RowSize, NpcHpOffset), 2000u);
+    EXPECT_EQ(Get<u32>(story, 4, RowSize, NpcHpOffset), 6000u);
+    EXPECT_EQ(Get<s16>(story, 2, RowSize, NpcPoiseOffset), 100) << "poise is every enemy's";
+    auto chalice = table();
+    MakeNpcParamHarder(chalice, harder, true);
+    EXPECT_EQ(Get<u32>(chalice, 1, RowSize, NpcHpOffset), 2000u);
+    EXPECT_EQ(Get<u32>(chalice, 4, RowSize, NpcHpOffset), 6000u);
+    auto same = table();
+    MakeNpcParamHarder(same, HarderEnemies{2.0f, 1.5f, 2.0f});
+    EXPECT_EQ(Get<u32>(same, 2, RowSize, NpcHpOffset), 2000u) << "0: as every enemy's";
+}
+
+TEST(BloodborneBossHp, TheListsAreInOrder) {
+    EXPECT_TRUE(std::ranges::is_sorted(StoryBossRows)); // searched by halves
+    EXPECT_TRUE(std::ranges::is_sorted(ChaliceBossRows));
+    EXPECT_TRUE(std::ranges::is_sorted(HumanBossRows));
+    // The ones npcType misses: the Emissary grown, the Wet Nurse, Micolash, a Living Failure.
+    for (const s32 row : {257010, 551000, 6380, 403020}) {
+        EXPECT_TRUE(IsBossRow(row, false)) << row;
+    }
+    for (const s32 row : {250081, 514030, 6520, 0}) { // its helpers, an Amygdala, Brador
+        EXPECT_FALSE(IsBossRow(row, false)) << row;
+    }
+    EXPECT_TRUE(InChalice(0x1D34151F));
+    EXPECT_FALSE(InChalice(0x18010000));
+    EXPECT_TRUE(HasHumanBosses(0x1A000000));
+    EXPECT_FALSE(HasHumanBosses(0x24000000));
+}
+
+// Rig 2026-12-31: Brador's row has no HP (the game makes a human's from its level), so the table's
+// rate is never in his copy; taking it out as he loaded left 1853 on the guest, 2782 on the host.
+TEST(BloodborneHarderEnemies, ARowSaysWhetherTheTableHasItsHp) {
+    constexpr std::size_t RowSize = 0x184;
+    auto param = MakeParam("NPC_PARAM_ST", RowSize, {6520, 271000});
+    Set<u32>(param, 1, RowSize, NpcHpOffset, 1440);
+    const std::vector<u8> own = param;
+    MakeNpcParamHarder(param, HarderEnemies{3.0f, 1.5f, 3.0f});
+    constexpr u64 At = 0x1180000000;
+    const auto address = [&](std::size_t row) {
+        u64 data = 0;
+        std::memcpy(&data, param.data() + 0x40 + row * 24 + 8, sizeof(data));
+        return At + data;
+    };
+    const LoadedNpcRows rows{At, param, own};
+    ASSERT_TRUE(rows.At(address(0)) && rows.At(address(1)));
+    EXPECT_EQ(rows.At(address(0))->id, 6520);
+    EXPECT_EQ(rows.At(address(0))->own_hp, 0u);
+    EXPECT_EQ(rows.At(address(1))->id, 271000);
+    EXPECT_EQ(rows.At(address(1))->own_hp, 1440u) << "the game's own, not the scaled one";
+    EXPECT_FALSE(rows.At(address(1) + 4)) << "not a row's start";
+    EXPECT_FALSE(rows.At(0x1000));
+    const LoadedNpcRows never_scaled{At, param, {}};
+    EXPECT_EQ(never_scaled.At(address(1))->own_hp, 4320u);
+}
+
+// A copy that was there before the rate ends with the HP of one made after it, however often the
+// rate changed (rig 2026-12-31: 344 on one side, 359 on the other).
+TEST(BloodborneHarderEnemies, ALoadedCopyGetsTheTablesOwnNumber) {
+    for (const u32 own : {23u, 70u, 211u, 5367u, 14081u}) {
+        s32 base = static_cast<s32>(own);
+        float rate = 1.0f;
+        for (const float next : {1.75f, 1.0f, 1.75f, 2.5f, 1.0f, 1.75f, 4.5f, 1.75f}) {
+            const auto [before, after] = LoadedHpRates(own, base, rate, next);
+            const auto hp = RescaleLoadedHp(base, base, base, base, before, after);
+            ASSERT_TRUE(hp);
+            base = hp->base;
+            rate = next;
+            EXPECT_EQ(static_cast<u32>(base), HarderEnemyHp(own, rate)) << own << " x" << next;
+            EXPECT_EQ(hp->max, base);
+        }
+    }
+    // A base that is not the table's (another patch, another version): by the rates, as before.
+    EXPECT_EQ(LoadedHpRates(70, 88, 1.0f, 1.5f), std::pair(1.0f, 1.5f));
+    EXPECT_EQ(LoadedHpRates(0, 88, 1.0f, 1.5f), std::pair(1.0f, 1.5f));
+}
+
+// Micolash and the chalices' hunters take the rate copy by copy.
+TEST(BloodborneBossHp, AHumanBossIsScaledOnce) {
+    HumanBossHp kept;
+    EXPECT_EQ(kept.RateOf(7, 0x1000, 5250), 1.0f);
+    kept.Wrote(7, 0x1000, 15750, 3.0f);
+    EXPECT_EQ(kept.RateOf(7, 0x1000, 15750), 3.0f);
+    EXPECT_EQ(kept.RateOf(7, 0x1000, 5250), 1.0f) << "the game made its HP again";
+    EXPECT_EQ(kept.RateOf(7, 0x2000, 15750), 1.0f) << "another copy";
+    EXPECT_EQ(kept.RateOf(8, 0x1000, 15750), 1.0f);
+    const std::array<u32, 1> others{8};
+    kept.Keep(others);
+    EXPECT_EQ(kept.RateOf(7, 0x1000, 15750), 1.0f) << "gone from the world";
 }
 
 // Two row entries may share one row's data; it is scaled once.

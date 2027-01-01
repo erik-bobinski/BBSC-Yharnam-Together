@@ -98,6 +98,9 @@ void runtime_thread_keys_cleanup(void);
 /* Windows: the host priority a guest thread of this guest priority runs at (env: the value of
  * BB_THREAD_PRIORITY). Elsewhere 0. */
 int runtime_thread_host_priority(int guest_prio, const char *env);
+/* The floating point mode (MXCSR) of the game's threads, as on the PS4: `env` is BB_GUEST_FLOAT. */
+uint32_t runtime_guest_float_mode(const char *env);
+void runtime_set_guest_float_mode(void); /* on this thread */
 /* Guest-visible errno values are FreeBSD's. */
 int32_t runtime_guest_errno(int host_errno);
 void *runtime_low_map(size_t size, int prot);

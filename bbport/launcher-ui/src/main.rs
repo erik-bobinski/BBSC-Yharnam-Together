@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod field;
+mod fit;
 mod link;
 mod night;
 mod scroll;
@@ -98,7 +99,7 @@ fn open(attach: bool, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, extent, cx))),
         titlebar: Some(TitlebarOptions { title: Some(TITLE.into()), appears_transparent: true, ..Default::default() }),
-        window_min_size: Some(size(px(1040.), px(640.)).min(&extent)),
+        window_min_size: Some(fit::smallest().min(&extent)),
         app_id: Some("syans-better-co-op".into()),
         ..Default::default()
     };

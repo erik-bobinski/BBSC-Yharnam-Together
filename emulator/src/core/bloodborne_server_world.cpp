@@ -285,6 +285,7 @@ std::atomic<bool> in_team{false};
 std::atomic<float> team_enemy_hp{0.0f};
 std::atomic<float> team_enemy_damage{0.0f};
 std::atomic<float> team_enemy_poise{0.0f};
+std::atomic<float> team_boss_hp{0.0f}; // the bosses' own HP rate, 0: as every enemy's
 // The team's rot for this player, as the server last had it (a game that came back takes it).
 std::mutex kept_rot_mutex;
 std::optional<std::vector<u32>> kept_rot;
@@ -328,18 +329,21 @@ void NoteTeamRules(const bbcoop::LobbyState& state, const std::string& me) {
                           .travel_vote = r.travel_vote(),
                           .enemy_scaling = r.enemy_scaling(),
                           .boss_tempo = BossTempoOf(r.boss_tempo()),
-                          .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise()),
+                          .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise(),
+                                                  r.boss_hp()),
                           .friendly_fire = r.friendly_fire()};
     const u8 bits = RulesBits(rules);
     const bool was_in = in_team.exchange(team);
     const bool strength_changed = team_enemy_hp.exchange(r.enemy_hp()) != r.enemy_hp() |
                                   team_enemy_damage.exchange(r.enemy_damage()) != r.enemy_damage() |
-                                  team_enemy_poise.exchange(r.enemy_poise()) != r.enemy_poise();
+                                  team_enemy_poise.exchange(r.enemy_poise()) != r.enemy_poise() |
+                                  team_boss_hp.exchange(r.boss_hp()) != r.boss_hp();
     if (team && (team_rules_bits.exchange(bits) != bits || strength_changed || !was_in)) {
         LOG_NOTICE(Debug, "Co-op host rules: the team's rules are {}; enemies {} {}",
                    HostRulesText(rules), rules.enemy_scaling ? "auto" : "fixed",
-                   rules.enemies ? fmt::format("{:g},{:g},{:g}", rules.enemies->hp,
-                                               rules.enemies->damage, rules.enemies->poise)
+                   rules.enemies ? fmt::format("{:g},{:g},{:g} (bosses' HP {:g})", rules.enemies->hp,
+                                               rules.enemies->damage, rules.enemies->poise,
+                                               rules.enemies->BossHp())
                                  : std::string{"standard"});
     }
     // Kaniel 2026-11-11: a team this player just made (alone in it, not started) takes the joining,
@@ -393,8 +397,8 @@ void NoteTeamRules(const bbcoop::LobbyState& state, const std::string& me) {
 }
 
 // Kaniel 2026-11-11: the launcher sets no party rules any more: the team screen is the one place
-// for them. This player's own rules (the team it makes starts with them, and it plays by them out
-// of a team): the ones it set on the team screen, kept in the user folder for the next start
+// for them. This player's own rules (the team it makes starts with them; out of a team they do
+// nothing, RulesOutOfATeam): the ones it set on the team screen, kept in the user folder for the next start
 // (OwnRulesAtStart: the dev settings' go over the kept ones); none until it sets any (the team it
 // makes takes the server's default).
 std::mutex own_rules_mutex;
@@ -465,6 +469,7 @@ bbcoop::TeamRules TeamRulesOf(const HostRules& rules) {
         r.set_enemy_hp(rules.enemies->hp);
         r.set_enemy_damage(rules.enemies->damage);
         r.set_enemy_poise(rules.enemies->poise);
+        r.set_boss_hp(rules.enemies->boss_hp);
     }
     return r;
 }
@@ -1692,7 +1697,17 @@ bool HoldTitleLoadForTeam(u32 slot, bool fresh) {
             team_world_default_sent = false;
             // The team screen names this save's character, not the last one played (never a
             // stale name in the world's hunters list either).
-            lobby_name = fresh ? std::string{} : ReadCharacterName(static_cast<int>(slot));
+            // A new character comes here from its creation: the game holds the name just typed. No
+            // name leaves the one of the sign-in standing, an older character's (2026-12-30: a new
+            // hunter stood there under the last one's name, a friend's as "Hunter"). A save this
+            // build has not played yet has its name in the game's own list of saves only.
+            lobby_name = fresh ? OwnCharacterName() : SavedCharacterName(slot);
+            if (lobby_name.empty() && !fresh) {
+                lobby_name = ReadCharacterName(static_cast<int>(slot));
+            }
+            if (!lobby_name.empty()) {
+                WriteCharacterName(-1, lobby_name); // the next sign-in's, also when it is no new name
+            }
             lobby_name_read_ms = 0;
             title_load_ms = SteadyMilliseconds();
             lobby_hello_due = true;
@@ -2498,6 +2513,24 @@ size_t TeamJoinMembers() {
     return TeamSessionMembers(members, in_session);
 }
 
+// This host's session to the server: its join data, or none once it ended.
+static void SayTeamSession(std::string join) {
+    bbcoop::Envelope envelope;
+    envelope.mutable_team_session()->set_join(std::move(join));
+    envelope.mutable_team_session()->set_kind(TeamSessionKind);
+    envelope.mutable_team_session()->set_sign(TeamSessionSign);
+    envelope.mutable_team_session()->set_session(team_sessions_opened);
+    Queue(std::move(envelope));
+}
+
+void SayTeamSessionEnded() {
+    if (team_join.EndsNow()) {
+        SayTeamSession({});
+        LOG_INFO(Debug, "Co-op team join: this host's session {} ended with its world",
+                 team_sessions_opened);
+    }
+}
+
 bool TickTeamJoin(bool ready) {
     if (!team_switch) {
         return false;
@@ -2573,14 +2606,6 @@ bool TickTeamJoin(bool ready) {
                     party_death_run.downed.Current() == Vital::Off,
         .now_ms = SteadyMilliseconds(),
     };
-    const auto say = [](std::string join, u64 number) {
-        bbcoop::Envelope envelope;
-        envelope.mutable_team_session()->set_join(std::move(join));
-        envelope.mutable_team_session()->set_kind(TeamSessionKind);
-        envelope.mutable_team_session()->set_sign(TeamSessionSign);
-        envelope.mutable_team_session()->set_session(number);
-        Queue(std::move(envelope));
-    };
     switch (team_join.Tick(frame)) {
     case TeamJoin::Action::None:
         break;
@@ -2590,7 +2615,7 @@ bool TickTeamJoin(bool ready) {
     case TeamJoin::Action::Publish:
         if (const auto join = TeamSessionJoinData()) {
             ++team_sessions_opened;
-            say(std::string{join->begin(), join->end()}, team_sessions_opened);
+            SayTeamSession(std::string{join->begin(), join->end()});
             LOG_INFO(Debug, "Co-op team join: this host's session {} to the server ({} bytes)",
                      team_sessions_opened, join->size());
         } else {
@@ -2598,7 +2623,7 @@ bool TickTeamJoin(bool ready) {
         }
         break;
     case TeamJoin::Action::PublishClosed:
-        say({}, team_sessions_opened);
+        SayTeamSession({});
         LOG_INFO(Debug, "Co-op team join: this host's session {} closed", team_sessions_opened);
         break;
     case TeamJoin::Action::TakeHost:
@@ -2716,23 +2741,16 @@ std::string CharacterNameOf(std::string_view member) {
     return {};
 }
 
-HostRules OwnHostRules() {
-    std::scoped_lock lock{own_rules_mutex};
-    return OwnRulesLocked().value_or(HostRules{});
-}
-
-bool HasOwnHostRules() {
-    std::scoped_lock lock{own_rules_mutex};
-    return OwnRulesLocked().has_value();
-}
-
 HostRules ActiveHostRules() {
     if (!in_team.load()) {
-        return OwnHostRules();
+        static const HostRules alone =
+            RulesOutOfATeam(std::getenv("SHADPS4_BLOODBORNE_HOST_RULES"));
+        return alone;
     }
     HostRules rules = RulesOf(team_rules_bits.load());
     rules.enemies =
-        TeamStrength(team_enemy_hp.load(), team_enemy_damage.load(), team_enemy_poise.load());
+        TeamStrength(team_enemy_hp.load(), team_enemy_damage.load(), team_enemy_poise.load(),
+                     team_boss_hp.load());
     return rules;
 }
 
@@ -3638,7 +3656,8 @@ bool RunTeamTitleVerb(const AutoplayCommand& command, bool begun, double elapsed
                  .travel_vote = r.travel_vote(),
                  .enemy_scaling = r.enemy_scaling(),
                  .boss_tempo = BossTempoOf(r.boss_tempo()),
-                 .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise()),
+                 .enemies = TeamStrength(r.enemy_hp(), r.enemy_damage(), r.enemy_poise(),
+                                         r.boss_hp()),
                  .friendly_fire = r.friendly_fire()});
         };
         done =

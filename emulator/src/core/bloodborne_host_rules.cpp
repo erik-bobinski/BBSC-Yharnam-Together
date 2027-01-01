@@ -58,6 +58,10 @@ HostRules ParseHostRules(std::string_view setting) {
     return rules;
 }
 
+HostRules RulesOutOfATeam(const char* dev_setting) {
+    return dev_setting != nullptr ? ParseHostRules(dev_setting) : HostRules{};
+}
+
 std::string HostRulesText(const HostRules& rules) {
     std::string text;
     const auto add = [&](bool on, std::string_view word) {
@@ -269,22 +273,31 @@ std::optional<HarderEnemies> TeamScaledEnemies(std::size_t hunters, const Harder
     const float step =
         static_cast<float>(std::min(hunters, TeamSlots) - 1) / static_cast<float>(TeamSlots - 1);
     const auto between = [&](float harder) { return 1.0f + (harder - 1.0f) * step; };
-    return HarderEnemies{between(full.hp), between(full.damage), between(full.poise)};
+    return HarderEnemies{between(full.hp), between(full.damage), between(full.poise),
+                         full.boss_hp != 0.0f ? between(full.boss_hp) : 0.0f};
 }
 
 std::string ScreenRulesText(const HostRules& rules) {
     const HarderEnemies none{0.0f, 0.0f, 0.0f};
     const HarderEnemies strength = rules.enemies.value_or(none);
-    return fmt::format("{},{},{},{},{},{:g},{:g},{:g}{}", rules.rot ? 1 : 0,
-                       rules.travel_together ? 1 : 0, rules.travel_vote ? 1 : 0,
-                       rules.enemy_scaling ? 1 : 0, static_cast<int>(rules.boss_tempo), strength.hp,
-                       strength.damage, strength.poise, rules.friendly_fire ? ",1" : "");
+    std::string text = fmt::format(
+        "{},{},{},{},{},{:g},{:g},{:g}", rules.rot ? 1 : 0, rules.travel_together ? 1 : 0,
+        rules.travel_vote ? 1 : 0, rules.enemy_scaling ? 1 : 0, static_cast<int>(rules.boss_tempo),
+        strength.hp, strength.damage, strength.poise);
+    if (rules.friendly_fire || strength.boss_hp != 0.0f) {
+        text += rules.friendly_fire ? ",1" : ",0";
+    }
+    if (strength.boss_hp != 0.0f) {
+        text += fmt::format(",{:g}", strength.boss_hp);
+    }
+    return text;
 }
 
 std::optional<HostRules> ParseScreenRules(std::string_view text) {
-    // Eight values, and friendly fire's ninth when it is on (Kaniel 2026-11-11).
+    // Eight values, friendly fire's ninth when it is on (Kaniel 2026-11-11), and the bosses' own
+    // HP as the tenth when they have one.
     constexpr std::size_t Needed = 8;
-    std::array<float, Needed + 1> values{};
+    std::array<float, Needed + 2> values{};
     std::size_t count = 0;
     bool whole = false;
     while (count < values.size()) {
@@ -311,7 +324,7 @@ std::optional<HostRules> ParseScreenRules(std::string_view text) {
     };
     if (!flag(values[0]) || !flag(values[1]) || !flag(values[2]) || !flag(values[3]) ||
         !(values[4] == 0.0f || values[4] == 1.0f || values[4] == 2.0f) || !rate(values[5]) ||
-        !rate(values[6]) || !rate(values[7]) || !flag(values[8])) {
+        !rate(values[6]) || !rate(values[7]) || !flag(values[8]) || !rate(values[9])) {
         return std::nullopt;
     }
     HostRules rules;
@@ -320,7 +333,7 @@ std::optional<HostRules> ParseScreenRules(std::string_view text) {
     rules.travel_vote = values[2] == 1.0f;
     rules.enemy_scaling = values[3] == 1.0f;
     rules.boss_tempo = static_cast<BossTempo>(static_cast<int>(values[4]));
-    rules.enemies = TeamStrength(values[5], values[6], values[7]);
+    rules.enemies = TeamStrength(values[5], values[6], values[7], values[9]);
     rules.friendly_fire = values[8] == 1.0f;
     return rules;
 }
@@ -363,13 +376,13 @@ TeamChoices ChoicesForNewTeam(const TeamChoices& team, const TeamChoices& kept) 
                        .death_mode = team.death_mode == 0 ? kept.death_mode : team.death_mode};
 }
 
-std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise) {
-    if (hp == 0.0f && damage == 0.0f && poise == 0.0f) {
+std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise, float boss_hp) {
+    if (hp == 0.0f && damage == 0.0f && poise == 0.0f && boss_hp == 0.0f) {
         return std::nullopt;
     }
     return HarderEnemies{hp != 0.0f ? hp : HarderDefaultHp,
                          damage != 0.0f ? damage : HarderDefaultDamage,
-                         poise != 0.0f ? poise : HarderDefaultPoise};
+                         poise != 0.0f ? poise : HarderDefaultPoise, boss_hp};
 }
 
 std::optional<HarderEnemies> EnemiesWanted(const HostRules& rules, bool in_team,

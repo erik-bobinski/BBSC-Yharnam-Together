@@ -114,30 +114,100 @@ TEST(BloodborneSoundLog, AScrapeSoundsAsOftenAsOnThePs4) {
     EXPECT_FALSE(once.Silences("c000001036", 3'010'000));
 }
 
-// 2026-12-27: the wind of two chalice rooms, 12 ms apart in one and 20 ms in the other, sounded
-// doubled for as long as the players stood there.
-TEST(BloodborneSoundLog, LoopsWithinAPs4FrameBeginTogether) {
+// 2026-12-31: a chalice trap's two plates sink at once. At 90 FPS one copy began at once, the other,
+// not ready yet, with the next sound step 11.6 ms later.
+TEST(BloodborneSoundsOnTheStep, StartedTogetherHeardTogether) {
     using Events = std::vector<u64>;
-    LoopsTogether loops;
-    EXPECT_EQ(loops.With("s929236002", 1, 1'000'000), Events{});
-    EXPECT_EQ(loops.With("s929238002", 7, 1'012'000), Events{}) << "another wind";
-    EXPECT_EQ(loops.With("s929236002", 2, 1'012'000), Events{1}) << "the next frame";
-    EXPECT_EQ(loops.With("s929236002", 3, 1'024'000), (Events{1, 2})) << "a third room";
-    EXPECT_EQ(loops.With("s929236002", 4, 1'034'000), Events{})
-        << "a PS4 frame after the first: apart there too";
-    EXPECT_EQ(loops.With("s929236002", 5, 1'034'200), Events{}) << "the same frame";
-    EXPECT_EQ(loops.With("s929236002", 4, 1'050'000), Events{5}) << "never itself";
-    EXPECT_EQ(loops.With("s929236002", 1, 9'000'000), Events{}) << "long after";
+    SoundsOnTheStep sounds;
+    constexpr s64 Frame = 11'111;
+    s64 now = 1'000'000;
+    sounds.Stepped();
+    EXPECT_EQ(sounds.LetGo(now), Events{});
+    // The frame after the step: both start held, the ready one is let go by the game.
+    now += Frame;
+    sounds.Started(1);
+    sounds.Started(2);
+    EXPECT_FALSE(sounds.Waits(1, true, now));
+    EXPECT_FALSE(sounds.Waits(2, true, now));
+    EXPECT_TRUE(sounds.Waits(2, false, now)) << "not before the step";
+    EXPECT_EQ(sounds.LetGo(now), Events{});
+    now += Frame;
+    EXPECT_EQ(sounds.LetGo(now), Events{}) << "still no step";
+    // The step: the other begins too, and the game lets it go in the same round.
+    now += Frame;
+    sounds.Stepped();
+    EXPECT_TRUE(sounds.Waits(1, false, now));
+    EXPECT_EQ(sounds.LetGo(now), (Events{2, 1})) << "one after the other, at once";
+    EXPECT_EQ(sounds.LetGo(now + Frame), Events{}) << "only once";
+    // Later the game holds a sound that plays and lets it go again: no waiting.
+    EXPECT_FALSE(sounds.Waits(1, true, now + 5 * Frame));
+    EXPECT_FALSE(sounds.Waits(1, false, now + 6 * Frame));
 }
 
-TEST(BloodborneSoundLog, AReportSaysThatLoopsBeganTogether) {
-    const std::vector<StartedSound> sounds{
-        {.ms = 1000, .event = 0x10, .name = "s929236002"},
-        {.ms = 1012, .event = 0x20, .name = "s929236002", .again = 1}};
-    EXPECT_EQ(DescribeStartedSounds(sounds, 2000),
-              "2 sounds started, 1 of them twice within 60 ms\n"
-              "-1.000 s929236002\n"
-              "-0.988 s929236002  TWICE, 12 ms after the last, another event, both begin here\n");
+// 2026-12-27: a chalice room's wind played from two places, started 12 ms apart, sounded doubled for
+// as long as the players stood there. At any frame rate two are together, or a PS4 frame apart.
+TEST(BloodborneSoundsOnTheStep, NeverAFewMillisecondsApart) {
+    for (const s64 frame : {6'944, 8'333, 11'111, 16'667, 20'000, 33'333}) {
+        for (s64 later = 0; later <= 6; ++later) {
+            for (s64 begin = 0; begin < 8; ++begin) {
+                SoundSteps steps;
+                SoundsOnTheStep sounds;
+                s64 heard[2]{};
+                for (s64 round = 0; round < 40; ++round) {
+                    const s64 now = 1'000'000 + round * frame;
+                    if (steps.Runs(now)) {
+                        sounds.Stepped();
+                    }
+                    for (const u64 event : {1, 2}) {
+                        if (round == 10 + begin + (event == 2 ? later : 0)) {
+                            sounds.Started(event);
+                            sounds.Waits(event, true, now);
+                            EXPECT_TRUE(sounds.Waits(event, false, now));
+                        }
+                    }
+                    for (const u64 event : sounds.LetGo(now)) {
+                        heard[event - 1] = now;
+                    }
+                }
+                ASSERT_GT(heard[0], 0);
+                ASSERT_GT(heard[1], 0) << "neither is lost";
+                const s64 apart = heard[1] - heard[0];
+                EXPECT_TRUE(apart == 0 || apart >= 25'000)
+                    << apart << " us apart, frame " << frame << ", started " << later * frame;
+            }
+        }
+    }
+}
+
+TEST(BloodborneSoundsOnTheStep, NothingWaitsAtThirtyFps) {
+    SoundsOnTheStep sounds;
+    for (u64 event = 1; event < 20; ++event) {
+        const s64 now = 1'000'000 + static_cast<s64>(event) * 33'333;
+        sounds.Stepped();
+        sounds.Started(event);
+        sounds.Waits(event, true, now);
+        EXPECT_TRUE(sounds.Waits(event, false, now + 100));
+        EXPECT_EQ(sounds.LetGo(now + 200), std::vector<u64>{event}) << "the same round";
+    }
+}
+
+TEST(BloodborneSoundsOnTheStep, HeldAgainStartedAnewOrWithoutAStep) {
+    using Events = std::vector<u64>;
+    SoundsOnTheStep sounds;
+    sounds.Started(1);
+    EXPECT_TRUE(sounds.Waits(1, false, 1'000'000));
+    EXPECT_TRUE(sounds.Waits(1, false, 1'011'000)) << "told twice, let go once";
+    EXPECT_FALSE(sounds.Waits(1, true, 1'012'000)) << "held again before it was heard";
+    sounds.Stepped();
+    EXPECT_EQ(sounds.LetGo(1'022'000), Events{});
+    EXPECT_TRUE(sounds.Waits(1, false, 1'030'000)) << "still new";
+    sounds.Started(1); // the game uses the event for another sound
+    sounds.Stepped();
+    EXPECT_EQ(sounds.LetGo(1'033'000), Events{});
+    EXPECT_TRUE(sounds.Waits(1, false, 1'044'000));
+    EXPECT_EQ(sounds.LetGo(1'055'000), Events{});
+    EXPECT_EQ(sounds.LetGo(1'044'000 + SoundsOnTheStep::LongestWaitUs), Events{1})
+        << "no step comes: not silent for good";
 }
 
 TEST(BloodborneSoundLog, NoSoundsIsNoError) {

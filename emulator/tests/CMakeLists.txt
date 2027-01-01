@@ -386,8 +386,10 @@ add_executable(shadps4_bloodborne_test
     bloodborne/test_bloodborne_lamp_rest.cpp
     bloodborne/test_bloodborne_sound_log.cpp
     bloodborne/test_bloodborne_remote_turn.cpp
+    bloodborne/test_bloodborne_steady_wind.cpp
     bloodborne/test_bloodborne_cutscene_wait.cpp
     bloodborne/test_bloodborne_footing.cpp
+    bloodborne/test_bloodborne_copy_steps.cpp
     bloodborne/test_bloodborne_hidden_bodies.cpp
     bloodborne/test_bloodborne_story_pose.cpp
     bloodborne/test_bloodborne_parry.cpp

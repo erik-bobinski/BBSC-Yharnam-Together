@@ -115,10 +115,15 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"co-op camera", false},
     {"sound log", false},
     {"sound steps", false},
+    {"sounds on the step", false},
     {"remote turn", false},
+    {"steady wind", false},
+    {"face builders", false},
+    {"short menu sleep", false},
     {"step up", false},
     {"parry", false},
     {"footing", false},
+    {"copy steps", false},
     {"hidden bodies", false},
     {"story poses", false},
     {"render wait", false},
@@ -271,6 +276,10 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     // one the game had freed (New Game, Kaniel 2026-10-13, eboot+0x1F591B0).
     {"movie player free delay", "movie player delete delay", CoopSiteKind::Patch, 0x01F60837,
      "B9 05 00 00 00", "B9 3C 00 00 00"},
+
+    // Without a world (the title, the credits) the game sleeps 20 ms in every frame: 4 ms.
+    {"menu frame sleep", "short menu sleep", CoopSiteKind::Patch, 0x01FCE3F5, "BF 20 4E 00 00",
+     "BF A0 0F 00 00"},
 
     // The send pace of the unlocked frame rate online (bloodborne_send_pace.h): where the game
     // loads or decrements its frame-counted send counters (CS ChrSync player state +0xC8, its
@@ -541,14 +550,26 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 57 41 56 53 48 83 EC 28"},
     {"sound update", "sound steps", CoopSiteKind::Hook, 0x00D1E250,
      "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC 18"},
+    // A new sound waits for the sound step: EventI::setPaused, and the end of the sound manager's round.
+    {"sound hold", "sounds on the step", CoopSiteKind::Hook, 0x00DE22B0,
+     "55 48 89 E5 41 57 41 56 41 54 53 48 83 EC 20"},
+    {"sound round end", "sounds on the step", CoopSiteKind::Hook, 0x02801248,
+     "48 8B BB 00 06 00 00"},
     {"sound info", "sound log", CoopSiteKind::Call, 0x00DDBA30,
      "55 48 89 E5 41 57 41 56 41 55 41 54 53"},
     {"sound mute", "sound log", CoopSiteKind::Call, 0x00DE2460,
      "55 48 89 E5 41 56 53 41 89 F6 48 89 FB"},
-    {"sound stop", "sound log", CoopSiteKind::Call, 0x00DDCD90,
-     "55 48 89 E5 53 50 48 89 FB 48 8B 8B"},
     // Another hunter's network controller, before its turn for the frame.
     {"remote turn", "remote turn", CoopSiteKind::Hook, 0x01525552, "49 8D 84 24 10 01 00 00"},
+    // The thread that builds faces takes new builders into its lists: shapes, then textures.
+    {"face shapes move", "face builders", CoopSiteKind::Hook, 0x0184BB3E,
+     "49 8B B4 24 90 00 00 00"},
+    {"face shapes moved", "face builders", CoopSiteKind::Hook, 0x0184BBCE, "48 8B 7D D0 48 8B 07"},
+    {"face textures move", "face builders", CoopSiteKind::Hook, 0x0184BC51, "49 8B 74 24 70"},
+    {"face textures moved", "face builders", CoopSiteKind::Hook, 0x0184BCCB,
+     "48 8B 7D D0 48 8B 07"},
+    // Wind that does not hang on the length of the frame.
+    {"steady wind", "steady wind", CoopSiteKind::Hook, 0x02314A3E, "C5 79 6F 8D 70 FE FF FF"},
     // A character's move for the frame, before it is set down on the ground.
     {"step up", "step up", CoopSiteKind::Hook, 0x01A4C4ED, "49 8B 85 18 02 00 00 48 8B 40 38"},
     // An effect from another member put on a character, and one given here before it is sent.
@@ -558,6 +579,8 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
     // A character comes from another member's game to this one, and the script's "is it falling".
     {"came to this game", "footing", CoopSiteKind::Hook, 0x018E6608, "48 8B 07 48 8B 40 38"},
     {"is falling", "footing", CoopSiteKind::Hook, 0x01A156C4, "80 B9 38 02 00 00 00"},
+    {"on a ladder", "copy steps", CoopSiteKind::Hook, 0x018BEF83, "48 8B 40 58 48 8B 40 28"},
+    {"on the ground", "copy steps", CoopSiteKind::Hook, 0x018BF236, "80 B9 12 02 00 00 00"},
     {"a hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D70,
      "48 8B 47 30 83 78 18 06"},
     {"a far hunter is ready", "hidden bodies", CoopSiteKind::Hook, 0x018F4D90,

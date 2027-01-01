@@ -5,6 +5,7 @@
  *   destructors, which would run under the game's still running threads;
  * - guest threads above the game's priorities (FMOD's mixer and output, 256-265) run at
  *   THREAD_PRIORITY_HIGHEST, the rest at normal priority (BB_THREAD_PRIORITY=0: all normal);
+ * - the game's threads calculate as on the PS4: a number next to zero counts as zero;
  * - the in-game restart's new launch keeps the standard handles and nothing else of this process.
  * A failed check exits at once (no abort(): its report could wait for a click).
  * After configuring the GPU build: ninja -C out/gpu runtime-windows-test && out/gpu/runtime-windows-test.exe */
@@ -16,6 +17,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <windows.h>
+#include <xmmintrin.h>
 
 /* The settings menu of the GPU library restarts through probe.c, which tests do not link. */
 void runtime_restart(void) { abort(); }
@@ -103,6 +105,30 @@ static void test_restart_keeps_only_the_standard_handles(const char *self) {
     puts("restart launch keeps only the standard handles: ok");
 }
 
+/* What the game's cloth does with a direction whose squared length is next to zero (6.6e-40): not when it
+ * is zero, else one over its root. The PC's own mode answers infinity. */
+static uint16_t guest_x87;
+static void *ABI guest_float(void *mode) {
+    __asm__ volatile("fnstcw %0" : "=m"(guest_x87));
+    volatile float squared = 6.6e-40f;
+    const __m128 length = _mm_set1_ps(squared);
+    const __m128 zero = _mm_cmple_ps(length, _mm_setzero_ps());
+    const float scale = _mm_cvtss_f32(_mm_andnot_ps(zero, _mm_rsqrt_ps(length)));
+    *(uint32_t *)mode = _mm_getcsr() & ~UINT32_C(0x3f);
+    return (void *)(uintptr_t)(scale == 0.0f ? 1 : 2);
+}
+static void test_threads_calculate_as_on_the_ps4(void) {
+    void *thread = NULL, *result = NULL;
+    uint32_t mode = 0;
+    CHECK(GET(ThreadCreate, "6UgtwV+0zb4#p#J")(&thread, NULL, guest_float, &mode, "Float") == 0);
+    CHECK(GET(ThreadJoin, "onNY9Byn-W8#p#J")(thread, &result) == 0);
+    printf("guest thread's floating point mode %x, x87 %x\n", mode, guest_x87);
+    CHECK(mode == 0x9fc0 && (uintptr_t)result == 1 && guest_x87 == 0x37f);
+    CHECK(runtime_guest_float_mode(NULL) == 0x9fc0 && runtime_guest_float_mode("1") == 0x9fc0);
+    CHECK(runtime_guest_float_mode("0") == 0x1f80);
+    puts("guest threads calculate as on the PS4: ok");
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc > 1 && !strcmp(argv[1], "--restart-child")) return restart_child();
@@ -153,6 +179,7 @@ int main(int argc, char **argv) {
     CHECK(runtime_thread_host_priority(400, NULL) == THREAD_PRIORITY_NORMAL);
     CHECK(runtime_thread_host_priority(256, "0") == THREAD_PRIORITY_NORMAL);
     puts("audio threads above normal priority: ok");
+    test_threads_calculate_as_on_the_ps4();
     /* The exit path in a child: rc 23, no exit handlers. */
     char command[1024];
     snprintf(command, sizeof(command), "\"\"%s\" --raise-exception > runtime-windows-raise.log 2>&1\"", argv[0]);

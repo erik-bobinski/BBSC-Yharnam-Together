@@ -243,7 +243,7 @@
  "Custom": "กำหนดเอง",
  "damage": "ดาเมจ",
  "poise": "poise",
- "In a team its leader chooses these for everyone.": "ในทีม หัวหน้าเป็นคนเลือกค่าเหล่านี้ให้ทุกคน",
+ "You're not in a co-op team. The game's normal settings are used.": "คุณไม่ได้อยู่ในทีม Co-op ใช้การตั้งค่าปกติของเกม",
  "Your choice is the whole team's.": "ที่คุณเลือกใช้กับทั้งทีม",
  "The leader chooses these for the team.": "หัวหน้าเป็นคนเลือกค่าเหล่านี้ให้ทีม",
  "Open to all": "เปิดให้ทุกคน",
@@ -584,5 +584,9 @@
  "In a team": "อยู่ในทีม",
  "Section": "ส่วน",
  "Saves your progress and closes the game": "บันทึกความคืบหน้าและปิดเกม",
- "Closes the game": "ปิดเกม"
+ "Closes the game": "ปิดเกม",
+ "Boss HP": "HP บอส",
+ "Same as enemies": "เท่ากับศัตรู",
+ "your team now:": "ทีมตอนนี้:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "HP เฉพาะของบอส คูณจากของเกม: บอสทุกตัวในเกม DLC และดันเจี้ยนจอก ไม่รวมศัตรูอื่น"
 }

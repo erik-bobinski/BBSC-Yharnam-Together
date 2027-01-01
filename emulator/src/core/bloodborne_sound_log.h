@@ -5,11 +5,12 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <iterator>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "common/types.h"
@@ -22,7 +23,6 @@ struct StartedSound {
     u64 event = 0;
     std::string name;
     bool silent = false; // the second of a menu sound (MenuSoundOnce, ContactSoundOnce)
-    size_t again = 0;    // loops of this name that began once more with it (LoopsTogether)
 };
 
 // The same sound started again this soon is heard as one that sounds wrong, not as two.
@@ -47,7 +47,6 @@ inline std::string DescribeStartedSounds(std::span<const StartedSound> sounds, s
                               sounds[before].event == sound.event ? "the same" : "another");
                 lines += text;
                 lines += sound.silent ? ", not heard" : "";
-                lines += sound.again > 0 ? ", both begin here" : "";
                 break;
             }
         }
@@ -82,6 +81,62 @@ public:
 private:
     s64 last_call = -StepUs;
     s64 last_step = -StepUs;
+};
+
+// When a new sound is let go. The game starts nearly every sound held (paused) and lets it go in the
+// same or a later round of its sound manager, one round a frame. If a sound's recording is not ready
+// as it starts, it begins with the next sound step, and the game lets it go right after. On the PS4
+// two of the same sound come together or a frame, 33 ms, apart. At 90 FPS the rounds are 11 ms apart
+// and a step comes at any time after the start: two copies of one recording lay 5 to 28 ms apart and
+// cancelled each other's tones, hollow, "as if played twice" (2026-12-31: a chalice trap's two floor
+// plates sink at once, o293800000 started twice within 0.03 ms; one began at once, the other with
+// the next step, 11.6 ms later, and the recording held a copy of itself 512 samples later).
+// The same goes for any two that start in rounds next to each other: the steps of two enemies of a
+// kind, the wind of a chalice room that is played from two places (2026-12-27: s929236002, 12 ms
+// apart for as long as the players stood there).
+// So a new sound is let go only at the end of a round that followed a step, all of them at once: as
+// on the PS4, together or 33 ms apart. At 30 FPS every round follows a step: nothing waits.
+class SoundsOnTheStep {
+public:
+    // No step for this long (a load, say): the waiting sounds are let go without one.
+    static constexpr s64 LongestWaitUs = 2 * SoundSteps::StepUs;
+
+    void Started(u64 event) {
+        std::erase(waiting, event); // the event begins anew
+        fresh.insert(event);
+    }
+    // The game holds `event`, or lets it go. True: not now, LetGo tells when.
+    bool Waits(u64 event, bool held, s64 now_us) {
+        if (held) {
+            if (std::erase(waiting, event) > 0) {
+                fresh.insert(event); // still not heard
+            }
+            return false;
+        }
+        if (fresh.erase(event) == 0) {
+            return std::ranges::find(waiting, event) != waiting.end();
+        }
+        if (waiting.empty()) {
+            waiting_since = now_us;
+        }
+        waiting.push_back(event);
+        return true;
+    }
+    void Stepped() {
+        stepped = true;
+    }
+    // The end of the game's round: the sounds to let go now.
+    std::vector<u64> LetGo(s64 now_us) {
+        const bool due = stepped || now_us - waiting_since >= LongestWaitUs;
+        stepped = false;
+        return due ? std::exchange(waiting, {}) : std::vector<u64>{};
+    }
+
+private:
+    std::unordered_set<u64> fresh; // started, not let go yet
+    std::vector<u64> waiting;      // let go by the game, waiting for the step
+    s64 waiting_since = 0;
+    bool stepped = false;
 };
 
 // Two menus closing on frames next to each other start their sound twice, two items picked up at
@@ -137,48 +192,10 @@ private:
     std::map<std::string, s64> last_heard;
 };
 
-// A chalice room's wind is a loop, played from two places, and each starts as the player comes near
-// enough: half a metre of the way apart. Crossed in one frame of the PS4, both begin together; at 60
-// and 90 FPS one comes a frame or two after the other, and as long as they play the two copies cancel
-// each other's tones (2026-12-27: s929236002, 12 ms apart, the recording held a copy of itself
-// 10.6 ms later the whole time). None may be dropped: one may end long before the other. So the
-// loops that started within the last PS4 frame begin once more together with the new one: of their
-// first 33 ms nobody hears that they start over.
-class LoopsTogether {
-public:
-    // The loop `name` starts as `event`: the ones to begin again with it.
-    std::vector<u64> With(std::string_view name, u64 event, s64 now_us) {
-        Group& group = groups.try_emplace(std::string{name}).first->second;
-        if (now_us < group.first_us || now_us - group.first_us >= SoundSteps::StepUs) {
-            group = {.first_us = now_us, .last_us = now_us, .events = {event}};
-            return {};
-        }
-        std::vector<u64> again;
-        if (now_us - group.last_us >= SameFrameUs) {
-            std::ranges::copy_if(group.events, std::back_inserter(again),
-                                 [event](u64 other) { return other != event; });
-        }
-        if (std::ranges::find(group.events, event) == group.events.end()) {
-            group.events.push_back(event);
-        }
-        group.last_us = now_us;
-        return again;
-    }
-
-private:
-    // Less apart than this is one frame of the game: as on the PS4, nothing to do.
-    static constexpr s64 SameFrameUs = 2'000;
-    struct Group {
-        s64 first_us = -SoundSteps::StepUs;
-        s64 last_us = -SoundSteps::StepUs;
-        std::vector<u64> events;
-    };
-    std::map<std::string, Group> groups;
-};
-
 namespace Coop {
 void InstallSoundLog(u64 base, u64 image_size);
 void InstallSoundSteps(u64 base, u64 image_size);
+void InstallSoundsOnTheStep(u64 base, u64 image_size);
 // The newest sounds this game started, as DescribeStartedSounds tells them (any thread).
 std::string StartedSounds(s64 now_ms);
 } // namespace Coop

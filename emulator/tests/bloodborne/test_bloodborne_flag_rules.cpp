@@ -1256,6 +1256,29 @@ TEST(BloodborneFlagRules, TheChaliceViewsLampsAreNotLitAgain) {
               (std::vector<s32>{2401950}));
 }
 
+TEST(BloodborneFlagRules, APlayersOwnMarksComeBackAfterTheJoinsLoad) {
+    const auto marks = OwnMarkFlags();
+    const auto has = [&](s32 flag) { return std::ranges::find(marks, flag) != marks.end(); };
+    EXPECT_TRUE(has(12101020)) << "the first free weapon";
+    EXPECT_TRUE(has(12101021)) << "the first free gun";
+    EXPECT_TRUE(has(72400390)) << "Adella's gift";
+    EXPECT_TRUE(has(73200330)) << "a Tonsil Stone";
+    EXPECT_TRUE(has(70009000)) << "a shop row sold out, a row with a period";
+    EXPECT_FALSE(has(70009001));
+    EXPECT_FALSE(has(72410200)) << "a lamp's \"light it\" is a request";
+    EXPECT_FALSE(has(2010)) << "the host's world";
+    EXPECT_EQ(std::set<s32>(marks.begin(), marks.end()).size(), marks.size());
+    for (const s32 flag : marks) {
+        EXPECT_EQ(RuleFor(flag).owner, FlagOwner::PerPlayer) << flag;
+    }
+    const std::map<s32, bool> before{{1, true}, {2, false}, {3, true}, {4, true}};
+    const auto now = [](s32 flag) {
+        return flag == 4 ? std::nullopt : std::optional<bool>{flag == 2};
+    };
+    EXPECT_EQ(OwnMarksToPutBack(before, now),
+              (std::vector<std::pair<s32, bool>>{{1, true}, {2, false}, {3, true}}));
+}
+
 TEST(BloodborneFlagRules, ListsComeFromTheTable) {
     EXPECT_EQ(GuestProgressFlags(true, true, 0x18000000, true, true),
               (std::vector<s32>{9401, 9403}));

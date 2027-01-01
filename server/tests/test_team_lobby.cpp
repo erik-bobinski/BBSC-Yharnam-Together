@@ -1371,6 +1371,9 @@ int TheServersDefaultRulesComeFromItsConfig() {
   CHECK(!ParseTeamRules("enemies=hard"));
   CHECK(!ParseTeamRules("hp=0.5")); // weaker than the game's own
   CHECK(!ParseTeamRules("hp=11"));  // past HarderEnemiesMax
+  CHECK(ParseTeamRules("hp=4; bosshp=8")->boss_hp() == 8.0f);
+  CHECK(fixed->boss_hp() == 0.0f); // the bosses' HP goes with hp unless named
+  CHECK(!ParseTeamRules("bosshp=11"));
   CHECK(!ParseTeamRules("tempo=3"));
   CHECK(!ParseTeamRules("fly"));
   // Kaniel 2026-11-11: friendly fire, off unless named.

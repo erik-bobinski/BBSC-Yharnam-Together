@@ -484,7 +484,7 @@
  "Ask to join": "Vraag om mee te doen",
  " of ": " van ",
  "Team settings": "Teaminstellingen",
- "In a team its leader chooses these for everyone.": "In een team kiest de leider deze voor iedereen.",
+ "You're not in a co-op team. The game's normal settings are used.": "Je zit niet in een co-opteam. De normale instellingen van het spel gelden.",
  "Your choice is the whole team's.": "Jouw keuze geldt voor het hele team.",
  "The leader chooses these for the team.": "De leider kiest deze voor het team.",
  "Joining": "Toegang",
@@ -584,5 +584,9 @@
  "In a team": "In een team",
  "Section": "Sectie",
  "Saves your progress and closes the game": "Slaat je voortgang op en sluit het spel",
- "Closes the game": "Sluit het spel"
+ "Closes the game": "Sluit het spel",
+ "Boss HP": "HP van bazen",
+ "Same as enemies": "Als de vijanden",
+ "your team now:": "jullie team nu:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "De eigen HP van de bazen, maal die van het spel: elke baas van het spel, de DLC en de kelkkerkers, en geen andere vijand."
 }

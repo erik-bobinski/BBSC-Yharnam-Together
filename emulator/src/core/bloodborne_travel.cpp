@@ -2512,7 +2512,7 @@ void TickPartyTrip() {
         // The game put the guest's own saved world back as the trip loaded, also after the load's
         // pass: the map's team world again, then the session's changes.
         ApplyTeamWorldOnLoad(true);
-        const size_t changes = SetGuestWorldChanges();
+        const size_t changes = SetGuestWorldChanges(KeptChangesUse::When::Arrival);
         LOG_INFO(Debug, "Bloodborne party trip: set {} of the session's world changes on arrival",
                  changes);
         ApplyTeamTimeOfDayOnLoad();
@@ -2789,6 +2789,9 @@ void EndSessionOnWorldTeardown() {
         reinterpret_cast<StopRequest>(image_base + MultiPlayStopRequestOffset)(multi_play);
     LOG_INFO(Debug, "Bloodborne {} left its world; ended the session result={}",
              matching_state == MatchingStateHosting ? "host" : "guest", result);
+    if (matching_state == MatchingStateHosting) {
+        SayTeamSessionEnded();
+    }
 }
 
 } // namespace Coop

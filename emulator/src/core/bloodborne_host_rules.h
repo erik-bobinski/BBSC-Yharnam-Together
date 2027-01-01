@@ -58,6 +58,12 @@ HostRules ParseHostRules(std::string_view setting);
 // The same words back ("off" for none), for the log and the build's line.
 std::string HostRulesText(const HostRules& rules);
 
+// The rules of a player in no team: none, the game as it is. The ones it last set for a team are
+// kept for its next team only. 2026-12-31: a player alone met bosses with the Aggressive tempo of
+// the team they had led the evening before, and the menu let them change nothing. `dev_setting`
+// (SHADPS4_BLOODBORNE_HOST_RULES, the rig's; the launcher takes it out) still counts.
+HostRules RulesOutOfATeam(const char* dev_setting);
+
 // The Rot rule's penalties (bbcoop::RotKind's numbers).
 enum class RotKind : u8 {
     None = 0,
@@ -234,7 +240,8 @@ std::optional<TeamChoices> ParseTeamChoices(std::string_view text);
 TeamChoices ChoicesForNewTeam(const TeamChoices& team, const TeamChoices& kept);
 // The team's strength from its rules' three numbers (TeamRules enemy_hp/damage/poise): all 0 is
 // none (the standard); a 0 among others is that one's standard value.
-std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise);
+std::optional<HarderEnemies> TeamStrength(float hp, float damage, float poise,
+                                          float boss_hp = 0.0f);
 // Kaniel 2026-11-05: the enemy strength this game uses: in a team the team's (`rules.enemies`, the
 // standard when none): Auto (enemy_scaling) by the hunters on this map, Fixed at all times; out of
 // a team Auto by the hunters and Fixed the player's own launcher setting (`own`, none: vanilla).

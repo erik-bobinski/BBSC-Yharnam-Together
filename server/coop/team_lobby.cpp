@@ -118,13 +118,14 @@ std::optional<bbcoop::TeamRules> ParseTeamRules(std::string_view setting) {
                                            : trimmed(part.substr(equals + 1));
         if (key == "enemies" && (value == "auto" || value == "fixed")) {
             rules.set_enemy_scaling(value == "auto");
-        } else if (key == "hp" || key == "damage" || key == "poise") {
+        } else if (key == "hp" || key == "damage" || key == "poise" || key == "bosshp") {
             const auto parsed = rate(value);
             if (!parsed) {
                 return std::nullopt;
             }
             key == "hp"       ? rules.set_enemy_hp(*parsed)
             : key == "damage" ? rules.set_enemy_damage(*parsed)
+            : key == "bosshp" ? rules.set_boss_hp(*parsed)
                               : rules.set_enemy_poise(*parsed);
         } else if ((key == "rot" || key == "travel" || key == "vote") && value.empty()) {
             key == "rot"      ? rules.set_rot(true)

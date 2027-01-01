@@ -20,7 +20,8 @@ use std::{
 use crate::{
     field::{Field, FieldEvent},
     link::Link,
-    night::{self, Stage},
+    fit::Fit,
+    night::Stage,
     scroll::{Scroller, glide, scroller},
     select::{Key, QUESTION, Texts},
     theme::{self, colour, fade, text_style, veil},
@@ -73,6 +74,8 @@ pub struct Launcher {
     texts: Texts,
     /// While drawing: the region of the texts (select.rs); None on a control, whose text cannot be marked.
     region: Cell<Option<Id>>,
+    /// While drawing: the room there is, for the page or over the whole window (fit.rs).
+    fit: Cell<Fit>,
     /// The page follows a mark that is pulled over its edge: when it last moved.
     pulled: Option<Instant>,
     banner: Arc<Image>,
@@ -173,6 +176,7 @@ impl Launcher {
             keys,
             texts: Texts::default(),
             region: Cell::new(Some(0)),
+            fit: Cell::default(),
             pulled: None,
             banner: picture(ImageFormat::Jpeg, include_bytes!("../../launcher/art/home-banner.jpg")),
             emblem: picture(ImageFormat::Png, include_bytes!("../../launcher/bloodborne.png")),
@@ -538,6 +542,11 @@ impl Launcher {
             items.reverse();
         }
         let element = if down { div().flex().flex_col().min_w_0() } else { div().flex().flex_row().items_center().min_w_0() };
+        if !down && run == kids.len() {
+            if let Some(element) = self.folded(kids, &mut items) {
+                return element;
+            }
+        }
         let rest = &kids[run..];
         if rest.is_empty() {
             let element = if matches!(first, 'r' | 'b') { element.justify_end() } else { element };
@@ -554,10 +563,33 @@ impl Launcher {
         }
     }
 
+    /// The two rows of the bar at the bottom: they fold where PLAY and its neighbours leave them too little room.
+    fn folded(&self, kids: &[&Node], items: &mut Vec<AnyElement>) -> Option<Div> {
+        let (first, last) = (kids.first()?, kids.last()?);
+        let row = div().flex().flex_row().flex_wrap().items_center().min_w_0();
+        if first.kind == "status" && last.kind == "frame" {
+            // The server's button goes under the ready check, and starts where that starts.
+            let button = items.pop()?;
+            let checks = div().flex().flex_row().children(items.drain(..));
+            return Some(row.gap(px(8.)).child(checks).child(div().ml(px(-8.)).child(button)));
+        }
+        if self.fit.get().wraps() && kids.len() > 1 && first.props.one && last.props.one && !last.props.t.is_empty() {
+            // What is happening goes under the server's state.
+            let state = items.remove(0);
+            return Some(row.gap_y(px(4.)).child(div().w_full().child(state)).children(items.drain(..)));
+        }
+        None
+    }
+
     fn in_pack(&self, kid: &Node, down: bool, cx: &Context<Self>) -> AnyElement {
         let Some(Place::Pack { f, e, a, x, y, .. }) = &kid.place else { return div().into_any_element() };
         let (wide, tall) = (f.contains('x'), f.contains('y'));
-        let holder = div().flex().min_w_0().pl(px(x.0)).pr(px(x.1)).pt(px(y.0)).pb(px(y.1));
+        let fit = self.fit.get();
+        if kid.props.look == "line" && fit.wraps() {
+            return div().into_any_element(); // between two parts of a row that may stand under each other
+        }
+        let holder = div().flex().min_w_0().pl(px(fit.margin(x.0))).pr(px(fit.margin(x.1)))
+            .pt(px(fit.gap(y.0))).pb(px(fit.gap(y.1)));
         let element = self.draw(kid, wide, tall, cx);
         let holder = if down {
             let holder = if wide { holder.w_full() } else { holder.max_w_full() };
@@ -613,8 +645,27 @@ impl Launcher {
                 None => rows.push(vec![kid]),
             }
         }
+        let fit = self.fit.get();
+        let stacked = match cols {
+            [(name, 0.), (_, share)] if *name > 100. && *share > 0. => fit.stacks_forms(),
+            [(_, one), (_, other)] if *one > 0. && one == other => fit.stacks_pairs(),
+            _ => false,
+        };
+        let folded = cols.len() > 2 && fit.wraps();
         div().flex().flex_col().w_full().min_w_0().children(rows.into_iter().map(|row| {
+            if stacked {
+                return div().flex().flex_col().w_full().min_w_0().children(row.into_iter().enumerate().filter_map(|(index, kid)| {
+                    let Some(Place::Grid { st, y, .. }) = &kid.place else { return None };
+                    let wide = st.contains('w') && st.contains('e');
+                    // The control belongs to the name above it, a row's own distance is over the name.
+                    let over = if index > 0 { y.0.min(6.) } else { y.0 };
+                    Some(div().flex().w_full().min_w_0().pt(px(over)).pb(px(y.1)).child(self.draw(kid, wide, false, cx)))
+                }));
+            }
             let mut line = div().flex().flex_row().w_full().min_w_0();
+            if folded {
+                line = line.flex_wrap();
+            }
             let mut at = 0;
             for kid in row {
                 let (_, first, span) = cell(kid);
@@ -624,7 +675,7 @@ impl Launcher {
                 let whole = first == 0 && span >= count;
                 let Some(Place::Grid { st, x, y, .. }) = &kid.place else { continue };
                 let wide = st.contains('w') && st.contains('e');
-                let holder = div().flex().pl(px(x.0)).pr(px(x.1)).pt(px(y.0)).pb(px(y.1));
+                let holder = div().flex().pl(px(fit.margin(x.0))).pr(px(fit.margin(x.1))).pt(px(y.0)).pb(px(y.1));
                 let holder = if whole { holder.flex_1().min_w_0() } else { sized(holder, first, span) };
                 let holder = if st.contains('n') { holder.items_start() } else { holder.items_center() };
                 let holder = match (st.contains('w'), st.contains('e')) {
@@ -721,11 +772,13 @@ impl Launcher {
             return div().w(px(props.w)).h(px(props.h)).bg(veil(0.14)).into_any_element();
         }
         if props.look == "cover" {
+            let page = self.fit.replace(self.fit.get().over_all());
             let kids: Vec<AnyElement> = node.kids.iter().filter_map(|id| self.nodes.get(id)).map(|kid| {
                 let width = if let Some(Place::Place(spot)) = &kid.place { spot.width } else { 0. };
                 let kid = self.within(Some(node.id), || self.draw(kid, true, false, cx));
                 div().w(px(width)).max_w_full().child(kid).into_any_element()
             }).collect();
+            self.fit.set(page);
             let content = div().w_full().min_h_full().flex().flex_col().items_center().justify_center()
                 .px(px(24.)).pt(px(CAPTION + 6.)).pb(px(24.)).children(kids);
             // The night of the Home page's picture, far behind.
@@ -762,7 +815,7 @@ impl Launcher {
                 element.rounded(px(10.)).border_1().border_color(line(0.10))
                     .bg(if chosen { fade(theme::LANTERN, 0.07) } else { veil(0.022) })
             }
-            "footer" => element.h(px(props.h)).flex_none().bg(theme::INK).border_t_1().border_color(veil(0.08)),
+            "footer" => element.min_h(px(props.h)).flex_none().bg(theme::INK).border_t_1().border_color(veil(0.08)),
             _ => element,
         };
         if !props.click {
@@ -865,8 +918,10 @@ impl Launcher {
     fn play(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let (id, props) = (node.id, &node.props);
         let (place, stage) = (self.stage.play.clone(), self.stage.clone());
+        let fit = self.fit.get();
         let element = styled(div().id(id), "h1").relative().flex().flex_none().items_center().justify_center()
-            .h(px(60.)).min_w(px(190.)).px(px(34.)).rounded(px(12.)).border_1().text_size(px(27.)).whitespace_nowrap()
+            .h(px(fit.wide(54., 60.))).min_w(px(fit.wide(136., 190.))).px(px(fit.wide(18., 34.))).rounded(px(12.)).border_1()
+            .text_size(px(fit.wide(23., 27.))).whitespace_nowrap()
             .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().size_full())
             .child(self.noted(id));
         let element = self.pressable(id, element);
@@ -1085,7 +1140,7 @@ impl Launcher {
 
     fn list(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let (id, props) = (node.id, &node.props);
-        let rows = props.rows.max(4) as f32;
+        let rows = (props.rows as f32 - self.fit.get().tall(3., 0.)).max(4.);
         let wheel = &self.scrolls[&id];
         let element = styled(div().id(id), "body").size_full().p(px(5.)).flex().flex_col()
             .overflow_y_scroll().track_scroll(wheel.handle()).rounded(px(10.)).border_1().border_color(veil(0.12)).bg(theme::FIELD);
@@ -1133,10 +1188,12 @@ impl Launcher {
         let (id, props) = (node.id, &node.props);
         let steps = props.look == "steps";
         let element = styled(div(), "tab").flex().flex_row().flex_wrap().items_center().w_full();
-        let element = if steps { element.gap(px(6.)) } else { element.gap(px(2.)).px(px(24.)).pt(px(8.)) };
+        let fit = self.fit.get();
+        let element = if steps { element.gap(px(6.)) } else { element.gap(px(2.)).px(px(fit.margin(24.))).pt(px(8.)) };
+        let (tall, side) = if steps { (34., 12.) } else { (fit.wide(30., 34.), fit.wide(8., 12.)) };
         element.children(props.items.iter().enumerate().map(|(index, title)| {
             let (chosen, grey) = (index as i64 == props.at, props.grey.contains(&index));
-            let tab = div().id(("tab", index)).relative().flex().items_center().gap(px(9.)).h(px(34.)).px(px(12.))
+            let tab = div().id(("tab", index)).relative().flex().items_center().gap(px(9.)).h(px(tall)).px(px(side))
                 .rounded(px(8.)).border_1().border_color(gpui::transparent_black()).whitespace_nowrap()
                 .when(steps, |tab| tab.child(
                     styled(div(), "small_bold").flex().items_center().justify_center().size(px(20.)).rounded_full()
@@ -1161,17 +1218,18 @@ impl Launcher {
         let words = |element, part, text: &str| {
             self.within(Some(id), || self.words(element, (id, part), SharedString::from(text.to_owned()), vec![], cx))
         };
-        div().w(px(night::WIDTH)).flex_none().h_full().flex().flex_col().items_center().pt(px(26.))
-            .child(img(self.emblem.clone()).size(px(86.)))
-            .child(words(styled(div(), "h1").mt(px(8.)).text_size(px(31.)).text_color(theme::hex(0xf6efe2)), 0, "BLOODBORNE"))
+        let fit = self.fit.get();
+        div().w(px(fit.side())).flex_none().h_full().flex().flex_col().items_center().pt(px(fit.tall(18., 26.)))
+            .child(img(self.emblem.clone()).size(px(fit.wide(62., 86.))))
+            .child(words(styled(div(), "h1").mt(px(8.)).text_size(px(fit.wide(23., 31.))).text_color(theme::hex(0xf6efe2)), 0, "BLOODBORNE"))
             .child(words(styled(div(), "small").mt(px(1.)).text_color(theme::GOLD), 1, "syan’s Better Co-op"))
             .child(self.version(id, props, cx))
             .child(words(self.under_version(props), 2, if props.hint.is_empty() { &props.info } else { &props.hint }))
-            .child(div().w_full().mt(px(20.)).px(px(18.)).flex().flex_col().gap(px(4.)).children(
+            .child(div().w_full().mt(px(fit.tall(14., 20.))).px(px(fit.wide(12., 18.))).flex().flex_col().gap(px(4.)).children(
                 props.items.iter().enumerate().map(|(index, title)| {
                     let chosen = index as i64 == props.at;
-                    let entry = styled(div(), "h2").id(("menu", index)).relative().flex().items_center().h(px(42.)).pl(px(20.))
-                        .rounded(px(9.)).text_size(px(20.)).child(title.clone());
+                    let entry = styled(div(), "h2").id(("menu", index)).relative().flex().items_center().h(px(fit.tall(38., 42.)))
+                        .pl(px(fit.wide(16., 20.))).rounded(px(9.)).text_size(px(20.)).child(title.clone());
                     if chosen {
                         return entry.text_color(theme::hex(0xffffff))
                             .bg(linear_gradient(
@@ -1208,7 +1266,8 @@ impl Launcher {
     /// The look of the game's version; while the update has something to say, that is there instead: the menu
     /// stays where it is.
     fn under_version(&self, props: &Props) -> Div {
-        let line = styled(div(), "small").mt(px(6.)).max_w(px(264.));
+        let fit = self.fit.get();
+        let line = styled(div(), "small").mt(px(6.)).max_w(px(fit.side() - fit.wide(20., 36.))).text_center();
         if props.hint.is_empty() {
             return line.text_size(px(11.)).text_color(theme::MUTED);
         }
@@ -1217,7 +1276,9 @@ impl Launcher {
 
     fn banner(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let words = |element, part, text: &SharedString| self.words(element, (node.id, part), text.clone(), vec![], cx);
-        div().relative().w_full().h(px(236.)).overflow_hidden().rounded_t(px(12.))
+        let fit = self.fit.get();
+        let side = px(fit.margin(34.));
+        div().relative().w_full().h(px(fit.tall(160., 236.))).overflow_hidden().rounded_t(px(12.))
             .child(img(self.banner.clone()).absolute().size_full().object_fit(ObjectFit::Cover).rounded_t(px(11.)))
             .child(div().absolute().size_full().rounded_t(px(11.)).bg(linear_gradient(
                 90.,
@@ -1230,7 +1291,7 @@ impl Launcher {
                 linear_color_stop(fade(theme::CARD, 0.), 1.),
             )))
             .child(
-                div().absolute().left(px(34.)).right(px(34.)).bottom(px(22.)).flex().flex_col().gap(px(4.))
+                div().absolute().left(side).right(side).bottom(px(22.)).flex().flex_col().gap(px(4.))
                     .child(words(styled(div(), "small_bold").text_color(theme::GOLD), 0, &node.props.info))
                     .child(words(styled(div(), "banner").text_color(theme::hex(0xfaf5ec)), 1, &node.props.t)),
             )
@@ -1301,9 +1362,18 @@ impl Launcher {
 
     fn dialog(&self, node: &Node, cx: &Context<Self>) -> AnyElement {
         let id = node.id;
-        let panel = self.panel().max_w(px(740.)).child(self.within(Some(id), || self.kids(node, cx)).occlude());
+        let page = self.fit.replace(self.fit.get().over_all());
+        let content = self.within(Some(id), || self.kids(node, cx)).occlude();
+        self.fit.set(page);
+        let panel = self.panel().max_w(px(740.));
+        // A low window shows a part of a tall one, and the wheel the rest.
+        let panel = if page.low() {
+            panel.flex().flex_col().child(div().id(("content", id)).min_h_0().overflow_y_scroll().child(content))
+        } else {
+            panel.child(content)
+        };
         let panel = self.arrive(panel, ("dialog", id), 16.);
-        div().absolute().inset_0().occlude().bg(theme::scrim()).flex().items_center().justify_center().p(px(40.))
+        div().absolute().inset_0().occlude().bg(theme::scrim()).flex().items_center().justify_center().p(px(self.fit.get().margin(40.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(panel)
             .into_any_element()
@@ -1348,7 +1418,7 @@ impl Launcher {
             )
             .child(div().flex().justify_end().gap(px(10.)).mt(px(22.)).children(buttons));
         let panel = self.arrive(panel, ("question", question.id), 16.);
-        div().absolute().inset_0().occlude().bg(theme::scrim()).flex().items_center().justify_center().p(px(40.))
+        div().absolute().inset_0().occlude().bg(theme::scrim()).flex().items_center().justify_center().p(px(self.fit.get().margin(40.)))
             .track_focus(&question.focus)
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
@@ -1384,13 +1454,14 @@ impl Render for Launcher {
         let begun = Instant::now();
         self.focused_field = self.fields.iter().find(|(_, field)| field.read(cx).focus.is_focused(window)).map(|(id, _)| *id);
         self.texts.begin();
+        self.fit.set(Fit::new(window.viewport_size()));
         let content = match self.nodes.get(&0) {
             Some(root) => self.kids(root, cx).size_full(),
             // The logic takes a moment to start: the night is there already.
-            None => div().size_full().flex().items_center().justify_center().pl(px(night::WIDTH)).child(turning(34., theme::LANTERN)),
+            None => div().size_full().flex().items_center().justify_center().pl(px(self.fit.get().side())).child(turning(34., theme::LANTERN)),
         };
         #[cfg(feature = "pictures")]
-        night::frames::count("page drawn", begun);
+        crate::night::frames::count("page drawn", begun);
         let capture = self.capture;
         styled(div().id("launcher"), "body")
             .track_focus(&self.keys)

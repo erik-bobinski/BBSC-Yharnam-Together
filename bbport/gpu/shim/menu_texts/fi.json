@@ -484,7 +484,7 @@
  "Ask to join": "Pyydä liittyä",
  " of ": " / ",
  "Team settings": "Ryhmän asetukset",
- "In a team its leader chooses these for everyone.": "Ryhmässä johtaja valitsee nämä kaikille.",
+ "You're not in a co-op team. The game's normal settings are used.": "Et ole co-op-tiimissä. Pelin tavalliset asetukset ovat käytössä.",
  "Your choice is the whole team's.": "Valintasi koskee koko ryhmää.",
  "The leader chooses these for the team.": "Johtaja valitsee nämä ryhmälle.",
  "Joining": "Liittyminen",
@@ -584,5 +584,9 @@
  "In a team": "Tiimissä",
  "Section": "Osio",
  "Saves your progress and closes the game": "Tallentaa edistymisesi ja sulkee pelin",
- "Closes the game": "Sulkee pelin"
+ "Closes the game": "Sulkee pelin",
+ "Boss HP": "Pomojen HP",
+ "Same as enemies": "Sama kuin vihollisilla",
+ "your team now:": "tiiminne nyt:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "Pomojen omat HP kertaa pelin: kaikki pelin, DLC:n ja maljaluolastojen pomot, ei muita vihollisia."
 }

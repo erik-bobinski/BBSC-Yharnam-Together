@@ -137,7 +137,8 @@ instant, `s000000800` up to 10 in a tenth of a second), and Laurence's fight (`z
 **Known:** these are many single sparks and drops, each with its own sound as it lands. It is not one sound started twice by
 mistake, as the menu sounds and the wind of chalice rooms were (both fixed in 1.6.7), and the recordings hold no clear copy.
 Lighting one's own hand starts `s000000500` once, at 30 and at 90 FPS. The hits were not compared (the rig's hunter has no weapon).
-**Not known:** whether the original game sounds the same.
+**Not known:** whether the original game sounds the same, and whether it is better since 1.6.11: sparks a few milliseconds apart now
+come together or a PS4 frame apart, as all sounds do.
 **Evidence:** `EVIDENCE/laurence-sound-1227`, `EVIDENCE/firepaper-sound-1227`.
 
 ## Fixed, watch for them

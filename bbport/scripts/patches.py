@@ -641,6 +641,9 @@ def external_patches(directory, app_version=APP_VERSION, exclude=Path(__file__).
     directory=Path(directory)
     for path in sorted(directory.glob('*.xml')) if directory.is_dir() else []:
         if path.resolve()==Path(exclude).resolve(): continue  # the built-in file (patches/ in a checkout)
+        # The built-in file of another copy of this package (coop-sites.json is only ever beside that one): taken for
+        # a player's own, every preset in it that is on by default went in, a 21:9 picture on a 16:9 screen too.
+        if path.name==Path(exclude).name and (path.parent/'coop-sites.json').is_file(): continue
         try:
             root=ET.parse(path).getroot()
         except ET.ParseError as error:

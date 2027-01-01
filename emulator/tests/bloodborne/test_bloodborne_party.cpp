@@ -245,11 +245,13 @@ TEST(MemberPresence, AJoiningMembersCharacterWaitsAtTheOriginThroughALongLoad) {
 // Kaniel's playtest 2026-10-16: krolebord joined in place and never saw Lisara (her task stayed at
 // step 1): a remote player's task before its character is made waits for its data.
 TEST(MemberPresence, AJoinStillBeforeItsCharacterAsksForTheData) {
-    EXPECT_TRUE(WaitsForMemberData(RemoteGuestTask, 1));
-    EXPECT_TRUE(WaitsForMemberData(RemoteHostTask, 3));
-    EXPECT_FALSE(WaitsForMemberData(RemoteGuestTask, CreateCharacterStep));
-    EXPECT_FALSE(WaitsForMemberData(RemoteGuestTask, InSessionStep));
-    EXPECT_FALSE(WaitsForMemberData(LocalTaskKind(false), 1)) << "its own task";
+    EXPECT_TRUE(WaitsForMemberData(RemoteGuestTask, 1, 0x0));
+    EXPECT_TRUE(WaitsForMemberData(RemoteHostTask, 3, 0x4));
+    EXPECT_TRUE(WaitsForMemberData(RemoteGuestTask, CreateCharacterStep, 0x8))
+        << "its data came with no task to mark (2026-12-30)";
+    EXPECT_FALSE(WaitsForMemberData(RemoteGuestTask, CreateCharacterStep, 0x9));
+    EXPECT_FALSE(WaitsForMemberData(RemoteGuestTask, InSessionStep, 0x8));
+    EXPECT_FALSE(WaitsForMemberData(LocalTaskKind(false), 1, 0x0)) << "its own task";
 }
 
 // Kaniel's playtest 2026-10-19: Kaniel's game crashed and he joined back; Lisara's and krolebord's

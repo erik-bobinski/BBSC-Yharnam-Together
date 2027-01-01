@@ -3954,6 +3954,7 @@ struct TeamRules {
     bool scale = true, rot = false, travel = false, vote = false;
     int tempo = 0;
     float hp = 3.0f, damage = 1.5f, poise = 3.0f;
+    float boss_hp = 0.0f;       // the bosses' own HP, 0: as every enemy's
     bool friendly_fire = false; // Kaniel 2026-11-11
     bool operator==(const TeamRules&) const = default;
 };
@@ -3967,6 +3968,7 @@ TeamRules LobbyRules() {
                      .hp = lobby.rule_hp,
                      .damage = lobby.rule_damage,
                      .poise = lobby.rule_poise,
+                     .boss_hp = lobby.rule_boss_hp,
                      .friendly_fire = lobby.rule_friendly_fire != 0};
 }
 
@@ -3985,7 +3987,7 @@ constexpr Strength Strengths[] = {{1.0f, 1.0f, 1.0f, "Game's own", "Как в и
 int StrengthIndex(const TeamRules& rules) {
     for (int i = 0; i < int(std::size(Strengths)); ++i) {
         const Strength& s = Strengths[i];
-        if (s.hp == rules.hp && s.damage == rules.damage && s.poise == rules.poise) {
+        if (s.hp == rules.hp && s.damage == rules.damage && s.poise == rules.poise && rules.boss_hp == 0.0f) {
             return i;
         }
     }
@@ -4016,7 +4018,9 @@ bool StepStrength(TeamRules& rules, bool& custom, int by) {
         return false;
     }
     const Strength& next = Strengths[to];
-    const bool changed = rules.hp != next.hp || rules.damage != next.damage || rules.poise != next.poise;
+    const bool changed = rules.hp != next.hp || rules.damage != next.damage || rules.poise != next.poise ||
+                         rules.boss_hp != 0.0f;
+    rules.boss_hp = 0.0f;
     rules.hp = next.hp;
     rules.damage = next.damage;
     rules.poise = next.poise;
@@ -4044,12 +4048,43 @@ float StepCustomRate(float rate, int by) {
     return CustomRates[std::size(CustomRates) - 1];
 }
 
+/// The bosses' row: the same as every enemy (0), then the rates.
+float StepBossRate(float rate, int by) {
+    if (rate == 0.0f) {
+        return by > 0 ? CustomRates[0] : CustomRates[std::size(CustomRates) - 1];
+    }
+    if (by > 0 ? rate >= CustomRates[std::size(CustomRates) - 1] : rate <= CustomRates[0]) {
+        return 0.0f;
+    }
+    return StepCustomRate(rate, by);
+}
+
+/// A Custom row's value. With Auto the game plays by less until the team is full (TeamScaledEnemies),
+/// so the row also says what it comes to with the whole team on one map.
+std::string RateText(const TeamRules& rules, float rate) {
+    char text[96];
+    const int hunters = std::clamp(lobby.member_count, 1, int(BBCOOP_LOBBY_TEAM));
+    if (!rules.scale || rate == 1.0f || hunters == BBCOOP_LOBBY_TEAM) {
+        std::snprintf(text, sizeof(text), "x%g", double(rate));
+        return text;
+    }
+    const double now = 1.0 + (double(rate) - 1.0) * (hunters - 1) / (BBCOOP_LOBBY_TEAM - 1);
+    std::snprintf(text, sizeof(text), "x%g  (%s x%.3g)", double(rate), T("your team now:", "ваша команда сейчас:"), now);
+    return text;
+}
+
 /// The text bbcoop_lobby_request(BBCOOP_TEAM_RULES) takes (the game's ScreenRulesText).
 std::string ScreenRules(const TeamRules& rules) {
     char text[96];
-    std::snprintf(text, sizeof(text), "%d,%d,%d,%d,%d,%g,%g,%g%s", rules.rot ? 1 : 0, rules.travel ? 1 : 0,
-                  rules.travel && rules.vote ? 1 : 0, rules.scale ? 1 : 0, rules.tempo, double(rules.hp),
-                  double(rules.damage), double(rules.poise), rules.friendly_fire ? ",1" : "");
+    const int size = std::snprintf(text, sizeof(text), "%d,%d,%d,%d,%d,%g,%g,%g%s", rules.rot ? 1 : 0,
+                                   rules.travel ? 1 : 0, rules.travel && rules.vote ? 1 : 0, rules.scale ? 1 : 0,
+                                   rules.tempo, double(rules.hp), double(rules.damage), double(rules.poise),
+                                   rules.friendly_fire         ? ",1"
+                                   : rules.boss_hp != 0.0f ? ",0"
+                                                               : "");
+    if (rules.boss_hp != 0.0f) {
+        std::snprintf(text + size, sizeof(text) - size, ",%g", double(rules.boss_hp));
+    }
     return text;
 }
 
@@ -4109,6 +4144,9 @@ bool SettingsButton(ImDrawList* draw, ImVec2 at, float side) {
 /// value (pressed, or Right), -1 the one before (Left, as in the game's own options), 0 not.
 int SettingRow(ImDrawList* draw, const char* id, const char* name, const char* value, ImVec2 at, ImVec2 size,
                bool enabled) {
+    if (!lobby.in_team) {
+        value = "-"; // they are a team's: nothing here counts for a player alone
+    }
     // The focus goes onto a row its player cannot change too: what it means shows under the rows.
     using BbMenuFocus::Dir;
     bool focused = false;
@@ -4121,7 +4159,8 @@ int SettingRow(ImDrawList* draw, const char* id, const char* name, const char* v
     }
     if (by != 0 && !enabled) {
         Refuse(lobby.in_team ? T("The leader chooses these for the team.", "Их выбирает лидер команды.")
-                             : T("In a team its leader chooses these for everyone.", "В команде их выбирает лидер для всех."));
+                             : T("You're not in a co-op team. The game's normal settings are used.",
+                                 "Вы не в кооперативной команде. Действуют обычные настройки игры."));
         by = 0;
     } else if (by != 0 && link_lost) {
         Ask(0, ""); // says why not
@@ -4171,8 +4210,8 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
     const float under = HeaderOrnament(draw, mid, win.y + S(80.0f), 0.9f);
     const bool leads = lobby.signed_in && lobby.in_team && lobby.leader;
     ImGui::PushFont(MenuArt::Font(), 20.0f);
-    const char* who = !lobby.in_team ? T("In a team its leader chooses these for everyone.",
-                                         "В команде их выбирает лидер для всех.")
+    const char* who = !lobby.in_team ? T("You're not in a co-op team. The game's normal settings are used.",
+                                         "Вы не в кооперативной команде. Действуют обычные настройки игры.")
                       : leads        ? T("Your choice is the whole team's.", "Ваш выбор действует на всю команду.")
                                      : T("The leader chooses these for the team.", "Их выбирает лидер команды.");
     ts = ImGui::CalcTextSize(who);
@@ -4210,13 +4249,13 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
 
     ImGui::PushFont(MenuArt::Font(), 22.0f);
     // Kaniel 2026-11-05: the team rules are here too, so the rows are lower.
-    // Kaniel 2026-11-11: Custom's three rows and friendly fire make twelve: lower still where they
+    // Kaniel 2026-11-11: Custom's rows and friendly fire make thirteen: lower still where they
     // would put the
     // focused row's meaning onto the key guide (720p; BbPartyLayout::TeamSettingsRows).
     float y = win.y + S(130.0f) + under;
     const float guide_top = win.y + size.y - S(BbKeyGuide::BottomClearance + 27.0f);
     const BbPartyLayout::SettingsRows fit =
-        BbPartyLayout::TeamSettingsRows(custom ? 12 : 9, (guide_top - y) / base_scale);
+        BbPartyLayout::TeamSettingsRows(custom ? 13 : 9, (guide_top - y) / base_scale);
     const ImVec2 row(std::min(S(820.0f), size.x - S(160.0f)), S(fit.height));
     const float rx = mid - row.x * 0.5f, gap = S(fit.gap);
     // Amanises 2026-10-25, open teams: how the team is joined, each press the next way (by invite
@@ -4275,13 +4314,15 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
             const char* name;
             float* rate;
         } rates[] = {{"rule_hp", T("Enemy HP", "HP врагов"), &rules.hp},
+                     {"rule_boss_hp", T("Boss HP", "HP боссов"), &rules.boss_hp},
                      {"rule_damage", T("Enemy damage", "Урон врагов"), &rules.damage},
                      {"rule_poise", T("Enemy poise", "Стойкость врагов"), &rules.poise}};
         for (const auto& rate : rates) {
-            char value[24];
-            std::snprintf(value, sizeof(value), "x%g", double(*rate.rate));
-            if (const int by = SettingRow(draw, rate.id, rate.name, value, ImVec2(rx, y), row, leads)) {
-                *rate.rate = StepCustomRate(*rate.rate, by);
+            const bool boss = rate.rate == &rules.boss_hp;
+            const std::string value = boss && rules.boss_hp == 0.0f ? T("Same as enemies", "Как у врагов")
+                                                                    : RateText(rules, *rate.rate);
+            if (const int by = SettingRow(draw, rate.id, rate.name, value.c_str(), ImVec2(rx, y), row, leads)) {
+                *rate.rate = boss ? StepBossRate(*rate.rate, by) : StepCustomRate(*rate.rate, by);
                 settings.custom = true; // stays Custom when the numbers pass a step's
                 changed = true;
             }
@@ -4353,6 +4394,11 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
                                 "teammate's game.",
                                 "HP, урон и стойкость врагов, во столько раз больше обычных: одинаково в игре "
                                 "каждого союзника.")
+                        : focus.id == "rule_boss_hp"
+                            ? T("The bosses' own HP, times the game's: every boss of the game, the DLC and the "
+                                "chalice dungeons, and no other enemy.",
+                                "Отдельное HP боссов, во столько раз больше обычного: все боссы игры, дополнения и "
+                                "подземелий Чаши, и никто другой.")
                         : focus.id == "rule_rot"
                             ? T("A real death (not a down a teammate revives) adds a penalty, until a lamp rest, "
                                 "a level up or a boss kill takes it away.",

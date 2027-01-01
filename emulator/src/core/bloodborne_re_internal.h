@@ -532,6 +532,7 @@ constexpr u64 SetMapObjectEnabledOffset = 0x015A6CA0;
 void TickLampRest();
 
 bool EnemiesAreHarder();
+u64 NpcParamRowOf(u64 character);
 void KeepBossHpInStep();
 
 // Diagnostics for a guest alone on a map (the host elsewhere): its enemies lagged and took no
@@ -736,12 +737,8 @@ u64 FindLoadedParam(std::string_view type);
 void KeepGuestFullHp();
 void HidePhantomGlow();
 void MakeEnemiesHarder();
-// Kaniel 2026-10-25, the host rules (bloodborne_host_rules.h): this player's own (the ones it set
-// on the team screen, kept over starts; Kaniel 2026-11-11: the launcher has none), and the ones
-// this game plays by (its team's while in one, else its own).
-HostRules OwnHostRules();
-// Whether it has any of its own (none: the team it makes takes the server's default).
-bool HasOwnHostRules();
+// Kaniel 2026-10-25, the host rules (bloodborne_host_rules.h): the ones this game plays by, its
+// team's while in one, else the game's normal ones (RulesOutOfATeam).
 HostRules ActiveHostRules();
 // Whether this game plays in a team (its rules the team's).
 bool InTeamNow();
@@ -856,7 +853,7 @@ extern std::atomic<bool> phantom_keys_forgotten;
 // Sets the kept world changes in the guest's world: how many took. The ones that took are done
 // unless `keep` (a trip's load: the game puts its own saved world back after it, so the trip's
 // arrival sets them again).
-size_t SetGuestWorldChanges(bool keep = false);
+size_t SetGuestWorldChanges(KeptChangesUse::When when);
 
 std::optional<s32> CountSetFlags();
 
@@ -954,6 +951,8 @@ std::string LocalOnlineId();
 // Phase 11: this game's character's name (PlayerGameData +0x5D0, what the game sends the others),
 // "" before a save is loaded or when it does not read. Players see only characters' names.
 std::string OwnCharacterName();
+// The name of the character in a save slot, from the game's own list of saves, "" when it has none.
+std::string SavedCharacterName(u32 slot);
 void SendDirectKills(std::span<const u32> kills, bool changed);
 // The world log's runtime (bloodborne_world_log.cpp, docs/WORLD_SYNC.md Stage C).
 // SHADPS4_BLOODBORNE_WORLD_LOG (this game's hello says so: WorldLogFeature).
@@ -1018,6 +1017,9 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign);
 // joins the team's session (`ready`: the controller's go, where it would ring the bell).
 // False when not in team mode (the bell and signs then).
 bool TickTeamJoin(bool ready);
+// This game ended the session it hosts, its world going away: the server hears it at once
+// (TeamJoin::EndsNow). The game's thread.
+void SayTeamSessionEnded();
 // The placement a guest's join keeps (its own spot), as a claim's header hands it.
 void ReceiveSeamlessPlacement(const SummonPlacementDescriptor& placement);
 // At the game's start: signs in to the server's lobby once the game has its online id.

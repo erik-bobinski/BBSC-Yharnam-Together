@@ -20,6 +20,7 @@
 
 #include <fmt/format.h>
 
+#include "core/bloodborne_boss_rows.h"
 #include "core/bloodborne_flags.h"
 #include "core/bloodborne_lamp_points.h"
 #include "core/bloodborne_party.h"
@@ -430,9 +431,10 @@ bool LampRestsEnabled(const char* setting) {
     return setting != nullptr && std::string_view{setting} == "1";
 }
 
-bool WaitsForMemberData(s32 kind, s32 step) {
+bool WaitsForMemberData(s32 kind, s32 step, u8 flags) {
+    const bool unmarked = step == CreateCharacterStep && (flags & 1) == 0;
     return (kind == RemoteHostTask || kind == RemoteGuestTask) && step >= 0 &&
-           step < CreateCharacterStep;
+           (step < CreateCharacterStep || unmarked);
 }
 
 bool ShouldRecreateAfterTrip(s32 kind, s32 step) {
@@ -738,8 +740,10 @@ bool RebuildsFromSave(const SavedJoinTask& saved) {
 }
 
 bool RebuiltTaskWaits(const SavedJoinTask* saved, s32 kind) {
-    return saved && !RebuildsFromSave(*saved) &&
-           (kind == RemoteHostTask || kind == RemoteGuestTask);
+    if (!saved) {
+        return kind == RemoteGuestTask;
+    }
+    return !RebuildsFromSave(*saved) && (kind == RemoteHostTask || kind == RemoteGuestTask);
 }
 
 bool TakenOverSyncStalled(bool took_over, s32 matching_state, s32 sync_state) {
@@ -1604,6 +1608,40 @@ std::optional<LampLight> LampOfLightRequest(s32 flag) {
     }
     return LampLight{.character = map * 10000 + 950 + lamp,
                      .active_flag = 10007810 + map * 10000 + lamp * 20};
+}
+
+std::vector<s32> OwnMarkFlags() {
+    constexpr FlagRule Own{FlagOwner::PerPlayer, FlagCarriesHome};
+    std::vector<s32> flags;
+    for (const FlagRange& row : FlagTable) {
+        if (row.rule.owner != Own.owner || !row.rule.Has(Own.behaviour)) {
+            continue;
+        }
+        // Row by row, and in a row with a period from one stretch to the next.
+        const s32 period = row.period != 0 ? row.period : row.last - row.first + 1;
+        const s32 low = row.period != 0 ? row.low : 0;
+        const s32 high = row.period != 0 ? row.high : period - 1;
+        const s32 start = row.period != 0 ? row.first - row.first % period : row.first;
+        for (s32 base = start; base <= row.last; base += period) {
+            for (s32 flag = base + low; flag <= base + high; ++flag) {
+                if (row.Contains(flag) && RowFor(flag) == &row && !LampOfLightRequest(flag)) {
+                    flags.push_back(flag);
+                }
+            }
+        }
+    }
+    return flags;
+}
+
+std::vector<std::pair<s32, bool>> OwnMarksToPutBack(
+    const std::map<s32, bool>& before, const std::function<std::optional<bool>(s32)>& now) {
+    std::vector<std::pair<s32, bool>> back;
+    for (const auto& [flag, on] : before) {
+        if (const auto is = now(flag); is && *is != on) {
+            back.emplace_back(flag, on);
+        }
+    }
+    return back;
 }
 
 bool RefusesLampLight(s32 flag, std::optional<bool> lamp_character_off) {
@@ -2833,6 +2871,27 @@ std::vector<CharacterHits> HitsLikeTheHost(std::span<const CharacterShown> host,
     return changes;
 }
 
+std::vector<u32> InvadersToUncover::Due(std::span<const CharacterShown> host,
+                                        std::span<const u32> covered, s64 now_ms) {
+    std::map<u32, s64> invading;
+    std::vector<u32> due;
+    for (const CharacterShown& at : host) {
+        if (at.distant || at.hidden || at.disabled || at.dead || at.hits_off ||
+            std::ranges::find(covered, at.handle) == covered.end()) {
+            continue;
+        }
+        const auto before = since.find(at.handle);
+        const s64 first = before != since.end() ? before->second : now_ms;
+        if (now_ms - first >= HoldMs) {
+            due.push_back(at.handle);
+        } else {
+            invading.emplace(at.handle, first);
+        }
+    }
+    since = std::move(invading);
+    return due;
+}
+
 bool WatchesKills(bool sharing, bool trip_active, bool loading) {
     return sharing && !trip_active && !loading;
 }
@@ -2870,7 +2929,11 @@ std::optional<s64> OwnDamage::ZeroHitMs(u32 handle) const {
     return hit != zero_hit_ms.end() ? std::optional{hit->second} : std::nullopt;
 }
 
-bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership) {
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership,
+                           bool changes_hp) {
+    if (changes_hp) {
+        return false;
+    }
     return party_guest && in_party_session && ownership && *ownership < 0;
 }
 
@@ -3633,7 +3696,8 @@ u16 HarderEnemyAttack(u16 attack, float rate) {
 
 namespace {
 
-// Calls `scale` with each distinct row's data that holds `row_end` bytes; returns how many.
+// Calls `scale` with each distinct row's data that holds `row_end` bytes (and its id, if it takes
+// one); returns how many.
 template <typename Scale>
 std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_end,
                             Scale&& scale) {
@@ -3656,7 +3720,15 @@ std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_
             continue;
         }
         seen.push_back(data);
-        if (scale(param.data() + data)) {
+        bool did;
+        if constexpr (std::is_invocable_v<Scale, u8*, s32>) {
+            s32 id = 0;
+            std::memcpy(&id, param.data() + 0x40 + row * 24, sizeof(id));
+            did = scale(param.data() + data, id);
+        } else {
+            did = scale(param.data() + data);
+        }
+        if (did) {
             ++changed;
         }
     }
@@ -3665,17 +3737,79 @@ std::size_t ForEachParamRow(std::span<u8> param, std::string_view type, u64 row_
 
 } // namespace
 
-std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder) {
-    return ForEachParamRow(param, "NPC_PARAM_ST", NpcPoiseOffset + 2, [&](u8* row) {
+std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder, bool chalice) {
+    return ForEachParamRow(param, "NPC_PARAM_ST", NpcPoiseOffset + 2, [&](u8* row, s32 id) {
         u32 hp = 0;
         s16 poise = 0;
         std::memcpy(&hp, row + NpcHpOffset, sizeof(hp));
         std::memcpy(&poise, row + NpcPoiseOffset, sizeof(poise));
-        const u32 new_hp = HarderEnemyHp(hp, harder.hp);
+        const u32 new_hp = HarderEnemyHp(hp, IsBossRow(id, chalice) ? harder.BossHp() : harder.hp);
         const s16 new_poise = HarderEnemyPoise(poise, hp, harder.poise);
         std::memcpy(row + NpcHpOffset, &new_hp, sizeof(new_hp));
         std::memcpy(row + NpcPoiseOffset, &new_poise, sizeof(new_poise));
         return new_hp != hp || new_poise != poise;
+    });
+}
+
+LoadedNpcRows::LoadedNpcRows(u64 address, std::span<const u8> table, std::span<const u8> own)
+    : address_{address}, own_{own.size() == table.size() ? own : table} {
+    u16 count = 0;
+    if (table.size() < 0x40) {
+        return;
+    }
+    std::memcpy(&count, table.data() + 0x0A, sizeof(count));
+    if (table.size() < 0x40 + std::size_t{count} * 24) {
+        return;
+    }
+    rows_.reserve(count);
+    for (std::size_t row = 0; row < count; ++row) {
+        s32 id = 0;
+        u64 data = 0;
+        std::memcpy(&id, table.data() + 0x40 + row * 24, sizeof(id));
+        std::memcpy(&data, table.data() + 0x40 + row * 24 + 8, sizeof(data));
+        rows_.emplace_back(data, id);
+    }
+    std::ranges::sort(rows_);
+}
+
+std::optional<LoadedNpcRows::Row> LoadedNpcRows::At(u64 row_address) const {
+    if (row_address < address_) {
+        return std::nullopt;
+    }
+    const u64 offset = row_address - address_;
+    const auto row = std::ranges::lower_bound(rows_, offset, {}, &std::pair<u64, s32>::first);
+    if (row == rows_.end() || row->first != offset || offset > own_.size() ||
+        own_.size() - offset < NpcHpOffset + 4) {
+        return std::nullopt;
+    }
+    u32 hp = 0;
+    std::memcpy(&hp, own_.data() + offset + NpcHpOffset, sizeof(hp));
+    return Row{row->second, hp};
+}
+
+std::pair<float, float> LoadedHpRates(u32 own_hp, s32 base, float old_rate, float new_rate) {
+    const u32 before = HarderEnemyHp(own_hp, old_rate);
+    if (own_hp > 1 && base > 0 && static_cast<u32>(base) == before) {
+        return {static_cast<float>(before), static_cast<float>(HarderEnemyHp(own_hp, new_rate))};
+    }
+    return {old_rate, new_rate};
+}
+
+float HumanBossHp::RateOf(u32 handle, u64 character, s32 base) const {
+    const auto copy = copies_.find(handle);
+    return copy != copies_.end() && copy->second.character == character &&
+                   copy->second.base == base
+               ? copy->second.rate
+               : 1.0f;
+}
+
+void HumanBossHp::Wrote(u32 handle, u64 character, s32 base, float rate) {
+    copies_[handle] = Copy{character, base, rate};
+}
+
+void HumanBossHp::Keep(std::span<const u32> handles) {
+    std::erase_if(copies_, [&](const auto& copy) {
+        return std::ranges::find(handles, copy.first) == handles.end();
     });
 }
 
@@ -5997,6 +6131,18 @@ std::string GameStringUtf8(std::span<const u8, GameHudStringSize> raw,
         return {}; // no end within a name's length: not a name
     }
     return Utf8OfUtf16({chars.data(), static_cast<size_t>(end - chars.begin())});
+}
+
+std::string SaveSlotName(std::span<const u8, SaveListSize> list, u32 slot) {
+    if (slot >= SaveSlots || list[SaveSlotUsedAt + slot] == 0) {
+        return {};
+    }
+    std::array<char16_t, SaveSlotNameChars + 1> chars{};
+    std::memcpy(chars.data(), list.data() + SaveSlotNameAt + slot * SaveSlotSize, sizeof(chars));
+    const auto end = std::ranges::find(chars, u'\0');
+    return end == chars.end()
+               ? std::string{}
+               : Utf8OfUtf16({chars.data(), static_cast<size_t>(end - chars.begin())});
 }
 
 std::string HtmlText(std::string_view text) {

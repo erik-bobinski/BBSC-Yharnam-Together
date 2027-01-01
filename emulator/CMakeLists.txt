@@ -988,8 +988,14 @@ if (ARCHITECTURE STREQUAL "x86_64")
              src/core/bloodborne_camera.cpp
              src/core/bloodborne_sound_log.cpp
              src/core/bloodborne_sound_log.h
+             src/core/bloodborne_face_builders.cpp
+             src/core/bloodborne_face_builders.h
+             src/core/bloodborne_copy_steps.cpp
+             src/core/bloodborne_copy_steps.h
              src/core/bloodborne_remote_turn.cpp
              src/core/bloodborne_remote_turn.h
+             src/core/bloodborne_steady_wind.cpp
+             src/core/bloodborne_steady_wind.h
              src/core/bloodborne_cutscene_wait.cpp
              src/core/bloodborne_cutscene_wait.h
              src/core/bloodborne_footing.cpp

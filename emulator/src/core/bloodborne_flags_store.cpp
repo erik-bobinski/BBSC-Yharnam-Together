@@ -770,6 +770,8 @@ size_t SetGuestPickedFlags() {
     return set;
 }
 void ForgetGuestWorldChanges();
+void DropChangesSetAtHome();
+void PutOwnMarksBack();
 
 // Pickups confirmed set in the character's own world (see IsNewCharacterInSlot), per slot.
 std::filesystem::path GuestConfirmedFile() {
@@ -987,7 +989,7 @@ void TakeWorldBeforeMapItems() {
         const size_t host_flags = ApplyHostMapState();
         LOG_INFO(Debug, "Bloodborne party: took {} flags of the host's state for map {:#x}",
                  host_flags, GetCurrentPackedMap());
-        const size_t changes = SetGuestWorldChanges(true);
+        const size_t changes = SetGuestWorldChanges(KeptChangesUse::When::TripLoad);
         LOG_INFO(Debug,
                  "Bloodborne party: set {} of the session's world changes as a trip loads the "
                  "guest's own world",
@@ -995,12 +997,23 @@ void TakeWorldBeforeMapItems() {
         ApplyTeamTimeOfDayOnLoad();
         ClearLightRequestsThatLitNothing();
     }
+    // The join's reload gives it its save's flags back: what its own load set goes in again.
+    if (InPartySession() && !PartyTripActive()) {
+        PutOwnMarksBack();
+        if (const size_t set = SetGuestWorldChanges(KeptChangesUse::When::JoinReload); set > 0) {
+            LOG_INFO(Debug,
+                     "Bloodborne party: set {} of the kept world changes again as the join loads "
+                     "the guest's save",
+                     set);
+        }
+    }
     if (now - last < std::chrono::seconds{5}) {
         return;
     }
     last = now;
     if (!InPartySession()) {
         ForgetSlotIfNewCharacter();
+        DropChangesSetAtHome();
     }
     if (const size_t set = SetGuestPickedFlags(); set > 0) {
         LOG_INFO(Debug,
@@ -1017,7 +1030,8 @@ void TakeWorldBeforeMapItems() {
         ConfirmGuestPickupsInOwnWorld();
     }
     if (SetsGuestWorldChangesOnLoad(in_session, PartyTripActive())) {
-        if (const size_t set = SetGuestWorldChanges(); set > 0) {
+        const auto when = in_session ? KeptChangesUse::When::Arrival : KeptChangesUse::When::Home;
+        if (const size_t set = SetGuestWorldChanges(when); set > 0) {
             LOG_INFO(Debug,
                      "Bloodborne party: set {} of the session's world changes as the guest's own "
                      "world loads",
@@ -1112,6 +1126,7 @@ std::optional<std::map<s32, bool>> guest_world;
 int guest_world_slot = -1;
 // When this game kept each change (KeptChangeYieldsToTeam); none for the file's.
 std::map<s32, s64> guest_world_kept_ms;
+KeptChangesUse guest_world_use;
 
 std::filesystem::path GuestWorldFile() {
     return Common::FS::GetUserPath(Common::FS::PathType::UserDir) /
@@ -1124,6 +1139,7 @@ std::map<s32, bool>& GuestWorldChanges() {
         std::ifstream file{GuestWorldFile()};
         const std::string text{std::istreambuf_iterator<char>{file}, {}};
         guest_world = ParseWorldChanges(text);
+        guest_world_use = {};
     }
     return *guest_world;
 }
@@ -1142,10 +1158,96 @@ void SaveGuestWorldChanges() {
 void ForgetGuestWorldChanges() {
     std::scoped_lock lock{guest_world_mutex};
     GuestWorldChanges().clear();
+    guest_world_use = {};
     SaveGuestWorldChanges();
 }
 
+void DropChangesSetAtHome() {
+    std::scoped_lock lock{guest_world_mutex};
+    auto& world = GuestWorldChanges();
+    const std::set<s32> set = guest_world_use.NoJoinCame();
+    if (std::erase_if(world, [&set](const auto& change) { return set.contains(change.first); }) >
+        0) {
+        SaveGuestWorldChanges();
+    }
+}
+
+// The guest's own marks (OwnMarkFlags) as its join began. Its game loads its save as it starts and
+// once more in the join, and the second time the flags are older than the first (2026-12-31: a gift
+// taken before a trip was offered again after a crash, though the save had both the weapon and the
+// mark). The team's world and the kept changes go in after that load; what is each player's own is
+// in neither, unless it changed since the last arrival.
+std::mutex own_marks_mutex;
+std::map<s32, bool> own_marks;
+
+std::function<std::optional<bool>(s32)> OwnMarkReader() {
+    const FlagStore store = ReadFlagStore();
+    std::set<s32> blocks;
+    for (const FlagBlock& block : store.blocks) {
+        blocks.insert(static_cast<s32>(block.id));
+    }
+    const s32 per_block = static_cast<s32>(store.flags_per_block);
+    return [blocks = std::move(blocks), per_block](s32 flag) -> std::optional<bool> {
+        if (per_block <= 0 || !blocks.contains(flag / per_block)) {
+            return std::nullopt;
+        }
+        return Coop::EventFlagOn(flag);
+    };
+}
+
+[[maybe_unused]] const bool own_marks_join_registered =
+    Coop::RegisterLifecycleReset("own marks (join)", {Lifecycle::Join}, [] {
+        if (!IsPartyGuestRole()) {
+            return;
+        }
+        static const std::vector<s32> flags = OwnMarkFlags();
+        const auto read = OwnMarkReader();
+        std::scoped_lock lock{own_marks_mutex};
+        own_marks.clear();
+        for (const s32 flag : flags) {
+            if (const auto on = read(flag)) {
+                own_marks.emplace(flag, *on);
+            }
+        }
+    });
+[[maybe_unused]] const bool own_marks_over_registered = Coop::RegisterLifecycleReset(
+    "own marks (over)", {Lifecycle::Trip, Lifecycle::Leave, Lifecycle::NewCharacter}, [] {
+        std::scoped_lock lock{own_marks_mutex};
+        own_marks.clear();
+    });
+
+void PutOwnMarksBack() {
+    std::scoped_lock lock{own_marks_mutex};
+    if (own_marks.empty()) {
+        return;
+    }
+    const auto back = OwnMarksToPutBack(own_marks, OwnMarkReader());
+    if (back.empty()) {
+        return; // that load is still to come
+    }
+    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    std::string text;
+    for (const auto& [flag, on] : back) {
+        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+        if (text.size() < 400) {
+            text += fmt::format(" {}{}", on ? "" : "-", flag);
+        }
+    }
+    own_marks.clear();
+    LOG_INFO(Debug, "Bloodborne party: put {} of the guest's own marks back as the join loads its "
+                    "save (-off):{}",
+             back.size(), text);
+}
+
 void KeepWorldChanges(const FlagChanges& changes) {
+    {
+        std::scoped_lock marks_lock{own_marks_mutex};
+        for (const auto& flags : {changes.set, changes.cleared}) {
+            for (const s32 flag : flags) {
+                own_marks.erase(flag); // the kept changes have it
+            }
+        }
+    }
     std::scoped_lock lock{guest_world_mutex};
     auto& world = GuestWorldChanges();
     const size_t before = world.size();
@@ -1154,6 +1256,7 @@ void KeepWorldChanges(const FlagChanges& changes) {
     for (const auto& flags : {changes.set, changes.cleared}) {
         for (const s32 flag : flags) {
             guest_world_kept_ms[flag] = now_ms;
+            guest_world_use.Changed(flag);
         }
     }
     SaveGuestWorldChanges();
@@ -1165,8 +1268,9 @@ void KeepWorldChanges(const FlagChanges& changes) {
 
 namespace Coop {
 
-// At home: sets the kept changes in the guest's own world; the ones that took are done.
-size_t SetGuestWorldChanges(bool keep) {
+// Sets the kept changes in the guest's own world; KeptChangesUse says which, and which are done.
+size_t SetGuestWorldChanges(KeptChangesUse::When when) {
+    const bool keep = when == KeptChangesUse::When::TripLoad;
     std::scoped_lock lock{guest_world_mutex};
     auto& world = GuestWorldChanges();
     using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
@@ -1188,6 +1292,10 @@ size_t SetGuestWorldChanges(bool keep) {
     size_t left_to_team = 0;
     std::array<std::optional<bool>, RitualAltarCount> empty_altars{};
     for (auto it = world.begin(); it != world.end();) {
+        if (!guest_world_use.Sets(it->first, when)) {
+            ++it;
+            continue;
+        }
         if (KeptChangeStaysWithTeam(it->first, team_mode, plays_in_team)) {
             ++left_to_team;
             ++it;
@@ -1224,7 +1332,8 @@ size_t SetGuestWorldChanges(bool keep) {
                                                                              it->second);
         if (EventFlagOn(it->first) == it->second) {
             ++set;
-            it = keep ? std::next(it) : world.erase(it);
+            it = guest_world_use.Done(it->first, when, plays_in_team) ? world.erase(it)
+                                                                      : std::next(it);
         } else {
             ++it;
         }
@@ -2093,7 +2202,7 @@ void KeepGuestProgress(bool in_session) {
     const size_t picked = SetGuestPickedFlags();
     LOG_INFO(Debug, "Bloodborne party: set {} of the guest's pickup flags in its own world",
              picked);
-    const size_t changes = SetGuestWorldChanges();
+    const size_t changes = SetGuestWorldChanges(KeptChangesUse::When::Home);
     LOG_INFO(Debug,
              "Bloodborne party: set {} of the session's world changes in the guest's own "
              "world",

@@ -271,6 +271,16 @@ TEST(BloodborneEnemyScaling, TheTeamsStrengthOverEachPlayersOwn) {
     EXPECT_FALSE(EnemiesWanted(rules, false, 1, std::nullopt).has_value());
 }
 
+// 2026-12-31: alone, a player still met the boss tempo of the team they had led the evening before.
+TEST(BloodborneHostRules, OutOfATeamTheGameIsAsItIs) {
+    const HostRules alone = RulesOutOfATeam(nullptr);
+    EXPECT_EQ(alone, HostRules{});
+    EXPECT_EQ(alone.boss_tempo, BossTempo::Vanilla);
+    EXPECT_FALSE(alone.rot);
+    EXPECT_FALSE(EnemiesWanted(alone, false, 1, std::nullopt).has_value()) << "no strength either";
+    EXPECT_EQ(RulesOutOfATeam("rot,aggressive"), ParseHostRules("rot,aggressive")) << "the rig's";
+}
+
 TEST(BloodborneEnemyScaling, TheTeamsStrengthFromItsRules) {
     EXPECT_FALSE(TeamStrength(0.0f, 0.0f, 0.0f).has_value()) << "none: the standard";
     const auto set = TeamStrength(2.0f, 0.0f, 4.0f);
@@ -322,8 +332,33 @@ TEST(BloodborneHostRules, FriendlyFireIsARuleOffByDefault) {
     EXPECT_EQ(ParseScreenRules("0,0,0,1,0,0,0,0"), rules);
     EXPECT_EQ(ParseScreenRules("0,0,0,1,0,0,0,0,0"), rules);
     EXPECT_FALSE(ParseScreenRules("0,0,0,1,0,0,0,0,2").has_value()) << "on or off";
-    EXPECT_FALSE(ParseScreenRules("0,0,0,1,0,0,0,0,1,1").has_value()) << "nothing after it";
+    EXPECT_FALSE(ParseScreenRules("0,0,0,1,0,0,0,0,1,1,1").has_value()) << "nothing after them";
     EXPECT_FALSE(ParseScreenRules("0,0,0,1,0,0,0,0,").has_value());
+}
+
+// The bosses' own HP, the tenth value, only written when they have one: a file or a message from
+// before it reads as it did.
+TEST(BloodborneHostRules, BossesMayHaveTheirOwnHp) {
+    HostRules rules;
+    rules.enemy_scaling = true;
+    rules.enemies = HarderEnemies{4.0f, 1.25f, 2.0f, 8.0f};
+    EXPECT_EQ(ScreenRulesText(rules), "0,0,0,1,0,4,1.25,2,0,8");
+    EXPECT_EQ(ParseScreenRules("0,0,0,1,0,4,1.25,2,0,8"), rules);
+    rules.friendly_fire = true;
+    EXPECT_EQ(ParseScreenRules(ScreenRulesText(rules)), rules);
+    EXPECT_EQ(ParseScreenRules("0,0,0,1,0,4,1.25,2")->enemies->BossHp(), 4.0f);
+    EXPECT_FALSE(ParseScreenRules("0,0,0,1,0,4,1.25,2,0,11").has_value());
+    // Auto: both grow with the hunters on the map, the bosses' from their own number.
+    const auto three = TeamScaledEnemies(3, *rules.enemies);
+    ASSERT_TRUE(three);
+    EXPECT_FLOAT_EQ(three->hp, 2.5f);
+    EXPECT_FLOAT_EQ(three->BossHp(), 4.5f);
+    EXPECT_FLOAT_EQ(TeamScaledEnemies(3, HarderEnemies{4.0f, 1.25f, 2.0f})->BossHp(), 2.5f);
+    // Bosses alone harder, the rest as in the game.
+    const auto only = ParseScreenRules("0,0,0,0,0,1,1,1,0,6");
+    ASSERT_TRUE(only && only->enemies);
+    EXPECT_EQ(only->enemies->hp, 1.0f);
+    EXPECT_EQ(only->enemies->BossHp(), 6.0f);
 }
 
 // Kaniel 2026-11-11: the launcher has no party settings any more: the rules a player set on the

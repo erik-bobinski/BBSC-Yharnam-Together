@@ -710,7 +710,10 @@ bool RebuildsFromSave(const SavedJoinTask& saved);
 // remote member's does; this game's own task (kind 2 or 3) has nobody to wait for, and it is
 // what creates the host's character on a guest (rig party-death 2026-11-02: a host that had
 // joined the team's new host was saved at step 3, its wipe's rebuild waited for its own data
-// and the players never saw each other).
+// and the players never saw each other). So does a guest with no save: it joined so shortly before
+// the trip that the game had made no task for it (2026-12-30, 11 s before the host's lamp). All of
+// its data came while there was no task to mark, step 4 waited for that mark for good, and the
+// host played beside a guest without a body.
 bool RebuiltTaskWaits(const SavedJoinTask* saved, s32 kind);
 // A guest that took the team's host role and opened its session can stand hosting with NetSync
 // at 0 (+0x84, 4 on any host), where the game sends none of ch 6 and drops it on receive: both
@@ -785,8 +788,9 @@ constexpr s32 InSessionStep = 6;
 bool ShouldRecreateAfterTrip(s32 kind, s32 step);
 // Kaniel's playtest 2026-10-16: krolebord joined in place and never saw Lisara: her task in his
 // game stayed at step 1 (waiting for her character data) and nothing asked for it. A remote
-// player's task still before CreateCharacterStep is one to ask the data for.
-bool WaitsForMemberData(s32 kind, s32 step);
+// player's task still before CreateCharacterStep is one to ask the data for, and so is one in that
+// step without the mark (`flags` bit 0) that the data is there.
+bool WaitsForMemberData(s32 kind, s32 step, u8 flags);
 s32 RemoteTaskKind(bool hosting);
 // SessionManager +0x118: set by the game's kick-all (0x0178D7F8, the ForceSummonSuccess handler);
 // while it is set the host kicks every joiner on arrival (0x01ED121E, reason 0xff000019) until the
@@ -1142,6 +1146,13 @@ struct LampLight {
     bool operator==(const LampLight&) const = default;
 };
 std::optional<LampLight> LampOfLightRequest(s32 flag);
+// Every flag of the player's own progress (PerPlayer, kept for its own world): a gift received, a
+// weapon once owned, a gesture learned. Without the lamps' "light it": a request, not progress.
+std::vector<s32> OwnMarkFlags();
+// Those of `before` that read otherwise now, with what they were; `now` is empty for a flag the
+// game does not hold at the moment.
+std::vector<std::pair<s32, bool>> OwnMarksToPutBack(
+    const std::map<s32, bool>& before, const std::function<std::optional<bool>(s32)>& now);
 // Kaniel's playtest 2026-10-20: krolebord lit the Witch's Abode lamp while she lived; his event
 // 7100 ran, lit nothing and ended, and the lamp never lit after her kill. A light request is
 // refused while its lamp's character is off in this game (`lamp_character_off`, none: no such
@@ -2174,6 +2185,29 @@ struct CharacterHits {
 std::vector<CharacterHits> HitsLikeTheHost(std::span<const CharacterShown> host,
                                            std::span<const CharacterHits> mine,
                                            const std::unordered_set<u32>& kill_hidden);
+// Brador waits to invade under effect 5560 (a wisp of red smoke, no lock-on, his AI holds still) and
+// with his hits off; as he invades, the script takes both away, in its own game only. Each game runs
+// that script for its own player. 2026-12-30: he invaded a guest alone in the Hamlet, the host came
+// 55 s later, its game had him wait again and sent the effect to everyone, then he invaded the host.
+// The guest's script was past that point, so its copy stayed smoke: the guest could not see him, and
+// whenever the guest's game ran him he stood still. In these maps the effect never goes without the
+// hits off (in Yahar'gul it does: 12804000 hides enemies that can be hit).
+constexpr s32 WaitingInvaderEffect = 5560;
+constexpr bool InvaderWaitsWithHitsOff(u32 map) {
+    return map == 0x23000000 || map == 0x24000000; // the Nightmare and the Fishing Hamlet
+}
+// The copies under the effect (`covered`) to take it from: the host has had them on near it, alive
+// and with their hits on for HoldMs. Not at once: as the host arrives, its first board comes before
+// its script switched the hits off.
+class InvadersToUncover {
+public:
+    static constexpr s64 HoldMs = 2'500;
+    std::vector<u32> Due(std::span<const CharacterShown> host, std::span<const u32> covered,
+                         s64 now_ms);
+
+private:
+    std::map<u32, s64> since;
+};
 // On this member's map change: back on, every character it switched off (`switched_off`) that is
 // still loaded and off (`mine`). Characters by a map border stay loaded across it.
 std::vector<CharacterSwitch> UndoneOnMapChange(const std::unordered_set<u32>& switched_off,
@@ -2389,8 +2423,12 @@ constexpr s64 StuckDeathMs = 3'000;
 // tells the others once. A guest that loaded the area later never got it: Brador waits with effect
 // 5560 (only a wisp of smoke, and his AI holds still), and in the guest's game he stood there and
 // attacked, while the scripts' "hits off" kept both players from hurting him (2026-12-26). The same
-// script runs in every member's game, so each one gives the effect to its own copy.
-bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership);
+// script runs in every member's game, so each one gives the effect to its own copy. Not one that
+// takes or gives HP (`changes_hp`): the HP is one for all, from the game that runs the enemy.
+// 2026-12-30: the clinic's first beast starts with 60 % of its HP taken (effect 5617); each guest's
+// game took them once more, and it lay dead before anyone came.
+bool KeepsScriptEffectHere(bool party_guest, bool in_party_session, std::optional<s16> ownership,
+                           bool changes_hp);
 bool FinishesStuckDeath(bool killed_by_member, s32 hp, u8 death_flags,
                         std::optional<s64> zero_since_ms, s64 now_ms);
 
@@ -2563,6 +2601,8 @@ std::vector<MultiplayerWall> MultiplayerWalls();
 // 0.7 at +0x10). A party guest keeps its full HP.
 constexpr s32 PhantomHpEffect = 9006;
 constexpr u64 SpEffectMaxHpRateOffset = 0x10;
+constexpr u64 SpEffectChangeHpRateOffset = 0x9C;  // f32, % of the max HP taken (below 0: given)
+constexpr u64 SpEffectChangeHpPointOffset = 0xA0; // s32
 // A cursed chalice dungeon halves its host's max HP (4730). A summoned guest gets 4735 (0.7143), a
 // League one 4736 (0.7003), which make the same half together with 9006's 0.7 (and the League's
 // 1.02). Without 9006's cut a party guest kept 71% where its host had 50 (2026-12-29), so both rows
@@ -2842,6 +2882,10 @@ struct HarderEnemies {
     float hp = 1.0f;
     float damage = 1.0f;
     float poise = 1.0f;
+    float boss_hp = 0.0f; // the bosses' own HP rate (IsBossRow); 0: `hp`, as every enemy's
+    float BossHp() const {
+        return boss_hp != 0.0f ? boss_hp : hp;
+    }
     bool operator==(const HarderEnemies&) const = default;
 };
 std::optional<HarderEnemies> ParseHarderEnemies(std::string_view setting);
@@ -2859,8 +2903,48 @@ s16 HarderEnemyPoise(s16 poise, u32 hp, float rate);
 u16 HarderEnemyAttack(u16 attack, float rate);
 // The rows changed (each row's data once, rows outside the table skipped); 0 for another table
 // (for attacks, also for AtkParam_Pc).
-std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder);
+// The bosses' rows take their own HP rate; `chalice`: on a chalice map (see CommonRow).
+std::size_t MakeNpcParamHarder(std::span<u8> param, const HarderEnemies& harder,
+                               bool chalice = false);
 std::size_t MakeNpcAttacksHarder(std::span<u8> param, float damage);
+// The loaded NpcParam (at `address`, `table` as it is now) by a row's address: which row a
+// character has, and the HP the game's own table gives it (`own`, empty: `table` is the game's).
+class LoadedNpcRows {
+public:
+    struct Row {
+        s32 id;
+        u32 own_hp;
+    };
+    LoadedNpcRows(u64 address, std::span<const u8> table, std::span<const u8> own);
+    std::optional<Row> At(u64 row_address) const;
+
+private:
+    u64 address_;
+    std::span<const u8> own_;
+    std::vector<std::pair<u64, s32>> rows_; // each row's data offset and id, by offset
+};
+// The HP before and after a new rate, for RescaleLoadedHp: the very numbers the table holds with
+// each (`own_hp` the row's own), when the copy's `base` is the old one. A copy made before the new
+// rate then has the HP of one made after it; scaled by the rates alone it was cut to a whole number
+// each time and lost up to 4 % as hunters came and went (rig 2026-12-31: 344 HP here, 359 there).
+std::pair<float, float> LoadedHpRates(u32 own_hp, s32 base, float old_rate, float new_rate);
+// The HP rate in each human boss's copy (their rows have no HP the table could scale): what this
+// game wrote, told apart from a copy the world made again (another character, or the game's HP).
+class HumanBossHp {
+public:
+    // The rate the copy has now: 1 unless it is the one written, still with the base written.
+    float RateOf(u32 handle, u64 character, s32 base) const;
+    void Wrote(u32 handle, u64 character, s32 base, float rate);
+    void Keep(std::span<const u32> handles); // forgets every other one (gone from the world)
+
+private:
+    struct Copy {
+        u64 character;
+        s32 base;
+        float rate;
+    };
+    std::map<u32, Copy> copies_;
+};
 // Bug audit 24 (Redichoti 2026-10-30; rig hp-lossy-link 2026-11-10): the scaling changes the
 // tables only, so copies loaded before a second hunter came kept their old stats (the host's
 // 484/484 against the guest's 484/726 for one enemy), and the game's own HP sync (the owner's HP as
@@ -4037,6 +4121,14 @@ std::string GameHudString(std::span<const u8, GameHudStringSize> raw,
 constexpr u64 PlayerGameNameHolderAt = 0x5D0;
 std::string GameStringUtf8(std::span<const u8, GameHudStringSize> raw,
                            const std::function<std::vector<char16_t>(u64, size_t)>& read);
+// The game's own list of saves, filled at the title ([GameDataMan+0x58], read by its load menu at
+// 0x0167062A): a byte for each of the ten slots, 1 when there is a save, and in each entry first
+// the character's name, 16 characters and an end. "" for a slot without a save.
+constexpr u64 SaveListAt = 0x58;
+constexpr size_t SaveSlots = 10, SaveSlotUsedAt = 0x10, SaveSlotNameAt = 0x20;
+constexpr size_t SaveSlotSize = 0x220, SaveSlotNameChars = 16;
+constexpr size_t SaveListSize = SaveSlotNameAt + SaveSlots * SaveSlotSize;
+std::string SaveSlotName(std::span<const u8, SaveListSize> list, u32 slot);
 // Phase 11: the name line of the nameplate over `name` (the game's, an online id): the member's
 // character name as html text, when the panel knows one; else the game's own stays.
 std::optional<std::string> NameplateNameLine(const struct PartyPanel& panel, std::string_view name);

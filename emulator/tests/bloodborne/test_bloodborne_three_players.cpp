@@ -576,6 +576,9 @@ TEST(BloodborneThreePlayers, AGuestStillJoiningAtATripIsRebuiltAsAFreshJoin) {
     const SavedJoinTask joined{RemoteGuestTask, 0xB0, 1, 0xC, InSessionStep};
     const SavedJoinTask joining{RemoteGuestTask, 0xB0, 0, 0x4, 3};
     EXPECT_FALSE(RebuiltTaskWaits(nullptr, RemoteHostTask));
+    // 2026-12-30: a guest rejoined 11 s before the host's lamp, and the game had no task for it yet.
+    EXPECT_TRUE(RebuiltTaskWaits(nullptr, RemoteGuestTask)) << "nobody marked its data as there";
+    EXPECT_FALSE(RebuiltTaskWaits(nullptr, LocalTaskKind(false)));
     EXPECT_FALSE(RebuiltTaskWaits(&joined, RemoteHostTask));
     EXPECT_TRUE(RebuiltTaskWaits(&joining, RemoteHostTask)) << "a member's data has not come";
     EXPECT_TRUE(RebuiltTaskWaits(&joining, RemoteGuestTask));

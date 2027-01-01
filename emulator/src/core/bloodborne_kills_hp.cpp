@@ -259,6 +259,23 @@ constexpr u64 ScriptEffectOffset = 0x017BCAC8;
 constexpr std::array<u8, 12> ScriptEffect{0x45, 0x31, 0xC9, 0x44, 0x89, 0xFE,
                                           0x48, 0x89, 0xC7, 0x48, 0x89, 0xC2};
 
+// Whether effect `effect` takes or gives HP, by the loaded SpEffectParam.
+bool EffectChangesHp(s32 effect) {
+    const u64 param = FindLoadedParam("SP_EFFECT_PARAM_ST");
+    if (param == 0 || !HasMemoryAccess(param, 0x40, MemoryProt::CpuRead)) {
+        return false;
+    }
+    const u64 table_size = 0x40 + u64{ReadValue<u16>(param, 0x0A)} * 24;
+    if (!HasMemoryAccess(param, table_size, MemoryProt::CpuRead)) {
+        return false;
+    }
+    const auto row = FindParamRow({reinterpret_cast<const u8*>(param), table_size}, effect);
+    return row &&
+           HasMemoryAccess(param + *row, SpEffectChangeHpPointOffset + 4, MemoryProt::CpuRead) &&
+           (ReadValue<float>(param + *row, SpEffectChangeHpRateOffset) != 0.0f ||
+            ReadValue<s32>(param + *row, SpEffectChangeHpPointOffset) != 0);
+}
+
 void PS4_SYSV_ABI GiveScriptEffectHere(u64, GuestRegisterSnapshot* registers) {
     if (!IsPartyGuestRole() || !InPartySession()) {
         return;
@@ -268,7 +285,8 @@ void PS4_SYSV_ABI GiveScriptEffectHere(u64, GuestRegisterSnapshot* registers) {
     const u64 word =
         character >= 0x10000 && world >= 0x10000 ? OwnershipWordAddress(world, character) : 0;
     if (!KeepsScriptEffectHere(true, true,
-                               word != 0 ? std::optional{ReadValue<s16>(word, 0)} : std::nullopt)) {
+                               word != 0 ? std::optional{ReadValue<s16>(word, 0)} : std::nullopt,
+                               EffectChangesHp(static_cast<s32>(registers->r15)))) {
         return;
     }
     registers->r8 = 1;
@@ -950,16 +968,29 @@ bool SwitchHere(u64 character, bool disabled) {
     return true;
 }
 
-// The character's NpcParam npcType ([vtable +0x168 (character) +8] is its row, see
-// GiveMemberKillDrop), if it reads.
-std::optional<u8> NpcTypeOf(u64 character) {
+} // namespace
+
+namespace Coop {
+
+// The address of the character's NpcParam row ([vtable +0x168 (character) +8], see
+// GiveMemberKillDrop), 0 when it does not read.
+u64 NpcParamRowOf(u64 character) {
     const u64 vtable = ReadValue<u64>(character, 0);
     const u64 npc_of = vtable >= 0x10000 ? ReadValue<u64>(vtable, 0x168) : 0;
     if (npc_of < 0x10000) {
-        return std::nullopt;
+        return 0;
     }
     const u64 holder = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(npc_of)(character);
-    const u64 npc = holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
+    return holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
+}
+
+} // namespace Coop
+
+namespace {
+
+// Its npcType, if the row reads.
+std::optional<u8> NpcTypeOf(u64 character) {
+    const u64 npc = Coop::NpcParamRowOf(character);
     if (npc < 0x10000 || !HasMemoryAccess(npc, NpcTypeOffset + 1, MemoryProt::CpuRead)) {
         return std::nullopt;
     }
@@ -3171,6 +3202,39 @@ void UndoGuestChangesOnMapChange(u32 map, std::span<const u64> characters) {
 // stay loaded and drawn with the byte set, so they are switched off here (and those the host
 // switched off: the copy of Iosefka by her door), and back on once the host shows them again (see
 // SwitchedLikeTheHost). Never the players.
+// See InvadersToUncover: `characters` are this guest's copies. BB_COOP_INVADERS=0: as the game has it.
+void UncoverInvaders(u32 map, std::span<const u64> characters,
+                     std::span<const CharacterShown> host) {
+    static const bool on = [] {
+        const char* setting = std::getenv("BB_COOP_INVADERS");
+        return !setting || std::string_view{setting} != "0";
+    }();
+    static s64 looked_ms = 0;
+    const s64 now_ms = SteadyMilliseconds();
+    if (!on || !InvaderWaitsWithHitsOff(map) || now_ms - looked_ms < 250) {
+        return;
+    }
+    looked_ms = now_ms;
+    std::vector<u32> covered;
+    for (const u64 character : characters) {
+        if (HasPlayerEffect(character, WaitingInvaderEffect)) {
+            covered.push_back(ReadValue<u32>(character, 0x08));
+        }
+    }
+    static InvadersToUncover invaders;
+    for (const u32 handle : invaders.Due(host, covered, now_ms)) {
+        const auto at = std::ranges::find_if(characters, [&](u64 character) {
+            return ReadValue<u32>(character, 0x08) == handle;
+        });
+        if (EndPlayerEffect(*at, WaitingInvaderEffect)) {
+            LOG_INFO(Debug,
+                     "Bloodborne party: {:#x} invades in the host's game and was still waiting in "
+                     "this one: effect {} taken off",
+                     handle, WaitingInvaderEffect);
+        }
+    }
+}
+
 void SwitchCharactersLikeTheHost(u32 map, std::span<const u64> characters,
                                  std::span<const CharacterShown> host,
                                  const std::unordered_set<u32>& kill_hidden) {
@@ -3254,6 +3318,7 @@ void SwitchCharactersLikeTheHost(u32 map, std::span<const u64> characters,
                  "(off, +on):{}",
                  map, hit_which);
     }
+    UncoverInvaders(map, pointers, host);
 }
 
 // See StoryRemovals: what this game's story removed on its last visit of the map is switched off

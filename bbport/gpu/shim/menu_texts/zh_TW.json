@@ -484,7 +484,7 @@
  "Ask to join": "申請加入",
  " of ": " / ",
  "Team settings": "隊伍設定",
- "In a team its leader chooses these for everyone.": "在隊伍中由隊長為所有人選擇。",
+ "You're not in a co-op team. The game's normal settings are used.": "你不在合作隊伍中。使用遊戲的一般設定。",
  "Your choice is the whole team's.": "你的選擇適用於整個隊伍。",
  "The leader chooses these for the team.": "由隊長為隊伍選擇。",
  "Joining": "加入",
@@ -584,5 +584,9 @@
  "In a team": "已在隊伍中",
  "Section": "區塊",
  "Saves your progress and closes the game": "儲存進度並關閉遊戲",
- "Closes the game": "關閉遊戲"
+ "Closes the game": "關閉遊戲",
+ "Boss HP": "頭目HP",
+ "Same as enemies": "與敵人相同",
+ "your team now:": "你們隊伍目前：",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "頭目單獨的HP倍率：遊戲本篇、DLC和聖杯迷宮的所有頭目，不影響其他敵人。"
 }

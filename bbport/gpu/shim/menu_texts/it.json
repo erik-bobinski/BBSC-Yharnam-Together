@@ -484,7 +484,7 @@
  "Ask to join": "Chiedi di unirti",
  " of ": " su ",
  "Team settings": "Impostazioni della squadra",
- "In a team its leader chooses these for everyone.": "In una squadra le sceglie il capo per tutti.",
+ "You're not in a co-op team. The game's normal settings are used.": "Non sei in una squadra co-op. Valgono le impostazioni normali del gioco.",
  "Your choice is the whole team's.": "La tua scelta vale per tutta la squadra.",
  "The leader chooses these for the team.": "Il capo le sceglie per la squadra.",
  "Joining": "Accesso",
@@ -584,5 +584,9 @@
  "In a team": "In una squadra",
  "Section": "Sezione",
  "Saves your progress and closes the game": "Salva i progressi e chiude il gioco",
- "Closes the game": "Chiude il gioco"
+ "Closes the game": "Chiude il gioco",
+ "Boss HP": "PS dei boss",
+ "Same as enemies": "Come i nemici",
+ "your team now:": "la vostra squadra ora:",
+ "The bosses' own HP, times the game's: every boss of the game, the DLC and the chalice dungeons, and no other enemy.": "I PS propri dei boss, moltiplicati per quelli del gioco: tutti i boss del gioco, del DLC e dei dungeon del calice, e nessun altro nemico."
 }

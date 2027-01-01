@@ -301,6 +301,28 @@ TEST(BloodbornePartyHud, ReadsACharactersName) {
     EXPECT_EQ(GameStringUtf8(long_name, none), "");
 }
 
+TEST(BloodbornePartyHud, TheTitlesListOfSavesNamesACharacter) {
+    std::vector<u8> bytes(SaveListSize);
+    const auto put = [&](u32 slot, std::u16string_view name) {
+        bytes[SaveSlotUsedAt + slot] = 1;
+        std::memcpy(bytes.data() + SaveSlotNameAt + slot * SaveSlotSize, name.data(),
+                    name.size() * sizeof(char16_t));
+    };
+    put(0, u"Lady Maria");
+    put(3, u"\u041b\u0438\u0437\u0430");
+    put(9, u"sixteen letters.");
+    put(5, u"seventeen letters");
+    const std::span<const u8, SaveListSize> list{bytes.data(), SaveListSize};
+    EXPECT_EQ(SaveSlotName(list, 0), "Lady Maria");
+    EXPECT_EQ(SaveSlotName(list, 3), "\xd0\x9b\xd0\xb8\xd0\xb7\xd0\xb0");
+    EXPECT_EQ(SaveSlotName(list, 9), "sixteen letters.");
+    EXPECT_EQ(SaveSlotName(list, 5), "") << "not a character's name";
+    EXPECT_EQ(SaveSlotName(list, 1), "") << "no save there";
+    EXPECT_EQ(SaveSlotName(list, 10), "") << "no such slot";
+    bytes[SaveSlotUsedAt] = 0;
+    EXPECT_EQ(SaveSlotName(list, 0), "") << "deleted: the old name still stands there";
+}
+
 // The nameplate over a downed member says so, with its revive, in the tag's own red; the others
 // keep the game's role line.
 TEST(BloodbornePartyHud, TheNameplateOfADownedMemberShowsItsRevive) {
@@ -1489,12 +1511,15 @@ TEST(BloodbornePartyDeath, AGuestNeverBringsBackItsOwnKillTheHostHasNotSeenYet) 
 // 2026-12-26: Brador (0x1003c008) waits with effect 5560, given once by a script as the area loads.
 // The guest's game refused it, the host's had sent it before the guest was there.
 TEST(BloodbornePartyDeath, AGuestGivesAScriptsEffectToItsCopyOfAnothersEnemy) {
-    EXPECT_TRUE(KeepsScriptEffectHere(true, true, s16{-32768}));
-    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{0}))
+    EXPECT_TRUE(KeepsScriptEffectHere(true, true, s16{-32768}, false));
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{-32768}, true))
+        << "the clinic's beast lost 60 % of its HP once for each player (2026-12-30)";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, s16{0}, false))
         << "this game runs it: as the game does";
-    EXPECT_FALSE(KeepsScriptEffectHere(true, true, std::nullopt)) << "a player, no enemy";
-    EXPECT_FALSE(KeepsScriptEffectHere(false, true, s16{-32768})) << "the host's goes to everyone";
-    EXPECT_FALSE(KeepsScriptEffectHere(true, false, s16{-32768})) << "co-op with strangers";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, true, std::nullopt, false)) << "a player, no enemy";
+    EXPECT_FALSE(KeepsScriptEffectHere(false, true, s16{-32768}, false))
+        << "the host's goes to everyone";
+    EXPECT_FALSE(KeepsScriptEffectHere(true, false, s16{-32768}, false)) << "co-op with strangers";
 }
 
 // Rig shadows-look 2026-11-04: both games killed the 2nd Shadow (0x10024060) at once. The host
