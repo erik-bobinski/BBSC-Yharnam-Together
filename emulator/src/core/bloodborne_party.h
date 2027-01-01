@@ -2069,6 +2069,10 @@ OwnRestore RestoresOwnCharacters(std::span<const u32> own,
 // removes them: switched on and forgotten). A guest's characters hidden to match the host's board
 // (the hide byte) count as removed by the story (the host's is the same story); those it only
 // switched off do not (held, nothing would show the story switched them off too), nor a kill.
+// Never in a chalice dungeon. They all have one map number, and their events and rooms use the
+// same switch. 2027-01-01: back in a dungeon after a visit to another one, the other's characters
+// were held, and the time-out switched on 62 that this dungeon's events had off: 34 of its
+// Bloodlickers, two of them in its first boss fight.
 struct StoryCharacter {
     u32 handle = 0;
     bool removed = false;  // the hide byte +0x28
