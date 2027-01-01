@@ -430,9 +430,10 @@ std::string Session() {
                       m.state == BBCOOP_LOBBY_PLAYING ? "playing" : m.state == BBCOOP_LOBBY_TITLE ? "at the title" : "offline",
                       m.ready ? ", ready" : "");
     }
-    out += Format("rules: rot %d travel %d vote %d scale %d tempo %d friendly fire %d hp %.2f (bosses %.2f) damage %.2f poise %.2f "
+    out += Format("rules%s: rot %d travel %d vote %d scale %d tempo %d friendly fire %d hp %.2f (bosses %.2f) damage %.2f poise %.2f "
                   "death %d invaders %d\n",
-                  lobby->rule_rot, lobby->rule_travel, lobby->rule_vote, lobby->rule_scale, lobby->rule_tempo,
+                  lobby->in_team ? "" : " kept for the next team, not in use", lobby->rule_rot, lobby->rule_travel,
+                  lobby->rule_vote, lobby->rule_scale, lobby->rule_tempo,
                   lobby->rule_friendly_fire, lobby->rule_hp, lobby->rule_boss_hp, lobby->rule_damage, lobby->rule_poise,
                   lobby->death_mode, lobby->allow_invaders);
     if (lobby->notice[0]) {

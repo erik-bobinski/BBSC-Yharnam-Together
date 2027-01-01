@@ -484,7 +484,7 @@
  "Ask to join": "Demander à rejoindre",
  " of ": " sur ",
  "Team settings": "Réglages de l'équipe",
- "You're not in a co-op team. The game's normal settings are used.": "Vous n'êtes pas dans une équipe coop. Les réglages normaux du jeu s'appliquent.",
+ "These only apply in a co-op team. You're not in one right now.": "Ils ne s'appliquent que dans une équipe coop. Vous n'êtes dans aucune équipe pour le moment.",
  "Your choice is the whole team's.": "Votre choix vaut pour toute l'équipe.",
  "The leader chooses these for the team.": "Le chef les choisit pour l'équipe.",
  "Joining": "Accès",

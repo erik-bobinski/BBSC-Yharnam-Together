@@ -484,7 +484,7 @@
  "Ask to join": "申請加入",
  " of ": " / ",
  "Team settings": "隊伍設定",
- "You're not in a co-op team. The game's normal settings are used.": "你不在合作隊伍中。使用遊戲的一般設定。",
+ "These only apply in a co-op team. You're not in one right now.": "這些設定僅在合作隊伍中生效。你目前不在隊伍中。",
  "Your choice is the whole team's.": "你的選擇適用於整個隊伍。",
  "The leader chooses these for the team.": "由隊長為隊伍選擇。",
  "Joining": "加入",

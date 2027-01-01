@@ -670,6 +670,27 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
     // that names it; nothing of that lobby works then).
     const std::string refusal = Libraries::Net::ServerLinkRefusal();
     const auto state = Coop::TeamLobbyState();
+    {
+        // Kaniel 2026-10-25: the host rules the hunt plays by. In no team the ones kept for this
+        // player's next one, also without the server: the settings page shows them.
+        const Core::Bloodborne::HostRules rules =
+            state && state->has_team() ? Coop::ActiveHostRules() : Coop::NextTeamRules();
+        lobby->rule_rot = rules.rot ? 1 : 0;
+        lobby->rule_travel = rules.travel_together ? 1 : 0;
+        lobby->rule_vote = rules.travel_vote ? 1 : 0;
+        lobby->rule_scale = rules.enemy_scaling ? 1 : 0;
+        lobby->rule_tempo = static_cast<int>(rules.boss_tempo);
+        lobby->rule_friendly_fire = rules.friendly_fire ? 1 : 0;
+        // Kaniel 2026-11-05: the team's enemy strength (the standard when it set none).
+        const Core::Bloodborne::HarderEnemies strength = rules.enemies.value_or(
+            Core::Bloodborne::HarderEnemies{Core::Bloodborne::HarderDefaultHp,
+                                            Core::Bloodborne::HarderDefaultDamage,
+                                            Core::Bloodborne::HarderDefaultPoise});
+        lobby->rule_hp = strength.hp;
+        lobby->rule_damage = strength.damage;
+        lobby->rule_poise = strength.poise;
+        lobby->rule_boss_hp = strength.boss_hp;
+    }
     if (!state || !refusal.empty()) {
         static_assert(sizeof(lobby->notice) > BloodborneCoop::RefusalNoticeMax);
         CopyName(lobby->notice, sizeof(lobby->notice),
@@ -695,25 +716,6 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
         lobby->refused = Coop::TeamLobbyRefusals();
     }
     lobby->link_lost = Libraries::Net::ServerLinkWelcomed() ? 0 : 1;
-    {
-        // Kaniel 2026-10-25: the host rules the hunt plays by.
-        const Core::Bloodborne::HostRules rules = Coop::ActiveHostRules();
-        lobby->rule_rot = rules.rot ? 1 : 0;
-        lobby->rule_travel = rules.travel_together ? 1 : 0;
-        lobby->rule_vote = rules.travel_vote ? 1 : 0;
-        lobby->rule_scale = rules.enemy_scaling ? 1 : 0;
-        lobby->rule_tempo = static_cast<int>(rules.boss_tempo);
-        lobby->rule_friendly_fire = rules.friendly_fire ? 1 : 0;
-        // Kaniel 2026-11-05: the team's enemy strength (the standard when it set none).
-        const Core::Bloodborne::HarderEnemies strength = rules.enemies.value_or(
-            Core::Bloodborne::HarderEnemies{Core::Bloodborne::HarderDefaultHp,
-                                            Core::Bloodborne::HarderDefaultDamage,
-                                            Core::Bloodborne::HarderDefaultPoise});
-        lobby->rule_hp = strength.hp;
-        lobby->rule_damage = strength.damage;
-        lobby->rule_poise = strength.poise;
-        lobby->rule_boss_hp = strength.boss_hp;
-    }
     if (state->has_team()) {
         const bbcoop::Team& team = state->team();
         lobby->in_team = 1;
