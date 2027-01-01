@@ -484,7 +484,7 @@
  "Ask to join": "Vraag om mee te doen",
  " of ": " van ",
  "Team settings": "Teaminstellingen",
- "You're not in a co-op team. The game's normal settings are used.": "Je zit niet in een co-opteam. De normale instellingen van het spel gelden.",
+ "These only apply in a co-op team. You're not in one right now.": "Deze gelden alleen in een co-opteam. Je zit nu niet in een team.",
  "Your choice is the whole team's.": "Jouw keuze geldt voor het hele team.",
  "The leader chooses these for the team.": "De leider kiest deze voor het team.",
  "Joining": "Toegang",

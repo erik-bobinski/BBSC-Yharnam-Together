@@ -281,6 +281,18 @@ TEST(BloodborneHostRules, OutOfATeamTheGameIsAsItIs) {
     EXPECT_EQ(RulesOutOfATeam("rot,aggressive"), ParseHostRules("rot,aggressive")) << "the rig's";
 }
 
+// The settings page out of a team: what the next team gets, the server's default when none are kept.
+TEST(BloodborneHostRules, TheNextTeamStartsWithTheKeptRulesOrTheServersDefault) {
+    const HostRules none = RulesForNextTeam(std::nullopt);
+    EXPECT_TRUE(none.enemy_scaling) << "Auto";
+    EXPECT_FALSE(none.enemies.has_value()) << "the standard strength";
+    EXPECT_EQ(none.boss_tempo, BossTempo::Vanilla);
+    EXPECT_FALSE(none.rot || none.travel_together || none.friendly_fire);
+    HostRules kept;
+    kept.enemies = HarderEnemies{8.0f, 1.25f, 2.0f};
+    EXPECT_EQ(RulesForNextTeam(kept), kept);
+}
+
 TEST(BloodborneEnemyScaling, TheTeamsStrengthFromItsRules) {
     EXPECT_FALSE(TeamStrength(0.0f, 0.0f, 0.0f).has_value()) << "none: the standard";
     const auto set = TeamStrength(2.0f, 0.0f, 4.0f);

@@ -484,7 +484,7 @@
  "Ask to join": "Be att få gå med",
  " of ": " av ",
  "Team settings": "Laginställningar",
- "You're not in a co-op team. The game's normal settings are used.": "Du är inte i ett co-op-lag. Spelets vanliga inställningar gäller.",
+ "These only apply in a co-op team. You're not in one right now.": "De gäller bara i ett co-op-lag. Du är inte i något just nu.",
  "Your choice is the whole team's.": "Ditt val gäller hela laget.",
  "The leader chooses these for the team.": "Ledaren väljer dessa för laget.",
  "Joining": "Anslutning",

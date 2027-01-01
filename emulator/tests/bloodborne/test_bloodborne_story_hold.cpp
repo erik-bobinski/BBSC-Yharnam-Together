@@ -110,6 +110,35 @@ TEST(StoryHold, OneTheStoryNoLongerRemovesComesBackAndIsForgotten) {
     EXPECT_FALSE(removals.Remembers(Yharnam, Gilbert));
 }
 
+// 2027-01-01: two chalice dungeons, one map number. The second one's removals were held in the first
+// and switched on after StoryHoldMs, though the first one's own events had them off.
+TEST(StoryHold, NothingIsHeldOrSwitchedOnInAChaliceDungeon) {
+    constexpr u32 Dungeon = 0x1d000000;
+    constexpr u32 Bloodlicker = 0x1002c0ba;
+    StoryRemovals removals;
+    const std::vector<StoryCharacter> other{Removed(Bloodlicker)};
+    EXPECT_EQ(removals.Step(Dungeon, 0, StoryHoldMs, other), StoryHoldStep{});
+    EXPECT_FALSE(removals.Remembers(Dungeon, Bloodlicker));
+    const s64 load = 60'000;
+    const std::vector<StoryCharacter> fresh{Shown(Bloodlicker)};
+    EXPECT_EQ(removals.Step(Dungeon, load, load + 100, fresh), StoryHoldStep{});
+    const std::vector<StoryCharacter> off{Off(Bloodlicker)};
+    EXPECT_EQ(removals.Step(Dungeon, load, load + 100 + StoryHoldMs, off), StoryHoldStep{});
+}
+
+// What was held as the player left for a dungeon is not the dungeon's to switch on.
+TEST(StoryHold, AHoldDoesNotFollowThePlayerIntoAChaliceDungeon) {
+    StoryRemovals removals = AfterAFirstVisit();
+    const s64 load = 60'000;
+    const std::vector<StoryCharacter> fresh{Shown(Gilbert)};
+    ASSERT_EQ(removals.Step(Yharnam, load, load + 100, fresh).hold, std::vector<u32>{Gilbert});
+    removals.Held(Gilbert, load + 100);
+    const std::vector<StoryCharacter> off{Off(Gilbert)};
+    EXPECT_EQ(removals.Step(0x1d000000, load + 5'000, load + 100 + StoryHoldMs, off),
+              StoryHoldStep{});
+    EXPECT_TRUE(removals.Remembers(Yharnam, Gilbert));
+}
+
 TEST(StoryHold, AKillIsNoRemovalButAHideFollowingTheHostIs) {
     StoryRemovals removals;
     const std::vector<StoryCharacter> killed{{Enemy, true, false, false, true}};

@@ -2754,6 +2754,15 @@ HostRules ActiveHostRules() {
     return rules;
 }
 
+HostRules NextTeamRules() {
+    std::scoped_lock lock{own_rules_mutex};
+    return RulesForNextTeam(OwnRulesLocked());
+}
+
+TeamChoices NextTeamChoices() {
+    return KeptTeamChoices();
+}
+
 bool InTeamNow() {
     return in_team.load();
 }

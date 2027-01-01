@@ -740,6 +740,11 @@ void MakeEnemiesHarder();
 // Kaniel 2026-10-25, the host rules (bloodborne_host_rules.h): the ones this game plays by, its
 // team's while in one, else the game's normal ones (RulesOutOfATeam).
 HostRules ActiveHostRules();
+// What the team this player makes next starts with (RulesForNextTeam, and its kept joining,
+// invaders and death mode): the settings page shows them out of a team. The game does not play by
+// them.
+HostRules NextTeamRules();
+TeamChoices NextTeamChoices();
 // Whether this game plays in a team (its rules the team's).
 bool InTeamNow();
 // Kaniel 2026-10-28, the boss tempo rule (bloodborne_boss_tempo.cpp): the tuning this game

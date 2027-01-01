@@ -1013,6 +1013,10 @@ OwnRestore RestoresOwnCharacters(std::span<const u32> own,
 StoryHoldStep StoryRemovals::Step(u32 map, s64 visit_ms, s64 now_ms,
                                   std::span<const StoryCharacter> seen) {
     StoryHoldStep step;
+    if (IsChaliceDungeon(map)) {
+        held.clear();
+        return step; // the switch is the dungeon's own there (see StoryRemovals)
+    }
     std::set<u32>& remembered = removed[map];
     const bool settled = now_ms - visit_ms >= StoryHoldMs;
     std::set<u32> loaded;

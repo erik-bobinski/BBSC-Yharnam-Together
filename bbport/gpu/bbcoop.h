@@ -372,7 +372,8 @@ typedef struct bbcoop_lobby {
     /* Invasions (docs/INVASIONS.md): the team's leader allows invaders into its world. */
     int allow_invaders;
     /* Kaniel 2026-10-25: the host rules, the team's (its leader's launcher's); before a team,
-     * this player's own launcher's. */
+     * the ones kept for this player's next team (not played by), as join, allow_invaders and
+     * death_mode then are. */
     int rule_rot, rule_travel, rule_vote, rule_scale;
     /* Kaniel 2026-10-28: the boss tempo (0 Vanilla, 1 Aggressive, 2 Relentless). */
     int rule_tempo;
