@@ -690,6 +690,10 @@ extern "C" int bbcoop_lobby_view(bbcoop_lobby* lobby) {
         lobby->rule_damage = strength.damage;
         lobby->rule_poise = strength.poise;
         lobby->rule_boss_hp = strength.boss_hp;
+        const Core::Bloodborne::TeamChoices next = Coop::NextTeamChoices(); // the team's own below
+        lobby->join = static_cast<int>(next.join);
+        lobby->allow_invaders = next.invaders ? 1 : 0;
+        lobby->death_mode = static_cast<int>(next.death_mode);
     }
     if (!state || !refusal.empty()) {
         static_assert(sizeof(lobby->notice) > BloodborneCoop::RefusalNoticeMax);

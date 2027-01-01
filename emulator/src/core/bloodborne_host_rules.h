@@ -64,6 +64,10 @@ std::string HostRulesText(const HostRules& rules);
 // (SHADPS4_BLOODBORNE_HOST_RULES, the rig's; the launcher takes it out) still counts.
 HostRules RulesOutOfATeam(const char* dev_setting);
 
+// The rules the team this player makes next starts with, for the settings page out of a team: its
+// own, or without any the server's default (Auto with the standard strength).
+HostRules RulesForNextTeam(const std::optional<HostRules>& own);
+
 // The Rot rule's penalties (bbcoop::RotKind's numbers).
 enum class RotKind : u8 {
     None = 0,

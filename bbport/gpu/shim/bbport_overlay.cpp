@@ -3717,7 +3717,7 @@ bool CanPickWorld() {
 
 /// What the death mode means, under the team settings while its row has the focus.
 const char* DeathModeHint() {
-    return lobby.in_team && lobby.death_mode == BBCOOP_DEATH_SPECTATE
+    return lobby.death_mode == BBCOOP_DEATH_SPECTATE
                ? T("Spectate: a hunter who falls watches a teammate until one uses a lamp or the boss dies, then "
                    "wakes at their own lamp. Everyone down is still a wipe.",
                    "Наблюдение: павший охотник смотрит за союзником, пока кто-то не воспользуется фонарём или "
@@ -4217,9 +4217,9 @@ void DrawSettings(ImDrawList* draw, ImVec2 win, ImVec2 size) {
 
     // The server's word arrived (or never will): the rows show it again.
     const double now = ImGui::GetTime();
-    const int join_now = lobby.in_team ? lobby.join : BBCOOP_JOIN_INVITE_ONLY;
-    const int invaders_now = lobby.in_team && lobby.allow_invaders ? 1 : 0;
-    const int deaths_now = lobby.in_team && lobby.death_mode == BBCOOP_DEATH_SPECTATE ? 1 : 0;
+    const int join_now = lobby.join;
+    const int invaders_now = lobby.allow_invaders ? 1 : 0;
+    const int deaths_now = lobby.death_mode == BBCOOP_DEATH_SPECTATE ? 1 : 0;
     if (now - settings.pressed_at > 2.0) {
         settings.join = settings.invaders = settings.deaths = -1;
     }
